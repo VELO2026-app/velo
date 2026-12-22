@@ -313,7 +313,6 @@ describe('a demo build', () => {
       await mount('/admin/practices?view=calendar')
 
       await vi.waitFor(() => expect(week()).toEqual(CURRENT))
-      // The table's upcoming page is asked from the end, with no offset of 0 and limit 20.
       const keys = useQueryCache(pinia)
         .getEntries({ key: adminKeys.practicesAll() })
         .filter((entry) => entry.state.value.data !== undefined)

@@ -24,10 +24,12 @@ from datetime import datetime
 import structlog
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
 from app.core.config import settings
+from app.core.idempotency import key_of_another_body
 from app.modules.diary.models import ExternalActivity
 from app.modules.diary.projections import add_external_activity_event
 from app.modules.users.models import User
@@ -44,6 +46,7 @@ async def create_external_activity(
     mood: int,
     custom_activity_name: str | None = None,
     thoughts: str | None = None,
+    idempotency_key: str | None = None,
 ) -> ExternalActivity:
     """Record an out-of-app activity and project it into the diary.
 
@@ -61,6 +64,9 @@ async def create_external_activity(
         mood: 1..10 score.
         custom_activity_name: Free-text label, custom type only.
         thoughts: Optional free text, already normalized.
+        idempotency_key: The client's key of the request, or None. A key the
+            person used before raises IntegrityError at the flush --
+            create_or_repeat_external_activity is the caller that handles it.
 
     Returns:
         The created ExternalActivity, flushed so its id is populated.
@@ -72,6 +78,7 @@ async def create_external_activity(
         custom_activity_name=custom_activity_name,
         mood=mood,
         thoughts=thoughts,
+        idempotency_key=idempotency_key,
     )
     session.add(activity)
     await session.flush()
@@ -103,6 +110,67 @@ async def create_external_activity(
         activity_type=activity_type,
     )
     return activity
+
+
+async def create_or_repeat_external_activity(
+    user: User,
+    session: AsyncSession,
+    *,
+    occurred_at: datetime,
+    activity_type: str,
+    mood: int,
+    custom_activity_name: str | None,
+    thoughts: str | None,
+    idempotency_key: str,
+) -> tuple[ExternalActivity, bool]:
+    """The activity of one press (BE-243; core/idempotency.py): (a new one,
+    True), or (the one this key made before, False) -- nothing written again.
+
+    Raises:
+        VeloError 409 (idempotency_conflict): the key recorded something else.
+    """
+
+    async def by_key() -> ExternalActivity | None:
+        return (
+            await session.execute(
+                select(ExternalActivity).where(
+                    ExternalActivity.user_id == user.id,
+                    ExternalActivity.idempotency_key == idempotency_key,
+                )
+            )
+        ).scalar_one_or_none()
+
+    known = await by_key()
+    if known is None:
+        try:
+            # Two requests of the press at once: the second INSERT waits on
+            # the unique key and fails once the first commits; the savepoint
+            # keeps the transaction alive to read the first's row.
+            async with session.begin_nested():
+                return await create_external_activity(
+                    user,
+                    session,
+                    occurred_at=occurred_at,
+                    activity_type=activity_type,
+                    mood=mood,
+                    custom_activity_name=custom_activity_name,
+                    thoughts=thoughts,
+                    idempotency_key=idempotency_key,
+                ), True
+        except IntegrityError:
+            known = await by_key()
+            if known is None:
+                raise
+    same = (
+        known.occurred_at == occurred_at
+        and known.activity_type == activity_type
+        and known.mood == mood
+        and known.custom_activity_name == custom_activity_name
+        and known.thoughts == thoughts
+    )
+    if not same:
+        raise key_of_another_body("activity")
+    return known, False
 
 
 async def list_custom_activity_names(

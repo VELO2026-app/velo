@@ -11,13 +11,13 @@
 // =============================================================================
 
 import { getMethodChangeRequests, getReportById, getReports } from '@/api/admin'
-import type { MethodChangePage, MethodChangeWithEvidence, NamedReport } from '@/api/adminModeration'
 import type {
-  AdminMethodChangeItem,
-  PaginatedReportsResponse,
-  ReportResponse,
-  ReportStatusFilter,
-} from '@/api/types'
+  MethodChangePage,
+  MethodChangeWithEvidence,
+  NamedReport,
+  NamedReportsPage,
+} from '@/api/adminModeration'
+import type { AdminMethodChangeItem, ReportResponse, ReportStatusFilter } from '@/api/types'
 import { DEMO_EXTRA, pageOf, readEveryRow, seedOf } from '@/components/console/demo/demoData'
 import { demoPracticeTitles, demoUsers } from '@/components/console/demo/lookups'
 import type { ReportReasonCode } from '@/utils/reportReasons'
@@ -56,7 +56,7 @@ export async function demoSearchReports(
   category: ReportReasonCode | '',
   limit: number,
   offset: number,
-): Promise<PaginatedReportsResponse> {
+): Promise<NamedReportsPage> {
   if (!category) {
     const page = await getReports(status, undefined, limit, offset)
     return { ...page, items: await withNames(page.items) }

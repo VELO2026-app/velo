@@ -23,7 +23,7 @@ import ConsoleModerationView from '@/views/console/ConsoleModerationView.vue'
 import * as adminApi from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
 import { setLocale } from '@/locales'
-import type { AdminMethodChangeItem, ReportResponse } from '@/api/admin'
+import type { AdminMethodChangeItem, AdminReportResponse } from '@/api/admin'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 
 vi.mock('@/api/admin')
@@ -51,7 +51,7 @@ vi.mock('@/composables/useToast', () => ({
 // Fixtures: texts differ between rows, so "the right one is open" proves itself
 // -----------------------------------------------------------------------------
 
-function report(overrides: Partial<ReportResponse> = {}): ReportResponse {
+function report(overrides: Partial<AdminReportResponse> = {}): AdminReportResponse {
   return {
     id: 'r_master_0001',
     reporter_id: 'reporter_0001_xxxx',
@@ -60,6 +60,8 @@ function report(overrides: Partial<ReportResponse> = {}): ReportResponse {
     reason: 'The master was rude to the group',
     status: 'pending',
     created_at: new Date(Date.now() - 12 * 60000).toISOString(),
+    reporter_name: 'Vera Kovalenko',
+    target_name: null,
     ...overrides,
   }
 }
@@ -85,6 +87,7 @@ function request(overrides: Partial<AdminMethodChangeItem> = {}): AdminMethodCha
     display_name: 'Anna Lebedeva',
     current_methods: ['Медитация'],
     proposed_methods: ['Медитация'],
+    comment: null,
     submitted_at: new Date(Date.now() - 3600000).toISOString(),
     ...overrides,
   }
@@ -94,7 +97,7 @@ function request(overrides: Partial<AdminMethodChangeItem> = {}): AdminMethodCha
 const server = {
   reports: { pending: [R_MASTER, R_USER], resolved: [R_DONE], dismissed: [] } as Record<
     string,
-    ReportResponse[]
+    AdminReportResponse[]
   >,
   requests: [request()] as AdminMethodChangeItem[],
 }
@@ -120,7 +123,7 @@ function fakeServer(): void {
     if (!found) throw new ApiResponseError(404, 'not found')
     return found
   })
-  const decide = (id: string, status: string, note?: string): ReportResponse => {
+  const decide = (id: string, status: string, note?: string): AdminReportResponse => {
     const done = { ...must((server.reports.pending ?? []).find((r) => r.id === id)), status }
     server.reports.pending = (server.reports.pending ?? []).filter((r) => r.id !== id)
     server.reports[status] = [{ ...done, resolution_note: note ?? null }]

@@ -230,6 +230,14 @@ export interface AdminMasterActionResponse {
   status: string
 }
 
+/** GET /api/v1/admin/masters/counts -- the tabs of the masters list, under its filters. all holds every profile, the suspended and the withdrawn ones too, so it is not the sum of the rest. */
+export interface AdminMasterCounts {
+  all: number
+  pending: number
+  verified: number
+  rejected: number
+}
+
 /** GET /api/v1/admin/masters/{id} -- single master with profile detail (T3). Extends the list item with the profile fields the admin review screen shows: ``methods`` (editable via PATCH /admin/masters/{id}/methods), plus ``experience_years`` and ``bio`` (display-only). All read from MasterProfile.data.profile (additive, no migration). */
 export interface AdminMasterDetail {
   id: string
@@ -247,11 +255,13 @@ export interface AdminMasterDetail {
   schools_count?: number | null
   available_cents?: number | null
   can_create_schools?: boolean
+  telegram_username: string | null
+  phone: string | null
+  school_names: string[]
   experience_years?: number
   bio?: string | null
   display_name?: string | null
   email?: string | null
-  phone?: string | null
   languages?: string[]
   documents: AdminMasterDocumentResponse[]
   topic_ids: string[]
@@ -274,7 +284,28 @@ export interface AdminMasterDocumentResponse {
   verified_by: string | null
 }
 
-/** Single item in admin masters list -- user data + master status. CR-01: role narrowed from str to UserRole for type safety. R8: rich-card fields, additive over the F8-fix shape. - methods: read straight off the already-joined MasterProfile.data.profile (zero extra cost -- see list_masters). - practices_count / students_count: real all-time aggregates, computed in ONE batched query each over the page's master_ids (no N+1, mirrors practices/enrichment_service.py attendance_counts_for_practices). None only if a master somehow falls outside the batch (should not happen; honest stub -- FE shows "-"). - available_cents: MasterProfile.available_cents, a plain column already loaded by the list_masters join -- zero extra cost. P4/GT-9: - schools_count: how many schools this master OWNS, in the same batched shape as the two counts above. Counts ACTIVE AND FROZEN alike: revoking a master's verification does not dissolve their schools, and an admin looking at the person needs to see what is still attached to them. Same None semantics as its neighbours -- null only if a master somehow falls outside the batch, which should not happen; the FE shows "-". GT-15: - can_create_schools: whether the admin has granted this master the right to FOUND schools. Read off the profile row the list already joined -- zero extra cost, like methods and available_cents. ITS NONE-SEMANTICS DELIBERATELY DIFFER FROM ITS NEIGHBOURS above, which is why this says so out loud. Those are `int | None` because a count can genuinely be unknown: null means "this master fell outside the batch". A right cannot be unknown here -- the profile is in hand on every row -- so this is a plain bool defaulting to false, and false always means "no right", never "could not tell". A `| None` would invent a third state that the data cannot produce, and the FE would need a "-" branch that never renders. Distinct from schools_count next to it: the count says what this master already owns (schools survive both a revoked right and a revoked verification), the flag says what they may found next. A master with three schools and no flag is a normal state. */
+/** One issued invite link (BE-298; masters/invite_models.py). link_tail -- the last characters of the link: tells links apart, opens nothing. used_by_name -- who OPENED the link. Opening leads to the application form; whether that person became a master is not said here. A name is null when the account is gone, used_by_name also while nobody has opened the link. */
+export interface AdminMasterInvite {
+  id: string
+  link_tail: string
+  status: 'active' | 'used' | 'revoked' | 'expired'
+  issued_by_name: string | null
+  issued_at: string
+  expires_at: string
+  used_by_name: string | null
+  used_at: string | null
+  revoked_at: string | null
+}
+
+/** GET /admin/masters/invites -- every issued link, newest first. */
+export interface AdminMasterInvitesPage {
+  items: AdminMasterInvite[]
+  total: number
+  limit: number
+  offset: number
+}
+
+/** Single item in admin masters list -- user data + master status. CR-01: role narrowed from str to UserRole for type safety. R8: rich-card fields, additive over the F8-fix shape. - methods: read straight off the already-joined MasterProfile.data.profile (zero extra cost -- see list_masters). - practices_count / students_count: real all-time aggregates, computed in ONE batched query each over the page's master_ids (no N+1, mirrors practices/enrichment_service.py attendance_counts_for_practices). None only if a master somehow falls outside the batch (should not happen; honest stub -- FE shows "-"). - available_cents: MasterProfile.available_cents, a plain column already loaded by the list_masters join -- zero extra cost. P4/GT-9: - schools_count: how many schools this master OWNS, in the same batched shape as the two counts above. Counts ACTIVE AND FROZEN alike: revoking a master's verification does not dissolve their schools, and an admin looking at the person needs to see what is still attached to them. Same None semantics as its neighbours -- null only if a master somehow falls outside the batch, which should not happen; the FE shows "-". GT-15: - can_create_schools: whether the admin has granted this master the right to FOUND schools. Read off the profile row the list already joined -- zero extra cost, like methods and available_cents. ITS NONE-SEMANTICS DELIBERATELY DIFFER FROM ITS NEIGHBOURS above, which is why this says so out loud. Those are `int | None` because a count can genuinely be unknown: null means "this master fell outside the batch". A right cannot be unknown here -- the profile is in hand on every row -- so this is a plain bool defaulting to false, and false always means "no right", never "could not tell". A `| None` would invent a third state that the data cannot produce, and the FE would need a "-" branch that never renders. Distinct from schools_count next to it: the count says what this master already owns (schools survive both a revoked right and a revoked verification), the flag says what they may found next. A master with three schools and no flag is a normal state. BE-254 -- what the search finds a master by, and his schools: - telegram_username: bare, without "@" (users/helpers.py). - phone: the one of his application (data.profile.phone), the same the card shows -- not the account's own (users.credentials.phone). - school_names: every school he teaches in or runs, active and frozen, companies too -- his own first, then by name. A list and not one name: a master may be in several. */
 export interface AdminMasterListItem {
   id: string
   telegram_id?: number | null
@@ -291,6 +322,9 @@ export interface AdminMasterListItem {
   schools_count?: number | null
   available_cents?: number | null
   can_create_schools?: boolean
+  telegram_username: string | null
+  phone: string | null
+  school_names: string[]
 }
 
 /** PATCH /admin/masters/{user_id}/profile -- partial admin edit of EVERY master-authored field (batch H). ALL fields optional; only the keys the client actually SENDS are applied (the service reads model_dump(exclude_unset=True)), so a partial PATCH never clobbers an unsent sibling. Constraints are reused from the apply form (MasterApplyProfile / MasterApplyExperience, masters/schemas.py:49-70) and users/me (UserUpdate first/last, users/schemas.py:577-578) so admin-edit validation can never drift from what the master could originally submit. Field homes: display_name / email / phone / bio / methods / experience_years / languages / gender / topic_ids -> MasterProfile.data.profile.* first_name / last_name -> User.* (the account name shown in admin lists) bio is BioText, the one rule of «О себе» of the three writers (BE-391). topic_ids (BE-314) is the shown part of the master's topics, through the same rule as his own PATCH (topics/service.py resolve_topic_ids): the hidden ones he holds stay. gender (BE-393) is never null -- a null is a 422; the admin fills it for the masters who came before the setting. */
@@ -317,6 +351,7 @@ export interface AdminMethodChangeItem {
   avatar_url?: string | null
   current_methods?: string[]
   proposed_methods?: string[]
+  comment: string | null
   submitted_at: string
 }
 
@@ -347,6 +382,14 @@ export interface AdminParticipant {
   practices_count: number
   created_at: string
   last_login_at?: string | null
+}
+
+/** GET /api/v1/admin/practices/counts -- the tabs of the practices list, under its filters (BE-254). all holds no drafts: they are a tab of their own. */
+export interface AdminPracticeCounts {
+  all: number
+  upcoming: number
+  past: number
+  draft: number
 }
 
 /** GET /api/v1/admin/practices/{id} -- detail + attendance + roster. */
@@ -383,6 +426,10 @@ export interface AdminPracticeListItem {
   capacity: number | null
   status: string
   timezone: string
+  master_id: string
+  practice_type: PracticeType
+  price_cents: number
+  currency: string
 }
 
 /** PromoResponse + the owning master's name, for the admin all-promos view. Company promos (master_id=None) leave both name fields None. Raw first_name/last_name parts, not a pre-joined display string -- mirrors AdminMasterListItem, formatted client-side via the same masterDisplayName() helper so name formatting lives in one place. */
@@ -407,6 +454,23 @@ export interface AdminPromoResponse {
 
 export interface AdminReplyIn {
   body: string
+}
+
+/** A report with the names of its two sides (BE-258): the user's own answer does not carry them. reporter_name -- who complained ("Участник" for a person without a name). target_name -- a user by the same rule, a master by the masters' one (practices/service.py master_full_name), a practice by its title, a deleted draft's too; null -- the target is gone from the database. */
+export interface AdminReportResponse {
+  id: string
+  reporter_id: string
+  target_type: string
+  target_id: string
+  reason: string
+  status: string
+  resolved_by?: string | null
+  resolution_note?: string | null
+  resolved_at?: string | null
+  created_at: string
+  updated_at?: string | null
+  reporter_name: string
+  target_name: string | null
 }
 
 /** One booking of a practice's roster -- cancelled ones too since BE-245: a late cancel is a paid session, an early one is not, and the admin sees both with the outcome that says which. */
@@ -514,6 +578,38 @@ export interface AdminStatsResponse {
   pending_method_changes: number
 }
 
+/** A direction as the admin sees it: with its usage, its styles' included (AdminTaxonomyStyleResponse says what is counted). */
+export interface AdminTaxonomyDirectionResponse {
+  id: string
+  value: string
+  label: string
+  description: string
+  display_order: number
+  is_active: boolean
+  source: string
+  styles?: AdminTaxonomyStyleResponse[]
+  practices_count: number
+  masters_count: number
+}
+
+/** GET /admin/taxonomy -- full catalog, all directions + styles (incl. inactive -- this is the admin management view, not a public consumer). */
+export interface AdminTaxonomyListResponse {
+  directions: AdminTaxonomyDirectionResponse[]
+}
+
+/** A style as the admin sees it: with its usage (BE-261), counted by the rules of admin/taxonomy/usage.py. practices_count -- sessions held or planned in it. masters_count -- verified masters with it among their methods. */
+export interface AdminTaxonomyStyleResponse {
+  id: string
+  direction_id: string
+  value: string
+  label: string
+  display_order: number
+  is_active: boolean
+  source: string
+  practices_count: number
+  masters_count: number
+}
+
 /** One topic as the admin sees it, the hidden ones included. */
 export interface AdminTopic {
   id: string
@@ -547,7 +643,43 @@ export interface AdminUpdatePracticeRequest {
   addressee_user_id?: string | null
 }
 
-/** Single withdrawal record for admin view. */
+/** GET /api/v1/admin/users/counts -- the tabs of the users list, under its filters. */
+export interface AdminUserCounts {
+  all: number
+  user: number
+  master: number
+  admin: number
+}
+
+/** One person of the admin's list (BE-254): the account as its owner sees it, and the Telegram username -- which the owner's own answer does not carry. */
+export interface AdminUserListItem {
+  id: string
+  telegram_id: number | null
+  email: string | null
+  role: UserRole
+  first_name: string | null
+  last_name: string | null
+  avatar_url: string | null
+  timezone: string
+  language: string
+  is_active: boolean
+  balance_cents: number
+  created_at: string
+  last_login_at: string | null
+  master_application?: MasterApplicationInfo | null
+  has_password: boolean
+  onboarding_completed: boolean
+  master_onboarding_completed: boolean
+  phone: string | null
+  bio: string | null
+  birth_date: string | null
+  request_topic_ids: string[]
+  request_text: string | null
+  role_switch: RoleSwitchInfo | null
+  telegram_username: string | null
+}
+
+/** Single withdrawal record for admin view. master_name (BE-226) -- the masters' one rule (practices/service.py master_full_name): "First Last", "Мастер" for a person without a name; a revoked master keeps his. */
 export interface AdminWithdrawalResponse {
   id: string
   user_id: string
@@ -562,6 +694,7 @@ export interface AdminWithdrawalResponse {
   rejected_at?: string | null
   created_at: string
   updated_at?: string | null
+  master_name: string
 }
 
 /** One raw report row Zoom sent us that we could not attribute to any known registrant -- the unmatched bucket, made visible (E21 plan sec 6). Not masked: this is an authenticated admin surface, not the throwaway probe's chat-paste output. */
@@ -830,7 +963,7 @@ export interface CheckinResponse {
   updated_at: string | null
 }
 
-/** POST /masters/invite/claim -- the token from the deeplink. The generic token is looked up in Redis and burned by the first claim; an unknown or already-consumed token 404s (invite_invalid). */
+/** POST /masters/invite/claim -- the token from the deeplink. The first person to claim takes the link and may repeat the claim; an unknown, taken, revoked or expired one 404s (invite_invalid). */
 export interface ClaimMasterInviteRequest {
   token: string
 }
@@ -1311,7 +1444,7 @@ export interface IncomeResponse {
   delta_pct: number | null
 }
 
-/** POST /admin/masters/invite -- the composed generic invite link. Account-agnostic: the link is not bound to a target user. No expiry field by design -- the link lives in Redis until the first claim burns it (or a Redis flush drops it, after which the admin regenerates). */
+/** POST /admin/masters/invite -- the composed generic invite link. Account-agnostic: the link is not bound to a target user. When it expires is in the list of the links (AdminMasterInvite). */
 export interface InviteMasterResponse {
   invite_link: string
   issued_at: string
@@ -1617,10 +1750,11 @@ export interface MethodChangeActionResponse {
   status: string
 }
 
-/** Embedded method change-request, projected onto MasterProfileResponse. Stored at data.profile.method_change_request. status is one of "pending" | "rejected" (approved requests are cleared once the master's methods are updated, so the field returns to None). None on the response means the master has no outstanding or recently-rejected request. */
+/** Embedded method change-request, projected onto MasterProfileResponse. Stored at data.profile.method_change_request. status is one of "pending" | "rejected" (approved requests are cleared once the master's methods are updated, so the field returns to None). None on the response means the master has no outstanding or recently-rejected request. comment (BE-258): the master's own words to the admin; null -- none, or a request from before the field. */
 export interface MethodChangeRequest {
   status: string
   proposed_methods?: string[]
+  comment?: string | null
   submitted_at: string
   decided_at?: string | null
   decided_by?: string | null
@@ -1630,6 +1764,7 @@ export interface MethodChangeRequest {
 /** POST /masters/me/method-change-request -- proposed flat method set. M3 ships FLAT: the request carries a plain list of method strings (same shape/limits as MasterApplyExperience.methods). The two-level direction->kind taxonomy (E19) is deferred / out of scope. */
 export interface MethodChangeRequestSubmit {
   proposed_methods: string[]
+  comment?: string | null
 }
 
 /** One month of the series. */
@@ -1874,7 +2009,7 @@ export interface PaginatedPurchasesResponse {
 
 /** GET /api/v1/admin/reports -- paginated report list. */
 export interface PaginatedReportsResponse {
-  items: ReportResponse[]
+  items: AdminReportResponse[]
   total: number
   limit: number
   offset: number
@@ -1978,7 +2113,7 @@ export interface PaginatedUserReportsResponse {
 
 /** GET /api/v1/admin/users -- paginated user list. */
 export interface PaginatedUsersResponse {
-  items: UserResponse[]
+  items: AdminUserListItem[]
   total: number
   limit: number
   offset: number
@@ -2969,13 +3104,14 @@ export interface TaxonomyDirectionResponse {
   id: string
   value: string
   label: string
+  description: string
   display_order: number
   is_active: boolean
   source: string
   styles?: TaxonomyStyleResponse[]
 }
 
-/** GET /admin/taxonomy -- full catalog, all directions + styles (incl. inactive -- this is the admin management view, not a public consumer). */
+/** GET /taxonomy -- the active directions and styles, for the app. */
 export interface TaxonomyListResponse {
   directions: TaxonomyDirectionResponse[]
 }
@@ -3123,6 +3259,14 @@ export interface UpdateDiaryEntryRequest {
   clear_practice_phase?: boolean
 }
 
+/** PATCH a direction: its description too (BE-261). "" clears it. */
+export interface UpdateDirectionRequest {
+  label?: string
+  display_order?: number
+  is_active?: boolean
+  description?: string
+}
+
 /** PATCH /api/v1/practices/{id} -- request body: the practice's master and the curator of its school (BE-63). The fields every editor sends (PracticeEditFields), and the three that are this path's own: the status (publication; the draft's move to 'deleted'), the price and the service kind. */
 export interface UpdatePracticeRequest {
   practice_type?: string | null
@@ -3167,11 +3311,11 @@ export interface UpdateServiceKindRequest {
   billed_per_event?: boolean | null
 }
 
-/** PATCH direction/style -- partial update. Only the fields the client actually sends are applied (service reads model_dump(exclude_unset=True), same partial-PATCH contract as editMasterProfile). is_active=false is how a direction/style is deactivated -- there is no separate hard-delete endpoint. */
+/** PATCH a style -- and what PATCH of a direction shares with it. Only the fields the client actually sends are applied (service reads model_dump(exclude_unset=True), same partial-PATCH contract as editMasterProfile); none is nullable -- a null is a 422, the columns are NOT NULL. is_active=false is how a direction/style is deactivated -- there is no separate hard-delete endpoint. */
 export interface UpdateTaxonomyItemRequest {
-  label?: string | null
-  display_order?: number | null
-  is_active?: boolean | null
+  label?: string
+  display_order?: number
+  is_active?: boolean
 }
 
 /** PATCH /api/v1/admin/topics/{id} -- any of the three, by name. is_active=false hides the topic, true shows it again; there is no delete. */

@@ -84,6 +84,7 @@ function direction(value: string, label: string, styles: [string, string][] = []
     id: `d-${value}`,
     value,
     label,
+    description: '',
     display_order: 0,
     is_active: active,
     source: 'custom',

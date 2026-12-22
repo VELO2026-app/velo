@@ -78,6 +78,8 @@ function master(overrides: Partial<AdminMasterDetail> = {}): AdminMasterDetail {
     avatar_url: null,
     role: 'master',
     is_active: true,
+    telegram_username: null,
+    school_names: [],
     master_status: 'pending',
     methods: ['Медитация'], // a bare direction of the catalog
     practices_count: 3,

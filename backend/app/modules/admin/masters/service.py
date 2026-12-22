@@ -36,9 +36,6 @@
 # =============================================================================
 
 import copy
-import hashlib
-import json
-import secrets
 import uuid as uuid_module
 from datetime import UTC, datetime
 from uuid import UUID
@@ -48,18 +45,14 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.app_links import MASTER_INVITE, invite_url
 from app.core.audit import record_audit
-from app.core.config import settings
-from app.core.database import get_session_factory
 from app.core.events import (  # Phase 6 / T0
     GROUP_ADMINS,
     GROUP_MASTERS,
     sync_membership_delta,
 )
-from app.core.exceptions import ConflictError, NotFoundError, VeloError
+from app.core.exceptions import ConflictError, NotFoundError
 from app.core.instance_settings import read_instance_settings
-from app.core.redis import get_redis
 from app.modules.admin.masters.schemas import (
     AdminMasterProfileUpdate,
     AdminMethodChangeItem,
@@ -665,6 +658,7 @@ async def list_pending_method_changes(
             proposed_methods=profile.data["profile"]["method_change_request"][
                 "proposed_methods"
             ],
+            comment=profile.data["profile"]["method_change_request"].get("comment"),
             submitted_at=profile.data["profile"]["method_change_request"][
                 "submitted_at"
             ],
@@ -1045,65 +1039,6 @@ async def reject_method_change(
     )
 
     return profile
-
-
-# ---------------------------------------------------------------------------
-# Batch-INVITE: generic one-time master invite link (Redis-backed, TTL)
-# ---------------------------------------------------------------------------
-# The invite is account-agnostic -- no target user_id. The token's sha256 is
-# stored in Redis under MASTER_INVITE_KEY_PREFIX for the instance's settings'
-# master_invite_ttl_seconds at its issue (BE-44, BE-360: a link already
-# issued keeps its own); it lives until the first
-# claim burns it atomically (masters/service.claim_master_invite), until it
-# expires, or until a Redis flush drops it (acceptable: the admin
-# regenerates). An expired invite is indistinguishable from a consumed one. The prefix
-# is duplicated in masters/service.py to avoid a cross-module import -- keep the
-# two literals in sync.
-MASTER_INVITE_KEY_PREFIX = "master_invite:"
-
-
-async def issue_master_invite(admin: User) -> tuple[str, datetime]:
-    """Issue a generic one-time master invite link.
-
-    No target: the returned link works for any authenticated opener until it
-    is claimed once or master_invite_ttl_seconds pass. Only the
-    token's sha256 is persisted (in Redis); the plaintext token exists solely
-    inside the returned link -- the /i/ page of core/app_links.py, which
-    opens the claim in Telegram or in the browser.
-
-    Raises:
-        VeloError 503 (bot_url_not_configured): telegram_bot_url unset.
-    """
-    if not settings.telegram_bot_url:
-        raise VeloError(
-            message="telegram_bot_url is not configured",
-            code="bot_url_not_configured",
-            status_code=503,
-        )
-
-    token = secrets.token_urlsafe(32)
-    issued_at = datetime.now(UTC)
-    token_hash = hashlib.sha256(token.encode()).hexdigest()
-
-    # BE-44: expires after master_invite_ttl_seconds -- the instance's
-    # settings' at this issue (BE-360), read in a short session (the route
-    # holds none). Without ex= a leaked link stayed claimable for ever.
-    async with get_session_factory()() as session:
-        ttl = (await read_instance_settings(session)).master_invite_ttl_seconds
-    redis = get_redis()
-    await redis.set(
-        f"{MASTER_INVITE_KEY_PREFIX}{token_hash}",
-        json.dumps(
-            {"issued_by": str(admin.id), "issued_at": issued_at.isoformat()}
-        ),
-        ex=ttl,
-    )
-
-    # Audit trail (the token itself is never logged).
-    logger.info("master_invite_issued", admin_id=str(admin.id))
-
-    # BE-267: the /i/ page (core/app_links.py) -- Telegram or the browser.
-    return invite_url(MASTER_INVITE, token), issued_at
 
 
 async def student_invite_for_master(master_id: UUID, session: AsyncSession) -> str:

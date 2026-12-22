@@ -160,8 +160,6 @@ export async function demoSearchPractices(
     return { ...page, items: page.items.map(withFormat) }
   }
   const all = await readEveryRow((l, o) => getAdminPractices(scope, l, o))
-  // The API lists newest first; upcoming practices are shown nearest first.
-  if (scope === 'upcoming') all.reverse()
   const found = all.map(withFormat).filter((practice) => practiceMatches(practice, filters))
   return pageOf(found, limit, offset)
 }

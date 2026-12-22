@@ -23,14 +23,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_reader, get_db_session
 from app.modules.admin.taxonomy.schemas import (
+    AdminTaxonomyDirectionResponse,
+    AdminTaxonomyListResponse,
+    AdminTaxonomyStyleResponse,
     CreateDirectionRequest,
     CreateStyleRequest,
-    TaxonomyDirectionResponse,
-    TaxonomyListResponse,
-    TaxonomyStyleResponse,
+    UpdateDirectionRequest,
     UpdateTaxonomyItemRequest,
 )
 from app.modules.admin.taxonomy.service import (
+    admin_directions,
+    admin_style,
     create_direction,
     create_style,
     list_taxonomy,
@@ -45,53 +48,53 @@ logger = structlog.get_logger()
 router = APIRouter(prefix="/taxonomy")
 
 
-@router.get("", response_model=TaxonomyListResponse)
+@router.get("", response_model=AdminTaxonomyListResponse)
 async def list_taxonomy_endpoint(
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_reader),
-) -> TaxonomyListResponse:
+) -> AdminTaxonomyListResponse:
     """Full direction/style catalog, including inactive rows (admin view)."""
     return await list_taxonomy(session)
 
 
 @router.post(
     "/directions",
-    response_model=TaxonomyDirectionResponse,
+    response_model=AdminTaxonomyDirectionResponse,
     status_code=status.HTTP_201_CREATED,
 )
 async def create_direction_endpoint(
     body: CreateDirectionRequest,
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_session),
-) -> TaxonomyDirectionResponse:
+) -> AdminTaxonomyDirectionResponse:
     """Add a new direction (source='custom')."""
     direction = await create_direction(body=body, admin=admin, session=session)
-    return TaxonomyDirectionResponse.model_validate(direction, from_attributes=True)
+    return (await admin_directions([direction], session))[0]
 
 
 @router.patch(
     "/directions/{direction_id}",
-    response_model=TaxonomyDirectionResponse,
+    response_model=AdminTaxonomyDirectionResponse,
 )
 async def update_direction_endpoint(
     direction_id: UUID,
-    body: UpdateTaxonomyItemRequest,
+    body: UpdateDirectionRequest,
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_session),
-) -> TaxonomyDirectionResponse:
-    """Partial edit (label / display_order / is_active).
+) -> AdminTaxonomyDirectionResponse:
+    """Partial edit (label / display_order / is_active / description).
 
     is_active=false is the deactivate path -- no hard-delete.
     """
     direction = await update_direction(
         direction_id=direction_id, body=body, admin=admin, session=session,
     )
-    return TaxonomyDirectionResponse.model_validate(direction, from_attributes=True)
+    return (await admin_directions([direction], session))[0]
 
 
 @router.post(
     "/directions/{direction_id}/styles",
-    response_model=TaxonomyStyleResponse,
+    response_model=AdminTaxonomyStyleResponse,
     status_code=status.HTTP_201_CREATED,
 )
 async def create_style_endpoint(
@@ -99,25 +102,25 @@ async def create_style_endpoint(
     body: CreateStyleRequest,
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_session),
-) -> TaxonomyStyleResponse:
+) -> AdminTaxonomyStyleResponse:
     """Add a new style under a direction (source='custom'). 404 if the
     direction doesn't exist."""
     style = await create_style(
         direction_id=direction_id, body=body, admin=admin, session=session,
     )
-    return TaxonomyStyleResponse.model_validate(style, from_attributes=True)
+    return await admin_style(style, session)
 
 
 @router.patch(
     "/styles/{style_id}",
-    response_model=TaxonomyStyleResponse,
+    response_model=AdminTaxonomyStyleResponse,
 )
 async def update_style_endpoint(
     style_id: UUID,
     body: UpdateTaxonomyItemRequest,
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_session),
-) -> TaxonomyStyleResponse:
+) -> AdminTaxonomyStyleResponse:
     """Partial edit (label / display_order / is_active).
 
     is_active=false is the deactivate path -- no hard-delete.
@@ -125,4 +128,4 @@ async def update_style_endpoint(
     style = await update_style(
         style_id=style_id, body=body, admin=admin, session=session,
     )
-    return TaxonomyStyleResponse.model_validate(style, from_attributes=True)
+    return await admin_style(style, session)

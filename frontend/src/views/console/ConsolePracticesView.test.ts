@@ -64,6 +64,10 @@ function practice(overrides: Partial<AdminPracticeListItem> = {}): AdminPractice
     capacity: 10,
     status: 'upcoming',
     timezone: 'Europe/Moscow',
+    master_id: 'm_1',
+    practice_type: 'live',
+    price_cents: 1500,
+    currency: 'EUR',
     ...overrides,
   }
 }
@@ -76,8 +80,13 @@ function newestFirst(count: number): AdminPracticeListItem[] {
   })
 }
 
+/** The same practices as the backend lists the upcoming ones: the nearest first (from 1 up to `count`). */
+function nearestFirst(count: number): AdminPracticeListItem[] {
+  return newestFirst(count).reverse()
+}
+
 type Scope = 'all' | 'upcoming' | 'past' | 'draft'
-/** The backend: each scope's practices, newest first. */
+/** The backend: each scope's practices in its own order -- upcoming the nearest first, the rest the newest first. */
 let server: Record<Scope, AdminPracticeListItem[]>
 
 let app: App | null = null
@@ -150,7 +159,7 @@ beforeEach(() => {
   width.medium = false
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
-  server = { upcoming: newestFirst(2), past: newestFirst(2), all: newestFirst(2), draft: [] }
+  server = { upcoming: nearestFirst(2), past: newestFirst(2), all: newestFirst(2), draft: [] }
   vi.mocked(adminApi.getAdminPractices)
     .mockReset()
     .mockImplementation(async (scope = 'all', limit = 20, offset = 0) => ({
@@ -188,8 +197,9 @@ describe('ConsolePracticesView', () => {
   })
 
   it('shows the nearest upcoming practices first: when, practice, master, seats', async () => {
-    // The backend lists newest first: the far one comes before the near one.
+    // The backend orders them; the table shows them as they come.
     server.upcoming = [
+      practice({ id: 'p_near', title: 'Утренняя медитация', booked: 5, capacity: 10 }),
       practice({
         id: 'p_far',
         title: 'Открытый круг',
@@ -200,11 +210,10 @@ describe('ConsolePracticesView', () => {
         duration_minutes: 45,
         scheduled_at: '2026-12-28T07:00:00Z',
       }),
-      practice({ id: 'p_near', title: 'Утренняя медитация', booked: 5, capacity: 10 }),
     ]
     await mount()
 
-    // One cell per entry; a cell's two lines are its spans.
+    // One cell per entry; a cell's two lines are its spans, and the price is plain text.
     const rows = Array.from(host?.querySelectorAll('[data-testid="console-table-row"]') ?? []).map(
       (row) =>
         Array.from(row.querySelectorAll('[role="cell"]')).map((cell) =>
@@ -216,24 +225,36 @@ describe('ConsolePracticesView', () => {
     expect(rows).toEqual([
       [
         ['20 декабря, 10:00', '60 мин'],
-        ['Утренняя медитация', 'Медитация'],
+        ['Утренняя медитация', 'Медитация · Групповая'],
         ['АЛ', 'Анна Лебедева'],
         ['5 / 10'],
+        [],
       ],
-      [['28 декабря, 10:00', '45 мин'], ['Открытый круг'], ['ОК', 'Олег Ким'], ['3 / ∞']],
+      [
+        ['28 декабря, 10:00', '45 мин'],
+        ['Открытый круг', 'Групповая'],
+        ['ОК', 'Олег Ким'],
+        ['3 / ∞'],
+        [],
+      ],
     ])
+    expect(
+      Array.from(host?.querySelectorAll('[data-testid="console-table-row"]') ?? []).map((row) =>
+        row.querySelector('[role="cell"]:last-child')?.textContent?.replace(/\s+/g, ' ').trim(),
+      ),
+    ).toEqual(['15,00 €', '15,00 €'])
     // The active tab carries the answer's total; the others do not know theirs.
     expect(
       Array.from(host?.querySelectorAll('[role="tab"]') ?? []).map((el) => el.textContent?.trim()),
     ).toEqual(['Предстоящие · 2', 'Прошедшие', 'Все', 'Черновики'])
   })
 
-  it('pages the upcoming scope from the end: page 1 is the nearest, the last page the farthest', async () => {
-    server.upcoming = newestFirst(45)
+  it('pages the upcoming scope as the API lists it: page 1 is the nearest, the last page the farthest', async () => {
+    server.upcoming = nearestFirst(45)
     await mount()
 
-    // Page 1 of 3: the 20 nearest, nearest first (the slice at offset 25 of the newest-first list).
-    expect(adminApi.getAdminPractices).toHaveBeenCalledWith('upcoming', 20, 25)
+    // Page 1 of 3: the 20 nearest, in one request.
+    expect(adminApi.getAdminPractices).toHaveBeenCalledWith('upcoming', 20, 0)
     expect(rowTitles()[0]).toBe('Практика 1')
     expect(rowTitles()).toHaveLength(20)
     expect(rowTitles()[19]).toBe('Практика 20')
@@ -242,7 +263,7 @@ describe('ConsolePracticesView', () => {
     pageButton(3)?.click()
     await flush()
 
-    expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('upcoming', 5, 0)
+    expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('upcoming', 20, 40)
     expect(rowTitles()).toEqual([
       'Практика 41',
       'Практика 42',
@@ -353,7 +374,6 @@ describe('ConsolePracticesView', () => {
       expect(rowTitles()).toEqual(['Практика 1', 'Практика 2'])
       expect(vi.mocked(adminApi.getAdminPractices).mock.calls.map(([scope]) => scope)).toEqual([
         'upcoming',
-        'upcoming',
       ])
     })
   })
@@ -368,7 +388,7 @@ describe('ConsolePracticesView', () => {
   it('a scope or page the URL cannot mean falls back to the first page of the upcoming', async () => {
     await mount('/admin/practices?scope=archive&page=-3')
 
-    expect(adminApi.getAdminPractices).toHaveBeenCalledWith('upcoming', 2, 0)
+    expect(adminApi.getAdminPractices).toHaveBeenCalledWith('upcoming', 20, 0)
     expect(vi.mocked(adminApi.getAdminPractices).mock.calls.map(([scope]) => scope)).not.toContain(
       'archive',
     )
@@ -425,10 +445,10 @@ describe('ConsolePracticesView', () => {
     const headers = Array.from(host?.querySelectorAll('[role="columnheader"]') ?? []).map((el) =>
       el.textContent?.trim(),
     )
-    expect(headers).toEqual(['Когда', 'Практика', 'Записано'])
+    expect(headers).toEqual(['Когда', 'Практика', 'Записано', 'Цена'])
     const titleCell = host?.querySelectorAll('[data-testid="console-table-row"] [role="cell"]')[1]
     expect(titleCell?.querySelector('.console-practices__sub')?.textContent).toBe(
-      'Медитация · Анна Лебедева',
+      'Медитация · Групповая · Анна Лебедева',
     )
     expect(host?.querySelector('.v-avatar')).toBeNull()
   })

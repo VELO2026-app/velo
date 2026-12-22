@@ -78,12 +78,15 @@ from app.core.config import settings
 ROOT = Path(__file__).resolve().parents[2]
 FRONT_API = ROOT / "frontend" / "src" / "api"
 
-# The three writes that carry Idempotency-Key (support ticket, diary entry,
-# chat message): the paths their preflights go to.
+# The writes that carry Idempotency-Key (support ticket, diary entry, chat
+# message; since BE-243 a withdrawal and an external activity): the paths
+# their preflights go to.
 WRITE_PATHS = (
     "/api/v1/support/tickets",
     "/api/v1/diary",
     f"/api/v1/chats/{uuid4()}/messages",
+    "/api/v1/masters/me/withdraw",
+    "/api/v1/diary/external-activities",
 )
 
 # What a browser sends for a logged-in JSON write with a key: lower case,

@@ -43,7 +43,7 @@ import type {
   AdminMasterActionResponse,
   PaginatedMethodChangeRequestsResponse,
   MethodChangeActionResponse,
-  ReportResponse,
+  AdminReportResponse,
   PaginatedReportsResponse,
   ReportStatusFilter,
   ReportTargetTypeFilter,
@@ -103,11 +103,12 @@ export type {
   AdminMasterActionResponse,
   RevokeMasterAdvisory,
   PaginatedUsersResponse,
+  AdminUserListItem,
   UserResponse,
   AdminMethodChangeItem,
   PaginatedMethodChangeRequestsResponse,
   MethodChangeActionResponse,
-  ReportResponse,
+  AdminReportResponse,
   PaginatedReportsResponse,
   ReportStatusFilter,
   ReportTargetTypeFilter,
@@ -399,20 +400,26 @@ export function getReports(
 /**
  * Fetch a single report by id (the console's complaint detail).
  */
-export function getReportById(reportId: string): Promise<ReportResponse> {
-  return api.get<ReportResponse>(path`/api/v1/admin/reports/${reportId}`)
+export function getReportById(reportId: string): Promise<AdminReportResponse> {
+  return api.get<AdminReportResponse>(path`/api/v1/admin/reports/${reportId}`)
 }
 
 /** Resolve a moderation report with a resolution note. */
-export function resolveReport(reportId: string, resolutionNote: string): Promise<ReportResponse> {
-  return api.post<ReportResponse>(path`/api/v1/admin/reports/${reportId}/resolve`, {
+export function resolveReport(
+  reportId: string,
+  resolutionNote: string,
+): Promise<AdminReportResponse> {
+  return api.post<AdminReportResponse>(path`/api/v1/admin/reports/${reportId}/resolve`, {
     resolution_note: resolutionNote,
   })
 }
 
 /** Dismiss a moderation report, optionally with a note. */
-export function dismissReport(reportId: string, resolutionNote?: string): Promise<ReportResponse> {
-  return api.post<ReportResponse>(path`/api/v1/admin/reports/${reportId}/dismiss`, {
+export function dismissReport(
+  reportId: string,
+  resolutionNote?: string,
+): Promise<AdminReportResponse> {
+  return api.post<AdminReportResponse>(path`/api/v1/admin/reports/${reportId}/dismiss`, {
     resolution_note: resolutionNote ?? null,
   })
 }

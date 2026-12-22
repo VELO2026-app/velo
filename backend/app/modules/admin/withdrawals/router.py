@@ -28,6 +28,7 @@ from app.modules.admin.withdrawals.schemas import (
 from app.modules.admin.withdrawals.service import (
     approve_withdrawal,
     list_withdrawals_admin,
+    named_withdrawals,
     reject_withdrawal,
 )
 from app.modules.auth.dependencies import get_current_admin
@@ -54,9 +55,7 @@ async def approve_withdrawal_endpoint(
     )
     await session.flush()
     await session.refresh(withdrawal)
-    return AdminWithdrawalResponse.model_validate(
-        withdrawal, from_attributes=True,
-    )
+    return (await named_withdrawals([withdrawal], session))[0]
 
 
 @router.post(
@@ -75,9 +74,7 @@ async def reject_withdrawal_endpoint(
     )
     await session.flush()
     await session.refresh(withdrawal)
-    return AdminWithdrawalResponse.model_validate(
-        withdrawal, from_attributes=True,
-    )
+    return (await named_withdrawals([withdrawal], session))[0]
 
 
 @router.get(
@@ -91,13 +88,16 @@ async def list_withdrawals_endpoint(
     status: Literal["pending", "approved", "rejected"] | None = Query(
         default=None,
     ),
+    master_id: UUID | None = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> PaginatedAdminWithdrawalsResponse:
-    """List all withdrawals (admin view, optional status filter)."""
+    """List all withdrawals (admin view), optionally of one status and of one
+    master (BE-226)."""
     return await list_withdrawals_admin(
         session,
         status_filter=status,
+        master_id=master_id,
         limit=limit,
         offset=offset,
     )

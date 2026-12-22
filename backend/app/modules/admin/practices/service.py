@@ -8,7 +8,9 @@
 #   all / upcoming / past: every platform practice except draft/deleted
 #   (matches the public practices_count definition), joined to their
 #   master for name + verified badge; upcoming and past filter on
-#   scheduled_at vs now; newest scheduled_at first. draft (BE-404): the
+#   scheduled_at vs now; newest scheduled_at first, upcoming the nearest
+#   first (BE-257). Filters: PracticeFilters (BE-254); the tabs' counters
+#   (GET /admin/practices/counts) read the same clauses. draft (BE-404): the
 #   drafts of every master, the admin's own too, newest created first --
 #   a draft has no "when" yet that a list could keep. booked =
 #   non-cancelled bookings per practice (one grouped query for the page).
@@ -49,14 +51,17 @@
 # =============================================================================
 
 from collections import Counter
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from typing import Literal
 from uuid import UUID, uuid4
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
+from app.core.config import settings
 from app.core.events.notify import emit_notification
 from app.core.events.reminders import (
     PRICE_SET_REVOKES,
@@ -66,9 +71,12 @@ from app.core.events.reminders import (
 )
 from app.core.exceptions import NotFoundError
 from app.core.instance_settings import read_instance_settings
+from app.core.instance_time import instance_day_bounds
+from app.core.search import contains, search_needle
 from app.modules.admin.finance.invoices import company_names
 from app.modules.admin.practices.schemas import (
     AdminOutcomeCounts,
+    AdminPracticeCounts,
     AdminPracticeDetailResponse,
     AdminPracticeListItem,
     AdminRosterEntry,
@@ -77,6 +85,7 @@ from app.modules.admin.practices.schemas import (
     AdminZoomUnmatchedRow,
     PaginatedAdminPracticesResponse,
 )
+from app.modules.admin.taxonomy.usage import practice_direction
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.bookings.outcome_models import (
     BILLABLE_OUTCOMES,
@@ -85,7 +94,7 @@ from app.modules.bookings.outcome_models import (
 )
 from app.modules.finance.events import company_of_event
 from app.modules.masters.models import MasterProfile
-from app.modules.practices.models import Practice, PracticeStatus
+from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.practices.schemas import PracticeResponse
 from app.modules.practices.service import (
     managed_practice_response,
@@ -149,30 +158,120 @@ def _master_verified(profile: MasterProfile) -> bool:
     return profile.data.get("account", {}).get("status") == "verified"
 
 
+Scope = Literal["all", "upcoming", "past", "draft"]
+
+
+def _scope_clauses(scope: Scope, now: datetime) -> list[ColumnElement[bool]]:
+    """The WHERE of one tab (module header)."""
+    if scope == "draft":
+        return [Practice.status == PracticeStatus.DRAFT.value]
+    shown = Practice.status.notin_(_HIDDEN_STATUSES)
+    if scope == "upcoming":
+        return [shown, Practice.scheduled_at >= now]
+    if scope == "past":
+        return [shown, Practice.scheduled_at < now]
+    return [shown]
+
+
+@dataclass(frozen=True)
+class PracticeFilters:
+    """The filters of the practices list (BE-254); None -- not set."""
+
+    q: str | None = None
+    direction: str | None = None
+    master_id: UUID | None = None
+    practice_type: PracticeType | None = None
+    # Days of the instance (core/instance_time.py), both included.
+    date_from: date | None = None
+    date_to: date | None = None
+
+
+def _filter_clauses(filters: PracticeFilters) -> list[ColumnElement[bool]]:
+    """The WHERE of the filters -- for the page, its total and the tabs'
+    counters alike."""
+    clauses: list[ColumnElement[bool]] = []
+    needle = search_needle(filters.q)
+    if needle is not None:
+        clauses.append(contains(Practice.title, needle))
+    if filters.direction is not None:
+        clauses.append(practice_direction() == filters.direction)
+    if filters.master_id is not None:
+        clauses.append(Practice.master_id == filters.master_id)
+    if filters.practice_type is not None:
+        clauses.append(Practice.practice_type == filters.practice_type.value)
+    if filters.date_from is not None:
+        start, _ = instance_day_bounds(filters.date_from, filters.date_from)
+        clauses.append(Practice.scheduled_at >= start)
+    if filters.date_to is not None:
+        _, end = instance_day_bounds(filters.date_to, filters.date_to)
+        clauses.append(Practice.scheduled_at < end)
+    return clauses
+
+
+async def count_admin_practices(
+    session: AsyncSession, filters: PracticeFilters,
+) -> AdminPracticeCounts:
+    """The tabs of the practices list under its filters, one query."""
+    now = datetime.now(UTC)
+
+    def of(scope: Scope) -> ColumnElement[int]:
+        return (
+            func.count(Practice.id)
+            .filter(*_scope_clauses(scope, now))
+            .label(scope)
+        )
+
+    row = (
+        await session.execute(
+            select(of("all"), of("upcoming"), of("past"), of("draft")).where(
+                *_filter_clauses(filters)
+            )
+        )
+    ).one()
+    return AdminPracticeCounts(**row._mapping)
+
+
 async def list_admin_practices(
     session: AsyncSession,
     *,
-    scope: str = "all",
+    scope: Scope = "all",
+    filters: PracticeFilters | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> PaginatedAdminPracticesResponse:
-    """List the platform's practices by scope (module header): all /
-    upcoming / past -- every one but drafts and deleted, newest scheduled
-    first; draft -- the drafts of every master, newest created first."""
-    now = datetime.now(UTC)
+    """List the platform's practices by scope (module header): upcoming --
+    the nearest first (BE-257); all / past -- newest scheduled first, every
+    one but drafts and deleted; draft -- the drafts of every master, newest
+    created first. The id breaks a tie in each: practices of one moment would
+    change places between two pages.
 
+    KNOWN CEILING (a practice starts between two pages of `upcoming`):
+      1. Mechanics: the page is an OFFSET into a list whose first rows leave
+         it as they start. When the nearest practice starts after page 1 was
+         read, every row moves one place up, and the row that was first on
+         page 2 is on neither page the reader sees.
+      2. Status: acknowledged by design.
+      3. Task: none -- the console reads the list again on every visit, and
+         the skipped practice is back at the next read.
+      4. Trigger: an admin reports a practice missing from "upcoming" that
+         its own card shows as upcoming, or a reader appears that walks the
+         pages of `upcoming` to act on every row.
+      5. Agreed fix: a page after a (scheduled_at, id) key in place of the
+         offset.
+      6. Rejected: "upcoming" as of the first page's moment, sent back by the
+         client -- a practice under way would stand among the upcoming ones.
+    """
+    now = datetime.now(UTC)
+    conditions = [
+        *_scope_clauses(scope, now),
+        *_filter_clauses(filters or PracticeFilters()),
+    ]
     if scope == "draft":
-        conditions = [Practice.status == PracticeStatus.DRAFT.value]
-        # id breaks a tie: drafts written in one transaction share
-        # created_at, and a page boundary between them would drift.
         order = (Practice.created_at.desc(), Practice.id.desc())
+    elif scope == "upcoming":
+        order = (Practice.scheduled_at.asc(), Practice.id.asc())
     else:
-        conditions = [Practice.status.notin_(_HIDDEN_STATUSES)]
-        if scope == "upcoming":
-            conditions.append(Practice.scheduled_at >= now)
-        elif scope == "past":
-            conditions.append(Practice.scheduled_at < now)
-        order = (Practice.scheduled_at.desc(),)
+        order = (Practice.scheduled_at.desc(), Practice.id.desc())
 
     total = (
         await session.execute(
@@ -220,6 +319,10 @@ async def list_admin_practices(
             capacity=practice.max_participants,
             status=_list_status(practice, now),
             timezone=practice.timezone,
+            master_id=practice.master_id,
+            practice_type=practice.practice_type,
+            price_cents=practice.price_cents,
+            currency=settings.currency,
         )
         for practice, profile, user in rows
     ]

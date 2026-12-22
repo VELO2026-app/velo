@@ -34,6 +34,7 @@
 #   No session.commit() here (P-01). Router manages transaction.
 # =============================================================================
 
+import hashlib
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -44,6 +45,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.idempotency import key_of_another_body
 from app.core.instance_settings import read_instance_settings
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.diary.models import (
@@ -408,11 +410,12 @@ async def create_diary_entry(
     """Create a personal diary entry.
 
     created_via / request_id (BE-140): the source of the entry and the
-    client's retry key; only /mcp passes them (save_to_diary), the app's
-    POST leaves the defaults -- app, no key. The key's uniqueness per
-    student is the schema's (uq_diary_entries_user_request); a duplicate
-    raises IntegrityError at the flush below, which the MCP caller catches
-    under its own savepoint.
+    client's retry key: /mcp's save_to_diary passes both, the app's POST the
+    key alone when the client sent one (create_or_repeat_diary_entry). The
+    key's uniqueness per student is the schema's
+    (uq_diary_entries_user_request); a duplicate raises IntegrityError at the
+    flush below, which each of the two callers catches under its own
+    savepoint.
 
     Args:
         user: Authenticated user.
@@ -473,6 +476,102 @@ async def create_diary_entry(
     # Diary feed: project the new entry onto the user's timeline.
     await upsert_entry_event(session, entry=entry)
     return entry
+
+
+def app_request_id(idempotency_key: str) -> str:
+    """What diary_entries.request_id keeps of the app's Idempotency-Key
+    (BE-243): the sha256, since the header may be longer than the column, after
+    "app/" -- a character /mcp's own request_id never has (mcp/server.py
+    RequestId), so the two writers of the column cannot meet on one value."""
+    digest = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
+    return f"app/{digest}"
+
+
+async def create_or_repeat_diary_entry(
+    user: User,
+    session: AsyncSession,
+    *,
+    content: str,
+    title: str | None,
+    mood: int | None,
+    practice_id: UUID | None,
+    entry_type: str,
+    practice_phase: str | None,
+    idempotency_key: str,
+) -> tuple[DiaryEntry, bool]:
+    """The entry of one press (BE-243; core/idempotency.py): (a new one,
+    True), or (the one this key made before, False) -- nothing written again.
+
+    Raises:
+        VeloError 409 (idempotency_conflict): the key made another entry, or
+            this one was changed since (KNOWN CEILING at the comparison).
+        NotFoundError: as create_diary_entry.
+    """
+    request_id = app_request_id(idempotency_key)
+
+    async def by_key() -> DiaryEntry | None:
+        return (
+            await session.execute(
+                select(DiaryEntry).where(
+                    DiaryEntry.user_id == user.id,
+                    DiaryEntry.request_id == request_id,
+                )
+            )
+        ).scalar_one_or_none()
+
+    known = await by_key()
+    if known is None:
+        try:
+            # Two requests of the press at once: the second INSERT waits on
+            # the unique key and fails once the first commits; the savepoint
+            # keeps the transaction alive to read the first's row.
+            async with session.begin_nested():
+                return await create_diary_entry(
+                    user,
+                    content=content,
+                    session=session,
+                    title=title,
+                    mood=mood,
+                    practice_id=practice_id,
+                    entry_type=entry_type,
+                    practice_phase=practice_phase,
+                    request_id=request_id,
+                ), True
+        except IntegrityError:
+            known = await by_key()
+            if known is None:
+                raise
+    # KNOWN CEILING (the repeat of a press whose entry was changed since):
+    #   1. Mechanics: the body of the first request is not kept, so the repeat
+    #      is compared with the entry as it stands now. After an edit (PATCH
+    #      /diary/{id}), or after its practice was deleted (practice_id is SET
+    #      NULL), the same key with the same body no longer matches: a 409,
+    #      not the first entry. No second entry is made.
+    #   2. Status: acknowledged by design.
+    #   3. Task: none -- the app keeps a key in memory only, with the entry it
+    #      failed to send (frontend stores/diary.ts), so this takes a lost
+    #      answer, an edit of the saved entry and then the retry of the failed
+    #      one; the entry is in the diary with its edit, and nothing is lost.
+    #   4. Trigger: a person reports a failed entry whose retry never goes
+    #      through while the same entry, edited, is in the diary; or a client
+    #      appears that keeps its keys past a restart (an offline queue).
+    #   5. Agreed fix: a sha256 of the request's body in a column next to the
+    #      key, written with the entry, and compared in place of its fields.
+    #   6. Rejected: no comparison at all -- the key sent with another text
+    #      would answer 200 and that text would be lost unsaid; the body's hash
+    #      inside request_id -- the same key with another body would be a new
+    #      value, and the unique key would let a second entry through.
+    same = (
+        known.content == content
+        and known.title == title
+        and known.mood == mood
+        and known.practice_id == practice_id
+        and known.entry_type == entry_type
+        and known.practice_phase == practice_phase
+    )
+    if not same:
+        raise key_of_another_body("diary entry")
+    return known, False
 
 
 async def _validate_practice_link(

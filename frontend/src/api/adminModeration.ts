@@ -2,10 +2,10 @@
 // VELO Frontend -- what moderation waits for from the API (FE-271)
 // =============================================================================
 //
-// PROPOSED CONTRACT, NOT AN EXISTING API. Not part of generated.ts:
-//   BE-258  complaints carry `reporter_name` and `target_name` (the names of
-//           the open backend PR #233); a method-change request carries the
-//           master's `comment` and `attachment`.
+// Names: the API answers `reporter_name`, `target_name` and a request's
+// `comment` (BE-258); the screens show the names, the comment only in a demo
+// build yet. PROPOSED CONTRACT, NOT AN EXISTING API, for the rest:
+//   BE-258  a method-change request carries the master's `attachment`.
 //   BE-227  `GET /admin/reports?category=`: here a category is one of the
 //           reason codes of the report sheet (utils/reportReasons.ts), the only
 //           classification a complaint has.
@@ -31,6 +31,9 @@ export type NamedReport = ReportResponse & {
   /** Who or what the complaint is about; null -- it is gone. */
   target_name?: string | null
 }
+
+/** One page of the complaints with their names. */
+export type NamedReportsPage = Omit<PaginatedReportsResponse, 'items'> & { items: NamedReport[] }
 
 /** The file a master attached to a method-change request. */
 export interface MethodChangeAttachment {
@@ -69,7 +72,7 @@ export async function searchReports(
   category: ReportReasonCode | '',
   limit: number,
   offset: number,
-): Promise<PaginatedReportsResponse> {
+): Promise<NamedReportsPage> {
   // The literal guards each import: a normal build drops the demo chunk.
   if (__FINANCE_DEMO__) {
     const { demoSearchReports } = await import('@/components/console/requests/moderationDemo')

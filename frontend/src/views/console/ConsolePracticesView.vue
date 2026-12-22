@@ -10,15 +10,13 @@
   Data: `GET /admin/practices?scope=&limit=&offset=`, one Colada entry per
   scope and page (composables/queries/admin.ts). The scope and the page live
   in the URL (`?scope=past&page=2`), so a reload and the back button keep
-  them. The API lists newest first (the drafts by their creation), so the
-  upcoming scope is paged from the end to put the nearest practices on page 1
-  (loadPracticesPage). The API has
-  no search, filter by direction / master / date, or price: the table shows
-  what the answer carries. A demo build (api/adminListSearch.ts, FE-271) adds
-  the search and the filters, names each practice's type and counts every tab.
-  It also has what the API lacks (FE-370, api/adminPracticeExtras.ts): the
-  price for a role that may see money, and a "calendar" view of one week
-  instead of the table (`?view=`).
+  them. The API lists the upcoming practices nearest first and the rest newest
+  first (the drafts by their creation). A row names the practice's type and,
+  for a role that may see money, its price (BE-254). The API's search, filters
+  and counters are not used yet: a demo build (api/adminListSearch.ts, FE-271)
+  adds the search and the filters and counts every tab. It also has a
+  "calendar" view of one week instead of the table (`?view=`, FE-370,
+  api/adminPracticeExtras.ts).
 -->
 
 <template>
@@ -235,7 +233,6 @@ function retry(): void {
 }
 
 // Spread: ConsoleTable rows are plain records, the API items are interfaces.
-// Only a searched row names the type and the price.
 const rows = computed(() => {
   const items: (AdminPracticeListItem &
     Partial<PracticeExtras> & { practice_type?: PracticeFormat })[] =

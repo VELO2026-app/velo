@@ -48,6 +48,7 @@ from sqlalchemy.sql.elements import ColumnElement
 from app.core.audit import record_audit
 from app.core.exceptions import ConflictError, NotFoundError, VeloError
 from app.core.instance_settings import read_instance_settings
+from app.core.search import contains, search_needle
 from app.modules.admin.schools.employees_schemas import (
     AdminCompanyEmployee,
     AdminEmployeeStatus,
@@ -210,13 +211,10 @@ def _filters(
     written once in this file (header).
     """
     clauses: list[ColumnElement[bool]] = []
-    needle = (search or "").strip()
-    if needle:
+    needle = search_needle(search)
+    if needle is not None:
         clauses.append(
-            or_(
-                School.name.icontains(needle, autoescape=True),
-                _full_name().icontains(needle, autoescape=True),
-            )
+            or_(contains(School.name, needle), contains(_full_name(), needle))
         )
     if kind is not None:
         clauses.append(School.is_closed.is_(kind == AdminSchoolKind.COMPANY))

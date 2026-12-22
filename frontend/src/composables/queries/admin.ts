@@ -161,7 +161,12 @@ import {
   type SearchedPractice,
   type UserFilters,
 } from '@/api/adminListSearch'
-import { getMethodChangesWithEvidence, getNamedReport, searchReports } from '@/api/adminModeration'
+import {
+  getMethodChangesWithEvidence,
+  getNamedReport,
+  searchReports,
+  type NamedReportsPage,
+} from '@/api/adminModeration'
 import { getSupportResponseFigures } from '@/api/supportExtras'
 import {
   getAdminSupportMessages,
@@ -202,7 +207,6 @@ import type {
   ReturnMetricResponse,
 } from '@/api/types'
 import { adminKeys } from '@/composables/queries/adminKeys'
-import { nearestFirstWindow } from '@/utils/console/nearestFirst'
 import { relativeDayCode } from '@/utils/format'
 import type { ReportReasonCode } from '@/utils/reportReasons'
 import { keys } from '@/composables/queries/keys'
@@ -1071,25 +1075,15 @@ export const ADMIN_PRACTICES_PAGE_SIZE = 20
  * web console's table shows it.
  *
  * @remarks
- * The API lists every scope newest first. For `past` and `all` that is the
- * order wanted. For `upcoming` it puts the nearest practices on the last
- * page, so the console pages that scope from the end: one request for the
- * total, one for the slice that page 1 (the nearest) is made of
- * (utils/console/nearestFirst.ts), the rows turned around. When the backend
- * can sort `upcoming` ascending this goes and the scope pages like the others.
+ * The API orders each scope itself: `upcoming` the nearest first, `past` and
+ * `all` the newest first, `draft` the newest created first (BE-257).
  */
-async function loadPracticesPage(
+function loadPracticesPage(
   scope: AdminPracticeScope,
   page: number,
 ): Promise<PaginatedAdminPracticesResponse> {
   const size = ADMIN_PRACTICES_PAGE_SIZE
-  const offset = (page - 1) * size
-  if (scope !== 'upcoming') return getAdminPractices(scope, size, offset)
-  const { total } = await getAdminPractices(scope, 1, 0)
-  const window = nearestFirstWindow(total, page, size)
-  if (window === null) return { items: [], total, limit: size, offset }
-  const slice = await getAdminPractices(scope, window.limit, window.offset)
-  return { items: [...slice.items].reverse(), total: slice.total, limit: size, offset }
+  return getAdminPractices(scope, size, (page - 1) * size)
 }
 
 /**
@@ -1866,7 +1860,7 @@ export const adminReportsQuery = defineInfiniteQueryOptions(
         ? searchReports(status, category, ADMIN_REPORTS_PAGE_SIZE, pageParam)
         : getReports(status, undefined, ADMIN_REPORTS_PAGE_SIZE, pageParam),
     initialPageParam: 0,
-    getNextPageParam: (last: PaginatedReportsResponse, pages: PaginatedReportsResponse[]) =>
+    getNextPageParam: (last: NamedReportsPage, pages: NamedReportsPage[]) =>
       nextOffset(last, pages),
     staleTime: 0,
     enabled,

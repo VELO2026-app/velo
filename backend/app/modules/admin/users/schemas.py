@@ -4,18 +4,32 @@
 
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from app.modules.masters.documents_schemas import AdminMasterDocumentResponse
 from app.modules.masters.schemas import Gender
+from app.modules.users.helpers import telegram_username
 from app.modules.users.models import UserRole
 from app.modules.users.schemas import UserResponse
+
+
+class AdminUserListItem(UserResponse):
+    """One person of the admin's list (BE-254): the account as its owner sees
+    it, and the Telegram username -- which the owner's own answer does not
+    carry."""
+
+    # mypy sees no property under the decorator, as in UserResponse.
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def telegram_username(self) -> str | None:
+        """Bare, without "@" (users/helpers.py telegram_username)."""
+        return telegram_username(self.credentials_in.get("telegram_username"))
 
 
 class PaginatedUsersResponse(BaseModel):
     """GET /api/v1/admin/users -- paginated user list."""
 
-    items: list[UserResponse]
+    items: list[AdminUserListItem]
     total: int
     limit: int
     offset: int
@@ -64,6 +78,14 @@ class AdminMasterListItem(BaseModel):
         this master already owns (schools survive both a revoked right and
         a revoked verification), the flag says what they may found next.
         A master with three schools and no flag is a normal state.
+
+    BE-254 -- what the search finds a master by, and his schools:
+      - telegram_username: bare, without "@" (users/helpers.py).
+      - phone: the one of his application (data.profile.phone), the same the
+        card shows -- not the account's own (users.credentials.phone).
+      - school_names: every school he teaches in or runs, active and frozen,
+        companies too -- his own first, then by name. A list and not one name:
+        a master may be in several.
     """
 
     id: UUID
@@ -86,6 +108,9 @@ class AdminMasterListItem(BaseModel):
     schools_count: int | None = None
     available_cents: int | None = None
     can_create_schools: bool = False
+    telegram_username: str | None
+    phone: str | None
+    school_names: list[str]
 
 
 class AdminMasterDetail(AdminMasterListItem):
@@ -107,7 +132,6 @@ class AdminMasterDetail(AdminMasterListItem):
     # (test_master_public forbids them on GET /masters/{id}).
     display_name: str | None = None
     email: str | None = None
-    phone: str | None = None
     languages: list[str] = Field(default_factory=list)
     # BE-137 / BE-338: his education documents -- the review of an application
     # and the master's card read them here. A draft is not in the list.
@@ -127,3 +151,24 @@ class PaginatedMastersResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class AdminMasterCounts(BaseModel):
+    """GET /api/v1/admin/masters/counts -- the tabs of the masters list, under
+    its filters. all holds every profile, the suspended and the withdrawn ones
+    too, so it is not the sum of the rest."""
+
+    all: int
+    pending: int
+    verified: int
+    rejected: int
+
+
+class AdminUserCounts(BaseModel):
+    """GET /api/v1/admin/users/counts -- the tabs of the users list, under its
+    filters."""
+
+    all: int
+    user: int
+    master: int
+    admin: int

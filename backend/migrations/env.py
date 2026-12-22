@@ -39,6 +39,7 @@ from app.core.database import Base
 from app.modules.reports.models import Report  # noqa: F401
 from app.modules.users.models import User  # noqa: F401
 from app.modules.masters.models import MasterProfile  # noqa: F401
+from app.modules.masters.invite_models import MasterInvite  # noqa: F401  # BE-298
 from app.modules.masters.bio_translation_models import MasterBioTranslation  # noqa: F401  # BE-394
 from app.modules.masters.documents_models import MasterDocument  # noqa: F401  # BE-137
 from app.modules.practices.models import Practice  # noqa: F401

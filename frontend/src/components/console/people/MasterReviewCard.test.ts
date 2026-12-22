@@ -47,6 +47,8 @@ function master(): AdminMasterDetail {
     avatar_url: null,
     role: 'master',
     is_active: true,
+    telegram_username: null,
+    school_names: [],
     master_status: 'pending',
     methods: ['Медитация'],
     practices_count: 3,
