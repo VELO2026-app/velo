@@ -23,6 +23,7 @@ import {
   getConsoleSchool,
   getConsoleSchoolCounts,
   getConsoleSchools,
+  setCompanyEmployeeNote,
   setCompanySessionLimit,
   updateConsoleSchool,
 } from '@/api/adminCompanies'
@@ -314,6 +315,19 @@ describe("a company's employees", () => {
     await excludeCompanyEmployee('c1', 'u1')
 
     expect(api.delete).toHaveBeenCalledWith('/api/v1/admin/schools/c1/employees/u1')
+  })
+
+  it("take the admins' note, null erasing it, and answer with the person's row", async () => {
+    const row = { user_id: 'u1', note: 'A note' }
+    vi.mocked(api.put).mockResolvedValue(row)
+
+    expect(await setCompanyEmployeeNote('c1', 'u1', 'A note')).toBe(row)
+    await setCompanyEmployeeNote('c1', 'u1', null)
+
+    expect(vi.mocked(api.put).mock.calls).toEqual([
+      ['/api/v1/admin/schools/c1/employees/u1/note', { note: 'A note' }],
+      ['/api/v1/admin/schools/c1/employees/u1/note', { note: null }],
+    ])
   })
 
   it('cannot be reached by an id that is not one segment', async () => {
