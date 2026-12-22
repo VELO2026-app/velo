@@ -1,8 +1,8 @@
 <!--
   VELO Frontend -- CatalogDirectionList (FE-262, slice 3)
 
-  The directions of the catalog: a card with a list (name, count of styles
-  and of practices, a mark on a hidden one), an
+  The directions of the catalog: a card with a list (name, count of styles,
+  practices and masters, a mark on a hidden one), an
   "Add" button and its one-line form. Picking a
   direction is an event; the screen owns which one is open. A new direction
   is opened right after it is created. `compact` lays the list out as a
@@ -106,10 +106,13 @@ const props = withDefaults(
   { selectedId: undefined, compact: false },
 )
 
-/** "6 styles · 12 practices". */
+/** "6 styles · 12 practices · 3 masters"; a pill has no room for the masters. */
 function countsOf(dir: AdminTaxonomyDirectionItem): string {
   const styles = t('console.catalog.stylesCount', dir.styles?.length ?? 0)
-  return `${styles} · ${t('console.catalog.practicesCount', dir.practices_count)}`
+  const practices = t('console.catalog.practicesCount', dir.practices_count)
+  const counts = [styles, practices]
+  if (!props.compact) counts.push(t('school.masters', dir.masters_count))
+  return counts.join(' · ')
 }
 
 const emit = defineEmits<{

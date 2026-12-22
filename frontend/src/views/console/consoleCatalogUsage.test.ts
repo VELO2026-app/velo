@@ -176,7 +176,7 @@ describe('the usage counts', () => {
   it('stand beside a direction and in the columns of its styles', async () => {
     await mount()
 
-    expect(counts()).toBe('2 стиля · 214 практик')
+    expect(counts()).toBe('2 стиля · 214 практик · 9 мастеров')
     expect(headers()).toEqual(['Стиль', 'Порядок', 'Практик', 'Мастеров', 'Виден', 'Действия'])
     expect(rows().map((cells) => cells.slice(2, 4))).toEqual([
       ['82', '4'],
@@ -249,6 +249,18 @@ describe('the description of a direction', () => {
     serve('Ещё одна чужая')
     await refetch()
     expect(description().value).toBe('Моя правка')
+  })
+
+  it("follows another admin's change once the edit is typed back", async () => {
+    await mount()
+    await fill(description(), 'Моя правка')
+    await fill(description(), 'Про внимание.')
+
+    serve('Чужая правка')
+    await refetch()
+
+    expect(description().value).toBe('Чужая правка')
+    expect(save().disabled).toBe(true)
   })
 
   it("follows another admin's change again once the edit is saved", async () => {

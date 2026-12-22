@@ -71,7 +71,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { VButton, VInput, VSwitch, VTextarea } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import CatalogStyles from '@/components/console/content/CatalogStyles.vue'
@@ -117,6 +117,13 @@ const description = computed({
   get: () => draftDescription.value ?? props.direction.description,
   set: (value: string) => (draftDescription.value = value),
 })
+// Typed back to what the answer says: no edit any more, the field follows again.
+watch(
+  () => draftDescription.value === props.direction.description,
+  (same) => {
+    if (same) draftDescription.value = null
+  },
+)
 const descriptionChanged = computed(
   () =>
     draftDescription.value !== null &&

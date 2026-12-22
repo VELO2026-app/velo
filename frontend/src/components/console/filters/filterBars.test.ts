@@ -26,6 +26,9 @@ import type { AdminSchoolListItem } from '@/api/types'
 vi.mock('@/api/admin')
 vi.mock('@/api/taxonomy')
 
+const toastError = vi.fn()
+vi.mock('@/composables/useToast', () => ({ useToast: () => ({ error: toastError }) }))
+
 const ONE = '11111111-1111-4111-8111-111111111111'
 const TWO = '22222222-2222-4222-8222-222222222222'
 
@@ -73,6 +76,7 @@ const offered = (key: string): string[] =>
   Array.from(select(key).options, (o) => o.text.trim()).slice(1)
 
 beforeEach(() => {
+  toastError.mockReset()
   vi.mocked(taxonomyApi.getActiveTaxonomy).mockReset().mockResolvedValue({ directions: [] })
   vi.mocked(taxonomyApi.getFullTaxonomy).mockReset().mockResolvedValue({ directions: [] })
   vi.mocked(adminApi.getActiveSchools).mockReset()
@@ -90,6 +94,7 @@ describe.each([
     bar: MasterFilterBar,
     key: 'school',
     serve: serveSchools,
+    failure: 'Не удалось загрузить школы',
     read: () => vi.mocked(adminApi.getActiveSchools),
   },
   {
@@ -97,9 +102,10 @@ describe.each([
     bar: PracticeFilterBar,
     key: 'master',
     serve: serveMasters,
+    failure: 'Не удалось загрузить мастеров',
     read: () => vi.mocked(adminApi.getMastersList),
   },
-])('$name', ({ bar, key, serve, read }) => {
+])('$name', ({ bar, key, serve, read, failure }) => {
   it('take a new row on a return to the app and keep the chosen one', async () => {
     serve([ONE, 'Anna'])
     await show(bar, `/?${key}=${ONE}`)
@@ -113,7 +119,7 @@ describe.each([
     expect(router.currentRoute.value.query).toEqual({ [key]: ONE })
   })
 
-  it('stay on offer when that read fails', async () => {
+  it('stay on offer when that read fails, which is told once', async () => {
     serve([ONE, 'Anna'])
     await show(bar, `/?${key}=${ONE}`)
     await vi.waitFor(() => expect(offered(key)).toEqual(['Anna']))
@@ -124,8 +130,12 @@ describe.each([
 
     document.dispatchEvent(new Event('visibilitychange'))
     await vi.waitFor(() => expect(failed).toHaveBeenCalled())
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith(failure))
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(failed).toHaveBeenCalledTimes(2))
     await new Promise((resolve) => setTimeout(resolve, 0))
 
+    expect(toastError).toHaveBeenCalledTimes(1)
     expect(offered(key)).toEqual(['Anna'])
     expect(select(key).value).toBe(ONE)
   })
