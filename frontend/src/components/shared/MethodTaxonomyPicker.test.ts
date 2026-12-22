@@ -227,6 +227,17 @@ describe('MethodTaxonomyPicker -- the catalog states (FE-374)', () => {
     expect(el.querySelector('.mtp__search')).not.toBeNull()
   })
 
+  it('FE-192: readonly reads a stored catalog value as its row; the editable picker keeps it as own text', async () => {
+    vi.mocked(getActiveTaxonomy).mockResolvedValue(CATALOG)
+    const shown = mount(['yoga — hatha'], { readonly: true })
+    await vi.waitFor(() => expect(chips(shown)).toEqual(['Йога', 'Хатха-йога']))
+
+    const editable = mount(['yoga — hatha'])
+    await settled(editable)
+    expect(chips(editable)).toContain('yoga — hatha')
+    expect(chips(editable)).not.toContain('Хатха-йога')
+  })
+
   it('readonly gives a string no row took a chip of its own', async () => {
     vi.mocked(getActiveTaxonomy).mockResolvedValue(CATALOG)
     const el = mount([...STORED, 'Свечи'], { readonly: true })

@@ -114,4 +114,12 @@ describe('methodChips', () => {
       { label: 'Мой уникальный метод', muted: false },
     ])
   })
+
+  it('reads stored catalog values as their rows (FE-192)', () => {
+    applyTaxonomyCatalog(catalogOf(['yoga', 'Йога', [['nidra', 'Йога-нидра']]]))
+    expect(methodChips({ methods: ['yoga — nidra'] })).toEqual([
+      { label: 'Йога', muted: false },
+      { label: 'Йога-нидра', muted: true },
+    ])
+  })
 })

@@ -14,6 +14,7 @@ import { formatMoney } from '@/utils/format'
 import {
   customMethodLabel,
   directionLabel,
+  DISPLAY_PARSE,
   parseMethods,
   resolveStyleLabel,
 } from '@/utils/methodTaxonomy'
@@ -119,7 +120,7 @@ export interface MethodChip {
 export function methodChips(master: Pick<AdminMasterListItem, 'methods'>): MethodChip[] {
   const methods = master.methods ?? []
   if (methods.length === 0) return []
-  const parsed = parseMethods(methods)
+  const parsed = parseMethods(methods, DISPLAY_PARSE)
   if (parsed.directions.length === 0) {
     return methods.map((label) => ({ label: customMethodLabel(label), muted: false }))
   }

@@ -34,7 +34,7 @@
       </div>
 
       <!-- Warning banner (DS Banner, warning variant — kept as-is, Q3=A) -->
-      <Banner variant="warning" :body="t('practiceCancel.notify')">
+      <Banner variant="warning" :body="notice">
         <template #icon><IconWarning :size="28" /></template>
       </Banner>
 
@@ -106,6 +106,24 @@ const SCOPE_OPTIONS = [
 function onConfirm(): void {
   emit('confirm', scope.value === 'future' ? 'this_and_future' : 'this')
 }
+
+/**
+ * The warning text: the participants hear of it; the refund sentence only
+ * when the cancel can reach a paid booking (FE-192).
+ *
+ * @remarks The practice carries no count of paid bookings, so a paid booking
+ * is possible when the practice is not free and has a participant -- or, for
+ * a series cancelled with its future occurrences, when it is not free (those
+ * occurrences hold bookings this card does not count).
+ */
+const notice = computed((): string => {
+  const p = props.practice
+  if (!p) return ''
+  const withFuture = p.practice_type === 'series' && scope.value === 'future'
+  const refunds = !p.is_free && (p.current_participants > 0 || withFuture)
+  const notify = t('practiceCancel.notify')
+  return refunds ? `${notify} ${t('practiceCancel.refund')}` : notify
+})
 
 const practiceIcon = computed(() => (props.practice ? practiceIconFor(props.practice) : null))
 

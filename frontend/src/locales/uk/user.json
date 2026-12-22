@@ -964,8 +964,8 @@
         "liveNow": "Зараз",
         "liveBadge": "В ефірі",
         "zoomPreparing": "Вхід до Zoom ще готується",
-        "inMinutes": "за {n} хв",
-        "inHours": "за {n} год",
+        "inMinutes": "за {n} хв",
+        "inHours": "за {n} год",
         "findPractice": "Знайти практику",
         "zoomFailed": "Не вдалося створити зустріч — зверніться до майстра",
         "zoomUnavailable": "Zoom недоступний"
