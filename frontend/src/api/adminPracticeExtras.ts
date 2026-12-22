@@ -2,16 +2,15 @@
 // VELO Frontend -- price and reviews of a practice (FE-370)
 // =============================================================================
 //
-// PROPOSED CONTRACT, NOT AN EXISTING API. `GET /admin/practices` and
-// `/admin/practices/{id}` carry no price, and the admin has no endpoint of a
-// practice's reviews (the one that exists is the master's own). The
-// frontend's proposal, not part of generated.ts:
-//   practice rows and the practice: `price_cents`, `currency`;
+// PROPOSED CONTRACT, NOT AN EXISTING API. The rows of `GET /admin/practices`
+// carry `price_cents` and `currency` since BE-254, but no screen reads them yet
+// (FE-370); the admin has no endpoint of a practice's reviews (the one that
+// exists is the master's own). The frontend's proposal, not part of
+// generated.ts:
 //   GET /admin/practices/{id}/reviews?limit=&offset= -- the shape of the
 //     master's `GET /practices/{id}/reviews`.
-// The rows of the list carry the same facts (api/adminListSearch.ts). When the
-// backend ships it, the functions here become HTTP requests and the screens
-// stay as they are.
+// When the backend ships it, the functions here become HTTP requests and the
+// screens stay as they are.
 //
 // A practice has no client segment here: the backend keeps `segment` on a
 // booking's outcome (BE-339), and the practice card shows it per participant.

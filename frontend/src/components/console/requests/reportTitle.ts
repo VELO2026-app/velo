@@ -3,20 +3,22 @@
 // =============================================================================
 //
 // A complaint is titled by what it is about: the type label of the admin
-// helpers, as written there, and the target's name where the answer carries
-// one (api/adminModeration.ts: the API has no names yet, FE-271).
+// helpers, as written there, and the target's name (none when the target is
+// gone from the database, BE-258).
 // =============================================================================
 
 import { t } from '@/locales'
-import type { NamedReport } from '@/api/adminModeration'
+import type { AdminReportResponse } from '@/api/types'
 import { reportTargetLabel } from '@/utils/adminHelpers'
 
 /**
  * The one-line title of a complaint: who or what it is about.
  *
- * @param report - the complaint (`target_type` and, if given, `target_name`)
+ * @param report - the complaint (`target_type` and `target_name`)
  */
-export function reportTitle(report: Pick<NamedReport, 'target_type' | 'target_name'>): string {
+export function reportTitle(
+  report: Pick<AdminReportResponse, 'target_type' | 'target_name'>,
+): string {
   const target = reportTargetLabel(report.target_type)
   return report.target_name
     ? t('console.moderation.aboutNamed', { target, name: report.target_name })

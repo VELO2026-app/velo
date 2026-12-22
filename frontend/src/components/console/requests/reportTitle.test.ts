@@ -7,10 +7,10 @@ describe('reportTitle', () => {
     ['master', 'Жалоба: Мастер'],
     ['practice', 'Жалоба: Практика'],
   ])('titles a %s complaint with the target label of the admin helpers', (target_type, title) => {
-    expect(reportTitle({ target_type })).toBe(title)
+    expect(reportTitle({ target_type, target_name: null })).toBe(title)
   })
 
   it('names an unknown target type as it came', () => {
-    expect(reportTitle({ target_type: 'school' })).toBe('Жалоба: school')
+    expect(reportTitle({ target_type: 'school', target_name: null })).toBe('Жалоба: school')
   })
 })

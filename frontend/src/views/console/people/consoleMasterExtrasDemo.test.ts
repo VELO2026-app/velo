@@ -40,8 +40,6 @@ import { setLocale } from '@/locales'
 // The lazy pieces of a demo build, loaded up front: a wait must not include
 // their first transform.
 import '@/components/console/finance/MasterRateCard.vue'
-import '@/components/console/demo/MasterFilterBar.vue'
-import '@/components/console/people/listSearchDemo'
 import '@/components/console/people/MasterFigureTiles.vue'
 import '@/components/console/people/MasterFinanceTab.vue'
 import '@/components/console/people/MasterHistoryTab.vue'
@@ -205,11 +203,15 @@ beforeEach(() => {
   vi.mocked(adminApi.getMastersList)
     .mockReset()
     .mockImplementation(async (_status, limit = 20, offset = 0) => ({
-      items: limit === 1 ? [] : MASTERS,
+      items: MASTERS,
       total: MASTERS.length,
       limit,
       offset,
     }))
+  vi.mocked(adminApi.getMastersCounts)
+    .mockReset()
+    .mockResolvedValue({ all: MASTERS.length, pending: 1, verified: 1, rejected: 0 })
+  vi.mocked(adminApi.getActiveSchools).mockReset().mockResolvedValue([])
   vi.mocked(adminApi.getAdminPractices)
     .mockReset()
     .mockImplementation(async (_scope, limit = 20, offset = 0) => ({
@@ -369,7 +371,8 @@ describe('the invite links tab', () => {
     expect(button('Отозвать', link('4d18aa'))).toBeUndefined()
     expect(button('Отозвать', link('e6c904'))).toBeUndefined()
     // The tab labels count the masters; the table itself is not asked for.
-    expect(vi.mocked(adminApi.getMastersList).mock.calls.map((call) => call[1])).toEqual([1, 1, 1])
+    expect(adminApi.getMastersCounts).toHaveBeenCalled()
+    expect(adminApi.getMastersList).not.toHaveBeenCalled()
     expect(testid('master-invites-note')?.textContent).toContain('не выключает')
     // Nothing of the masters table around them.
     expect(testid('console-filters')).toBeNull()

@@ -1,11 +1,11 @@
 // =============================================================================
-// VELO Frontend -- what a demo build adds to moderation (FE-271)
+// VELO Frontend -- the reason filter, the comment and the file of moderation (FE-271)
 // =============================================================================
 //
-// The reason filter, the names of both sides and a master's comment and
-// attachment; a normal build shows none of them. Real Pinia + Pinia Colada and
-// a real memory router; @/api/admin is the mocked boundary, the demo layer
-// behind it is real.
+// The reason filter of the complaints (BE-227), the names of both sides and a
+// master's comment (BE-258); the attached file, which only a demo build has. Real
+// Pinia + Pinia Colada and a real memory router; @/api/admin is the mocked
+// boundary, the demo layer behind it is real.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -17,14 +17,12 @@ import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import { adminKeys } from '@/composables/queries/adminKeys'
 import ConsoleModerationView from '@/views/console/ConsoleModerationView.vue'
-import MethodChangeEvidence from '@/components/console/demo/MethodChangeEvidence.vue'
-import { forgetDemoLookups } from '@/components/console/demo/lookups'
+import MethodChangeEvidence from '@/components/console/requests/MethodChangeEvidence.vue'
 import * as adminApi from '@/api/admin'
-import type { MethodChangeWithEvidence } from '@/api/adminModeration'
-import type { AdminMethodChangeItem, AdminReportResponse, AdminUserListItem } from '@/api/types'
-// The lazy pieces of a demo build, loaded up front: a wait must not include
-// their first transform.
-import '@/components/console/demo/ReportReasonFilter.vue'
+import type { MethodChangeWithFile } from '@/api/adminModeration'
+import type { AdminMethodChangeItem, AdminReportResponse } from '@/api/types'
+// The lazy piece of a demo build, loaded up front: a wait must not include its
+// first transform.
 import '@/components/console/requests/moderationDemo'
 
 vi.mock('@/api/admin')
@@ -49,6 +47,8 @@ const report = (over: Partial<AdminReportResponse>): AdminReportResponse =>
     reason: 'abuse, spam — rude in the chat',
     status: 'pending',
     created_at: '2026-12-01T10:00:00Z',
+    reporter_name: 'Ksenia Morozova',
+    target_name: 'Anna Lebedeva',
     ...over,
   }) as AdminReportResponse
 
@@ -58,23 +58,26 @@ const R_PRACTICE = report({
   target_type: 'practice',
   target_id: 'p_quiet_000003',
   reason: 'disrupted_practice',
+  target_name: 'Quiet hour',
 })
 const R_GONE = report({
   id: 'r3',
   target_type: 'user',
   target_id: 'u_gone_0000004',
   reason: 'other',
+  target_name: null,
 })
 
-const person = (id: string, first: string, last: string): AdminUserListItem =>
-  ({ id, first_name: first, last_name: last }) as AdminUserListItem
-
-const request = (id: string, name: string): AdminMethodChangeItem => ({
+const request = (
+  id: string,
+  name: string,
+  comment: string | null = null,
+): AdminMethodChangeItem => ({
   user_id: id,
   display_name: name,
   current_methods: [],
   proposed_methods: [],
-  comment: null,
+  comment,
   submitted_at: '2026-12-01T10:00:00Z',
 })
 
@@ -131,7 +134,6 @@ const chip = (label: string): HTMLButtonElement | undefined =>
   )
 
 beforeEach(() => {
-  forgetDemoLookups()
   vi.mocked(adminApi.getReports)
     .mockReset()
     .mockImplementation(async (_status, _type, limit, offset) =>
@@ -145,31 +147,11 @@ beforeEach(() => {
     pending_verifications: 0,
     pending_method_changes: 2,
   })
-  vi.mocked(adminApi.getUsersList)
-    .mockReset()
-    .mockImplementation(async (_role, limit, offset) =>
-      paged(
-        [
-          person('u_ksenia_0001', 'Ksenia', 'Morozova'),
-          person('u_anna_000002', 'Anna', 'Lebedeva'),
-        ],
-        limit,
-        offset,
-      ),
-    )
-  vi.mocked(adminApi.getAdminPractices)
-    .mockReset()
-    .mockImplementation(
-      async (_scope, limit, offset) =>
-        paged([{ id: 'p_quiet_000003', title: 'Quiet hour' }], limit, offset) as Awaited<
-          ReturnType<typeof adminApi.getAdminPractices>
-        >,
-    )
   // `m1` comes with a file, `m3` without one (the demo decides by the id).
   vi.mocked(adminApi.getMethodChangeRequests)
     .mockReset()
     .mockImplementation(async (limit, offset) =>
-      paged([request('m1', 'Anna'), request('m3', 'Vera')], limit, offset),
+      paged([request('m1', 'Anna', 'I finished the course'), request('m3', 'Vera')], limit, offset),
     )
 })
 
@@ -181,139 +163,80 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('a normal build', () => {
-  it('has no reason filter and no names, and reads no list for them', async () => {
-    await mount('/admin/moderation?reason=spam')
-    await vi.waitFor(() => expect(rows()).toHaveLength(3))
-    expect(testid('reason-filter')).toBeNull()
-    expect(testid('report-reporter')?.textContent).toBe('u_ksenia')
-    expect(rows()[0]).not.toContain('Anna')
-    expect(adminApi.getUsersList).not.toHaveBeenCalled()
-  })
-
-  it('has no panel for the comment of a method request, even if one is sent', async () => {
-    const sent: MethodChangeWithEvidence = { ...request('m1', 'Anna'), comment: 'Please add it' }
-    vi.mocked(adminApi.getMethodChangeRequests).mockResolvedValue(paged([sent]))
-    await mount('/admin/moderation?tab=methods')
-    await vi.waitFor(() => expect(testid('method-request')).not.toBeNull())
-    // A lazy panel would have arrived by now.
-    await vi.dynamicImportSettled()
-    expect(testid('method-evidence')).toBeNull()
-  })
-})
-
-describe('a demo build', () => {
-  beforeEach(() => {
-    vi.stubGlobal('__FINANCE_DEMO__', true)
-  })
-
-  it('titles complaints by the name of what they are about', async () => {
+describe('the complaints', () => {
+  it('are titled by the name of what they are about, and name who sent them', async () => {
     await mount()
     await vi.waitFor(() => expect(rows()).toHaveLength(3))
     expect(rows()[0]).toContain('Anna Lebedeva')
     expect(rows()[1]).toContain('Quiet hour')
     expect(testid('report-reporter')?.textContent).toBe('Ksenia Morozova')
     expect(testid('report-target')?.textContent?.trim()).toBe('Anna Lebedeva')
-    await vi.waitFor(() => expect(testid('reason-demo-badge')).not.toBeNull())
   })
 
-  it('keeps the id of a side that is not found', async () => {
+  it('show the start of the id of a target that is gone', async () => {
     await mount('/admin/moderation?id=r3')
     await vi.waitFor(() => expect(testid('report-target')?.textContent?.trim()).toBe('u_gone_0'))
   })
 
-  it('does not read the practices when no complaint is about one', async () => {
-    vi.mocked(adminApi.getReports).mockImplementation(async (_s, _t, limit, offset) =>
-      paged([R_MASTER], limit, offset),
-    )
-    await mount()
-    await vi.waitFor(() => expect(rows()[0]).toContain('Anna Lebedeva'))
-    expect(adminApi.getAdminPractices).not.toHaveBeenCalled()
-  })
-
-  it('names a complaint opened by a link and not in the list', async () => {
-    vi.mocked(adminApi.getReports).mockImplementation(async (_s, _t, limit, offset) =>
-      paged([R_MASTER], limit, offset),
-    )
-    await mount('/admin/moderation?id=r2')
-    await vi.waitFor(() => expect(testid('report-target')?.textContent?.trim()).toBe('Quiet hour'))
-  })
-
-  it('narrows by a reason, lets go of the open complaint and says when none is left', async () => {
+  it('ask the server for one reason, let go of the open one and say when none is left', async () => {
     await mount('/admin/moderation?id=r3')
     await vi.waitFor(() => expect(rows()).toHaveLength(3))
-    const spam = await vi.waitFor(() => {
-      const found = chip('Спам или реклама')
-      expect(found).toBeDefined()
-      return found as HTMLButtonElement
-    })
-    spam.click()
+    expect(adminApi.getReports).toHaveBeenCalledWith('pending', undefined, 20, 0, undefined)
+
+    vi.mocked(adminApi.getReports).mockResolvedValue(paged([R_MASTER]))
+    chip('Спам или реклама')?.click()
     await vi.waitFor(() => expect(rows()).toHaveLength(1))
-    expect(rows()[0]).toContain('Anna Lebedeva')
+    expect(adminApi.getReports).toHaveBeenLastCalledWith('pending', undefined, 20, 0, 'spam')
     expect(router.currentRoute.value.query).toEqual({ reason: 'spam' })
 
+    vi.mocked(adminApi.getReports).mockResolvedValue(paged([]))
     chip('Мошенничество')?.click()
     await vi.waitFor(() => expect(root?.textContent).toContain('ничего не найдено'))
 
+    vi.mocked(adminApi.getReports).mockResolvedValue(paged([R_MASTER, R_PRACTICE, R_GONE]))
     chip('Все причины')?.click()
     await vi.waitFor(() => expect(rows()).toHaveLength(3))
     expect(router.currentRoute.value.query).toEqual({})
   })
 
-  it('keeps the names when a return to the app asks again', async () => {
-    await mount()
-    await vi.waitFor(() => expect(rows()[0]).toContain('Anna Lebedeva'))
-    vi.mocked(adminApi.getReports).mockImplementation(async (_s, _t, limit, offset) =>
-      paged([R_PRACTICE], limit, offset),
-    )
+  it('stay under the reason when a return to the app asks again', async () => {
+    await mount('/admin/moderation?reason=abuse')
+    await vi.waitFor(() => expect(rows()).toHaveLength(3))
+    vi.mocked(adminApi.getReports).mockResolvedValue(paged([R_PRACTICE]))
+
     await useQueryCache(pinia).invalidateQueries({ key: adminKeys.reportsAll() })
+
     await vi.waitFor(() => expect(rows()).toHaveLength(1))
     expect(rows()[0]).toContain('Quiet hour')
+    expect(adminApi.getReports).toHaveBeenLastCalledWith('pending', undefined, 20, 0, 'abuse')
   })
+})
 
-  it('does not read the users and the practices again for names it holds', async () => {
-    await mount()
-    await vi.waitFor(() => expect(rows()[1]).toContain('Quiet hour'))
-    const users = vi.mocked(adminApi.getUsersList).mock.calls.length
-    const practices = vi.mocked(adminApi.getAdminPractices).mock.calls.length
-    const reports = vi.mocked(adminApi.getReports).mock.calls.length
+describe('the method requests', () => {
+  const evidence = () => Array.from(root?.querySelectorAll('[data-testid="method-evidence"]') ?? [])
 
-    await useQueryCache(pinia).invalidateQueries({ key: adminKeys.reportsAll() })
-    expect(vi.mocked(adminApi.getReports).mock.calls.length).toBeGreaterThan(reports)
-    expect(adminApi.getUsersList).toHaveBeenCalledTimes(users)
-    expect(adminApi.getAdminPractices).toHaveBeenCalledTimes(practices)
-    expect(rows()[0]).toContain('Anna Lebedeva')
-  })
-
-  it('asks the server for its own page while no reason is chosen', async () => {
-    await mount()
-    await vi.waitFor(() => expect(rows()).toHaveLength(3))
-    const limits = vi.mocked(adminApi.getReports).mock.calls.map((call) => call[2])
-    expect(limits).not.toContain(100)
-  })
-
-  it('reads no names for a list without complaints', async () => {
-    vi.mocked(adminApi.getReports).mockResolvedValue(paged([]))
-    await mount()
-    await vi.waitFor(() => expect(root?.textContent).toContain('Новых жалоб нет'))
-    expect(adminApi.getUsersList).not.toHaveBeenCalled()
-  })
-
-  it('shows the comment of a method request, and the file where there is one', async () => {
+  it("show the master's comment, and no file in a normal build", async () => {
     await mount('/admin/moderation?tab=methods')
-    await vi.waitFor(() =>
-      expect(root?.querySelectorAll('[data-testid="method-evidence"]')).toHaveLength(2),
-    )
+    await vi.waitFor(() => expect(evidence()).toHaveLength(1))
+    expect(evidence()[0]?.textContent).toContain('I finished the course')
+    expect(testid('method-attachment')).toBeNull()
+    expect(testid('evidence-demo-badge')).toBeNull()
+  })
+
+  it('show an invented file in a demo build, marked as one', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    await mount('/admin/moderation?tab=methods')
+    await vi.waitFor(() => expect(testid('method-attachment')).not.toBeNull())
     const files = root?.querySelectorAll('[data-testid="method-attachment"]')
     expect(files).toHaveLength(1)
     expect(files?.[0]?.textContent).toContain('certificate.pdf')
     expect(files?.[0]?.textContent).toContain('1,2 МБ')
-    expect(testid('evidence-demo-badge')).not.toBeNull()
+    expect(files?.[0]?.querySelector('[data-testid="evidence-demo-badge"]')).not.toBeNull()
   })
 })
 
 describe('MethodChangeEvidence', () => {
-  function show(item: Partial<MethodChangeWithEvidence>): void {
+  function show(item: Partial<MethodChangeWithFile>): void {
     start({
       render: () => h(MethodChangeEvidence, { item: { ...request('m1', 'Anna'), ...item } }),
     })

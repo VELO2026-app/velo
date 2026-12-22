@@ -2,8 +2,7 @@
   VELO Frontend -- UserFilterBar (FE-271)
 
   Search and the registration-date filter of the users table, kept in the URL
-  (the activity filter of the screen has a real API and stays where it was).
-  Demo builds only (api/adminListSearch.ts).
+  (the activity filter of the screen stays beside the tabs).
 -->
 
 <template>
@@ -21,10 +20,10 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { computed } from 'vue'
-import { REGISTRATION_PERIODS } from '@/api/adminListSearch'
-import ConsoleFilterBar from '@/components/console/demo/ConsoleFilterBar.vue'
-import { anyFilterSet, userFiltersOf } from '@/components/console/demo/listFilters'
-import { useFilterQuery } from '@/components/console/demo/useFilterQuery'
+import { REGISTRATION_PERIODS } from '@/api/adminListFilters'
+import ConsoleFilterBar from '@/components/console/filters/ConsoleFilterBar.vue'
+import { anyFilterSet, userFiltersOf } from '@/components/console/filters/listFilters'
+import { useFilterQuery } from '@/components/console/filters/useFilterQuery'
 
 const { query, set } = useFilterQuery()
 const filters = computed(() => userFiltersOf(query.value))

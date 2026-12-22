@@ -8,15 +8,11 @@
 
   Data: `GET /admin/withdrawals?status=&limit=&offset=`, one Colada entry per
   status and page (composables/queries/admin.ts); the status and the page ride
-  the URL. The answer has no master name (BE-226), no available balance and no
-  master handle: the first column shows the name on the payout account, or a
-  dash. Verdicts are `POST /admin/withdrawals/{id}/approve|reject`.
-
-  A demo build has the master's name (FE-271, api/adminWithdrawalNames.ts):
-  the first column is then the master, with the name on the account under it
-  when it differs. The two never stand in for each other: a request whose
-  master is not named reads a dash over the account's holder, and the approval
-  recap names the holder or nobody.
+  the URL. The first column is the master (BE-226), with the name on the payout
+  account under it when it differs. The two never stand in for each other: the
+  approval recap names the account's holder, or nobody. The answer has no
+  available balance and no master handle. Verdicts are
+  `POST /admin/withdrawals/{id}/approve|reject`.
 -->
 
 <template>
@@ -47,7 +43,7 @@
         >
           <template #cell-master="{ row }">
             <span class="withdrawals__stack">
-              <span class="withdrawals__strong">{{ firstName(row) }}</span>
+              <span class="withdrawals__strong">{{ row.master_name }}</span>
               <span v-if="otherHolder(row)" class="withdrawals__sub">
                 {{ t('console.finance.withdrawals.holderLine', { name: otherHolder(row) }) }}
               </span>
@@ -169,8 +165,7 @@ import { useUrlPage } from '@/composables/console/useUrlPage'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { approveWithdrawal, rejectWithdrawal } from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
-import type { WithdrawalStatus } from '@/api/admin'
-import type { MasterWithdrawal } from '@/api/adminWithdrawalNames'
+import type { AdminWithdrawalResponse, WithdrawalStatus } from '@/api/admin'
 import {
   ADMIN_INVALIDATES,
   ADMIN_WITHDRAWALS_PAGE_SIZE,
@@ -194,7 +189,7 @@ const { manages } = useConsoleAccess()
 const canManage = computed(() => manages('finance'))
 
 /** A payout request as the table row holds it (a plain record, the table's row type). */
-type WithdrawalRow = { [K in keyof MasterWithdrawal]: MasterWithdrawal[K] }
+type WithdrawalRow = { [K in keyof AdminWithdrawalResponse]: AdminWithdrawalResponse[K] }
 
 const STATUSES: readonly [WithdrawalStatus, ...WithdrawalStatus[]] = [
   'pending',
@@ -259,15 +254,8 @@ const statusOptions = computed<SegmentOption[]>(() =>
 // -- Columns. Below 1400 px the payout details move under the name and the net
 //    amount under the amount; below 1200 px the date moves under the name. --
 const { narrow, medium } = useConsoleWidth()
-// With a master named anywhere on the page the first column is the masters'.
-const named = computed(() => rows.value.some((row) => row.master_name))
 const columns = computed<ConsoleTableColumn[]>(() => [
-  {
-    key: 'master',
-    label: named.value
-      ? t('console.finance.withdrawals.columns.master')
-      : t('console.finance.withdrawals.columns.recipient'),
-  },
+  { key: 'master', label: t('console.finance.withdrawals.columns.master') },
   {
     key: 'amount',
     label: t('console.finance.withdrawals.columns.amount'),
@@ -314,14 +302,10 @@ function methodLabel(row: WithdrawalRow): string {
 function holder(row: WithdrawalRow): string {
   return payoutHolder(row.payout_details)
 }
-/** The first column's name: the master, or the holder on a page naming no master. */
-function firstName(row: WithdrawalRow): string {
-  return (named.value ? row.master_name : holder(row)) || '—'
-}
-/** The account's holder, where the column is the masters' and it is not them. */
+/** The account's holder, where it is not the master. */
 function otherHolder(row: WithdrawalRow): string {
   const name = holder(row)
-  return named.value && name !== row.master_name ? name : ''
+  return name !== row.master_name ? name : ''
 }
 function decidedAt(row: WithdrawalRow): string {
   const at = row.status === 'approved' ? row.approved_at : row.rejected_at

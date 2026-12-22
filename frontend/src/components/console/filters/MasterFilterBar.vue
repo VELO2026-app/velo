@@ -2,7 +2,7 @@
   VELO Frontend -- MasterFilterBar (FE-271)
 
   Search and filters of the masters table (direction, school), kept in the URL.
-  Demo builds only (api/adminListSearch.ts).
+  An instance without schools has no school filter.
 -->
 
 <template>
@@ -21,15 +21,17 @@
 import { t } from '@/locales'
 import { computed } from 'vue'
 import { useQuery } from '@pinia/colada'
-import ConsoleFilterBar from '@/components/console/demo/ConsoleFilterBar.vue'
-import { directionChoices } from '@/components/console/demo/directionChoices'
-import { anyFilterSet, masterFiltersOf } from '@/components/console/demo/listFilters'
-import { useFilterQuery } from '@/components/console/demo/useFilterQuery'
-import { consoleSchoolChoicesQuery } from '@/composables/queries/admin'
+import ConsoleFilterBar from '@/components/console/filters/ConsoleFilterBar.vue'
+import { directionChoices } from '@/components/console/filters/directionChoices'
+import { anyFilterSet, masterFiltersOf } from '@/components/console/filters/listFilters'
+import { useFilterQuery } from '@/components/console/filters/useFilterQuery'
+import { adminActiveSchoolsQuery } from '@/composables/queries/admin'
+import { isOptionEnabled } from '@/platform/instance'
 
 const { query, set } = useFilterQuery()
 const filters = computed(() => masterFiltersOf(query.value))
-const schools = useQuery(consoleSchoolChoicesQuery)
+const schoolsOn = isOptionEnabled('schools')
+const schools = useQuery(() => adminActiveSchoolsQuery(schoolsOn))
 const directions = directionChoices()
 
 const selects = computed(() => [
@@ -39,14 +41,18 @@ const selects = computed(() => [
     value: filters.value.direction,
     options: [{ value: '', label: t('console.search.anyDirection') }, ...directions.value],
   },
-  {
-    key: 'school',
-    label: t('console.search.school'),
-    value: filters.value.school,
-    options: [
-      { value: '', label: t('console.search.anySchool') },
-      ...(schools.data.value ?? []).map((s) => ({ value: s.id, label: s.name })),
-    ],
-  },
+  ...(schoolsOn
+    ? [
+        {
+          key: 'school',
+          label: t('console.search.school'),
+          value: filters.value.school,
+          options: [
+            { value: '', label: t('console.search.anySchool') },
+            ...(schools.data.value ?? []).map((s) => ({ value: s.id, label: s.name })),
+          ],
+        },
+      ]
+    : []),
 ])
 </script>

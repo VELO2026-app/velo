@@ -2,11 +2,11 @@
   VELO Frontend -- ConsoleFilterBar (FE-271)
 
   The row over a console table: the search field, the filter selects, an
-  optional date range, "reset" while something is set, and the "demo data"
-  mark -- these filters have no API yet (api/adminListSearch.ts). The values
-  are the caller's (it keeps them in the URL); the search text is emitted
-  after a pause in typing. The default slot is a control of the screen's own at
-  the end of the row (the practices' list / calendar switch).
+  optional date range and "reset" while something is set. The values are the
+  caller's (it keeps them in the URL); the search text is emitted after a pause
+  in typing, a date once it is a whole one (a year typed by hand passes through
+  0002). The default slot is a control of the screen's own at the end of the
+  row (the practices' list / calendar switch).
 -->
 
 <template>
@@ -18,6 +18,7 @@
         :label="searchLabel"
         hide-label
         :placeholder="searchLabel"
+        :maxlength="SEARCH_TEXT_MAX"
         data-testid="filters-search"
       />
     </div>
@@ -37,11 +38,11 @@
       <div v-for="edge in EDGES" :key="edge" class="console-filters__date">
         <VInput
           type="date"
-          :model-value="range[edge]"
+          :model-value="days[edge]"
           :label="t(`console.search.${edge}`)"
           hide-label
           :data-testid="`filter-${edge}`"
-          @update:model-value="(value) => emit('select', edge, String(value))"
+          @update:model-value="(value) => setDay(edge, String(value))"
         >
           <template #prefix>{{ t(`console.search.${edge}`) }}</template>
         </VInput>
@@ -50,9 +51,6 @@
     <VButton v-if="active" variant="ghost" size="sm" data-testid="filters-reset" @click="reset">
       {{ t('console.search.reset') }}
     </VButton>
-    <ConsoleBadge tone="warning" data-testid="filters-demo-badge">
-      {{ t('console.finance.demo.badge') }}
-    </ConsoleBadge>
     <div v-if="$slots.default" class="console-filters__end">
       <slot />
     </div>
@@ -61,9 +59,10 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, watch } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import { VButton, VInput, VSelect } from '@/components/ui'
-import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
+import { SEARCH_TEXT_MAX } from '@/api/adminListFilters'
+import { isFilterDay } from '@/components/console/filters/listFilters'
 import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 
 /** One filter select of the bar; the value '' is "any". */
@@ -110,9 +109,25 @@ watch(
   },
 )
 
-/** Reset also drops text typed and not applied yet: it must not come back. */
+// The dates as typed: one that is not whole yet stays in its field and is not
+// applied. An applied one that moved without typing (reset, Back) replaces it.
+const days = reactive({ from: props.range?.from ?? '', to: props.range?.to ?? '' })
+for (const edge of EDGES)
+  watch(
+    () => props.range?.[edge] ?? '',
+    (applied) => (days[edge] = applied),
+  )
+
+function setDay(edge: (typeof EDGES)[number], value: string): void {
+  days[edge] = value
+  if (value === '' || isFilterDay(value)) emit('select', edge, value)
+}
+
+/** Reset also drops what is typed and not applied yet: it must not come back. */
 function reset(): void {
   draft.value = ''
+  days.from = ''
+  days.to = ''
   emit('reset')
 }
 

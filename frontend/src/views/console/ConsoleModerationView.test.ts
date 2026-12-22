@@ -339,13 +339,13 @@ describe('ConsoleModerationView: decided tab', () => {
     ]
     await mount('/admin/moderation?tab=decided')
 
-    expect(adminApi.getReports).toHaveBeenCalledWith('resolved', undefined, 20, 0)
+    expect(adminApi.getReports).toHaveBeenCalledWith('resolved', undefined, 20, 0, undefined)
     expect(reasonShown()).toBe('An old complaint that was handled')
     expect(textarea()).toBeNull()
 
     await click(button('Отклонена'))
 
-    expect(adminApi.getReports).toHaveBeenCalledWith('dismissed', undefined, 20, 0)
+    expect(adminApi.getReports).toHaveBeenCalledWith('dismissed', undefined, 20, 0, undefined)
     expect(reasonShown()).toBe('Dismissed text')
   })
 })

@@ -236,15 +236,18 @@ function setValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): vo
   el.value = value
   el.dispatchEvent(new Event('input'))
 }
+/** The About field: a master's screen has the comment of a method request before it. */
 function bioField(): HTMLTextAreaElement {
-  const el = host?.querySelector<HTMLTextAreaElement>('.v-textarea__field')
+  const el = host?.querySelector<HTMLTextAreaElement>(
+    '.v-textarea__field:not([data-testid="method-comment"])',
+  )
   if (!el) throw new Error('bio textarea did not render')
   return el
 }
 function bioErrorText(): string {
   // The VFieldError row keeps its last text while collapsed (the collapse
   // animation needs it), so only an OPEN row counts as a shown error.
-  const row = host?.querySelector('.v-textarea__error')
+  const row = bioField().closest('.v-textarea')?.querySelector('.v-textarea__error')
   return row?.classList.contains('v-field-error--open') ? norm(row?.textContent).trim() : ''
 }
 /** Labels of every VInput on the screen, in render order. */
@@ -719,10 +722,46 @@ describe('EditProfileView', () => {
       methodsSubmitBtn()?.click()
       await flush()
 
-      expect(mastersApi.submitMethodChangeRequest).toHaveBeenCalledWith(['Медитация', 'Йога'])
+      expect(mastersApi.submitMethodChangeRequest).toHaveBeenCalledWith(['Медитация', 'Йога'], '')
       expect(toastInfo).toHaveBeenCalledWith('Запрос на смену методов отправлен на проверку')
       // .vue:292 -- refetch so the pending badge appears on the fresh profile.
       expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(2)
+    })
+
+    it('the comment goes with the request and is kept when it fails (FE-515)', async () => {
+      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
+        masterProfile({ methods: ['Медитация'], method_change_request: null }),
+      )
+      vi.mocked(mastersApi.submitMethodChangeRequest).mockRejectedValueOnce(
+        new ApiResponseError(500, 'down'),
+      )
+      useAuthStore().user = user({ role: 'master' })
+      mount()
+      await flush()
+      const comment = (): HTMLTextAreaElement | null =>
+        host?.querySelector<HTMLTextAreaElement>('[data-testid="method-comment"]') ?? null
+      expect(comment()?.maxLength).toBe(1000)
+
+      const field = comment() as HTMLTextAreaElement
+      field.value = 'Прошла обучение'
+      field.dispatchEvent(new Event('input'))
+      await flush()
+      // A comment alone is not a request.
+      expect(methodsSubmitBtn()?.disabled).toBe(true)
+
+      methodChip('Йога')?.click()
+      await flush()
+      methodsSubmitBtn()?.click()
+      await flush()
+      expect(comment()?.value).toBe('Прошла обучение')
+
+      methodsSubmitBtn()?.click()
+      await flush()
+      expect(mastersApi.submitMethodChangeRequest).toHaveBeenLastCalledWith(
+        ['Медитация', 'Йога'],
+        'Прошла обучение',
+      )
+      expect(comment()?.value).toBe('')
     })
 
     it('a catalog that changes under the screen keeps what the master has picked (FE-374)', async () => {

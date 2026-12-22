@@ -2,8 +2,8 @@
   VELO Frontend -- PracticeFilterBar (FE-271)
 
   Search and filters of the practices (direction, master, practice type, date
-  range), kept in the URL. In the calendar the week is the range, so the dates
-  are not offered there. Demo builds only (api/adminListSearch.ts).
+  range), kept in the URL. In the calendar (a demo build, FE-370) the week is the
+  range, so the dates are not offered there.
 -->
 
 <template>
@@ -26,7 +26,7 @@
       })
     "
   >
-    <slot />
+    <template v-if="$slots.default" #default><slot /></template>
   </ConsoleFilterBar>
 </template>
 
@@ -34,11 +34,11 @@
 import { t } from '@/locales'
 import { computed } from 'vue'
 import { useQuery } from '@pinia/colada'
-import { PRACTICE_FORMATS } from '@/api/adminListSearch'
-import ConsoleFilterBar from '@/components/console/demo/ConsoleFilterBar.vue'
-import { directionChoices } from '@/components/console/demo/directionChoices'
-import { anyFilterSet, practiceFiltersOf } from '@/components/console/demo/listFilters'
-import { useFilterQuery } from '@/components/console/demo/useFilterQuery'
+import { PRACTICE_FORMATS } from '@/api/adminListFilters'
+import ConsoleFilterBar from '@/components/console/filters/ConsoleFilterBar.vue'
+import { directionChoices } from '@/components/console/filters/directionChoices'
+import { anyFilterSet, practiceFiltersOf } from '@/components/console/filters/listFilters'
+import { useFilterQuery } from '@/components/console/filters/useFilterQuery'
 import { consolePracticeMastersQuery } from '@/composables/queries/admin'
 
 const { query, set } = useFilterQuery()
