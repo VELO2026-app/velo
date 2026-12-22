@@ -198,6 +198,8 @@ async def test_practices_list_shape(
         "id", "title", "direction", "master_name", "master_verified",
         "scheduled_at", "duration_minutes", "booked", "capacity", "status",
         "timezone",
+        # BE-254: what the filters and the table's columns read.
+        "master_id", "practice_type", "price_cents", "currency",
     } == set(item.keys())
     assert all(it["status"] in ("upcoming", "past") for it in data["items"])
 

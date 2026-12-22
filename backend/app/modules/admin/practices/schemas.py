@@ -34,6 +34,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.modules.practices.models import PracticeType
 from app.modules.practices.schemas import (
     CreatePracticeRequest,
     PracticeEditFields,
@@ -57,6 +58,13 @@ class AdminPracticeListItem(BaseModel):
     # scope=draft lists one (BE-404).
     status: str
     timezone: str  # IANA tz of the practice; FE renders local wall-clock time
+    # BE-254. master_id: two masters may share a name, the filter takes the
+    # id. practice_type: the format (practices/models.py PracticeType).
+    # price_cents: 0 -- free; currency: the instance's.
+    master_id: UUID
+    practice_type: PracticeType
+    price_cents: int
+    currency: str
 
 
 class PaginatedAdminPracticesResponse(BaseModel):
@@ -66,6 +74,17 @@ class PaginatedAdminPracticesResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class AdminPracticeCounts(BaseModel):
+    """GET /api/v1/admin/practices/counts -- the tabs of the practices list,
+    under its filters (BE-254). all holds no drafts: they are a tab of their
+    own."""
+
+    all: int
+    upcoming: int
+    past: int
+    draft: int
 
 
 class AdminRosterEntry(BaseModel):

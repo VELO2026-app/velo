@@ -45,9 +45,10 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.comms import IDEMPOTENCY_HEADER, IDEMPOTENCY_KEY_MAX
+from app.core.comms import IDEMPOTENCY_HEADER
 from app.core.config import settings
 from app.core.exceptions import VeloError
+from app.core.idempotency import IDEMPOTENCY_CONFLICT
 from app.modules.velpay.models import (
     PROFILE_ROW,
     InvoiceStatus,
@@ -65,8 +66,6 @@ TOPUP_DIRECTION = "topup"
 NO_PAYMENT_SERVICE = "no_payment_service"
 NO_PAYMENT_METHOD = "no_payment_method"
 AMOUNT_OUT_OF_RANGE = "amount_out_of_range"
-IDEMPOTENCY_KEY_INVALID = "idempotency_key_invalid"
-IDEMPOTENCY_CONFLICT = "idempotency_conflict"
 TOPUP_INVOICE_NOT_FOUND = "topup_invoice_not_found"
 
 
@@ -167,18 +166,6 @@ def topup_channels(profile: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 # -- Issue ---------------------------------------------------------------------
-
-
-def check_idempotency_key(raw: str | None) -> str:
-    """The client's key of one press, 1..200 characters, not blank."""
-    if raw is None or not raw.strip() or len(raw) > IDEMPOTENCY_KEY_MAX:
-        raise VeloError(
-            f"{IDEMPOTENCY_HEADER} must be 1..{IDEMPOTENCY_KEY_MAX} "
-            "non-blank characters",
-            code=IDEMPOTENCY_KEY_INVALID,
-            status_code=422,
-        )
-    return raw
 
 
 async def _of_key(

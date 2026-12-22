@@ -21,7 +21,7 @@ import MethodChangeEvidence from '@/components/console/demo/MethodChangeEvidence
 import { forgetDemoLookups } from '@/components/console/demo/lookups'
 import * as adminApi from '@/api/admin'
 import type { MethodChangeWithEvidence } from '@/api/adminModeration'
-import type { AdminMethodChangeItem, ReportResponse, UserResponse } from '@/api/types'
+import type { AdminMethodChangeItem, AdminReportResponse, AdminUserListItem } from '@/api/types'
 // The lazy pieces of a demo build, loaded up front: a wait must not include
 // their first transform.
 import '@/components/console/demo/ReportReasonFilter.vue'
@@ -40,7 +40,7 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }),
 }))
 
-const report = (over: Partial<ReportResponse>): ReportResponse =>
+const report = (over: Partial<AdminReportResponse>): AdminReportResponse =>
   ({
     id: 'r1',
     reporter_id: 'u_ksenia_0001',
@@ -50,7 +50,7 @@ const report = (over: Partial<ReportResponse>): ReportResponse =>
     status: 'pending',
     created_at: '2026-12-01T10:00:00Z',
     ...over,
-  }) as ReportResponse
+  }) as AdminReportResponse
 
 const R_MASTER = report({})
 const R_PRACTICE = report({
@@ -66,14 +66,15 @@ const R_GONE = report({
   reason: 'other',
 })
 
-const person = (id: string, first: string, last: string): UserResponse =>
-  ({ id, first_name: first, last_name: last }) as UserResponse
+const person = (id: string, first: string, last: string): AdminUserListItem =>
+  ({ id, first_name: first, last_name: last }) as AdminUserListItem
 
 const request = (id: string, name: string): AdminMethodChangeItem => ({
   user_id: id,
   display_name: name,
   current_methods: [],
   proposed_methods: [],
+  comment: null,
   submitted_at: '2026-12-01T10:00:00Z',
 })
 

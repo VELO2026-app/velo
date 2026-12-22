@@ -172,6 +172,12 @@ export function masterRoutes(): RouteRecordRaw[] {
           component: () => import('@/views/user/TimezoneSettingsView.vue'),
         },
         {
+          path: 'profile/education',
+          name: 'master-education',
+          meta: { hideTabBar: true },
+          component: () => import('@/views/master/MasterEducationView.vue'),
+        },
+        {
           path: 'support',
           name: 'master-support',
           meta: { hideTabBar: true },

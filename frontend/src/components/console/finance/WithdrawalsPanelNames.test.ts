@@ -51,6 +51,7 @@ function request(userId: string, accountHolder: string): AdminWithdrawalResponse
     rejected_at: null,
     created_at: '2026-11-24T09:12:00Z',
     updated_at: null,
+    master_name: 'Anna Lebedeva',
   }
 }
 
@@ -130,11 +131,14 @@ afterEach(() => {
 })
 
 describe('a normal build', () => {
-  it('names the account holder and asks for no users', async () => {
-    await show([request('u1', 'A. Lebedeva')])
+  it('names the master of the answer, and the account holder where the name differs; asks for no users', async () => {
+    await show([
+      { ...request('u1', 'A. Lebedeva'), master_name: 'Anna Lebedeva' },
+      { ...request('u2', 'Ihor Petrenko'), master_name: 'Ihor Petrenko' },
+    ])
 
-    expect(firstHeader()).toBe('Получатель')
-    expect(who()).toEqual([['A. Lebedeva']])
+    expect(firstHeader()).toBe('Мастер')
+    expect(who()).toEqual([['Anna Lebedeva', 'Получатель: A. Lebedeva'], ['Ihor Petrenko']])
     expect(adminApi.getUsersList).not.toHaveBeenCalled()
   })
 })
@@ -165,13 +169,13 @@ describe('a demo build', () => {
     expect(who()).toEqual([['K. Morozova']])
   })
 
-  it('shows the queue without names when the users cannot be read', async () => {
+  it('keeps the names of the answer when the users cannot be read', async () => {
     vi.mocked(adminApi.getUsersList).mockRejectedValue(new Error('down'))
 
     await show([request('u1', 'A. Lebedeva')])
 
-    expect(firstHeader()).toBe('Получатель')
-    expect(who()).toEqual([['A. Lebedeva']])
+    expect(firstHeader()).toBe('Мастер')
+    expect(who()).toEqual([['Anna Lebedeva', 'Получатель: A. Lebedeva']])
   })
 
   it('passes no account holder off as a master the list does not have', async () => {

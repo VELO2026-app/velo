@@ -8,7 +8,7 @@
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as adminApi from '@/api/admin'
-import type { AdminMasterListItem, AdminPracticeListItem, UserResponse } from '@/api/types'
+import type { AdminMasterListItem, AdminPracticeListItem, AdminUserListItem } from '@/api/types'
 import type { PracticeFilters } from '@/api/adminListSearch'
 import {
   anyFilterSet,
@@ -42,7 +42,7 @@ const master = (over: Partial<AdminMasterListItem>): AdminMasterListItem =>
     ...over,
   }) as AdminMasterListItem
 
-const user = (over: Partial<UserResponse>): UserResponse =>
+const user = (over: Partial<AdminUserListItem>): AdminUserListItem =>
   ({
     id: 'u1',
     first_name: 'Ksenia',
@@ -52,7 +52,7 @@ const user = (over: Partial<UserResponse>): UserResponse =>
     telegram_id: 501,
     created_at: new Date().toISOString(),
     ...over,
-  }) as UserResponse
+  }) as AdminUserListItem
 
 const practice = (over: Partial<AdminPracticeListItem>): AdminPracticeListItem =>
   ({
@@ -212,7 +212,10 @@ describe('demoSearchPractices', () => {
     expect(await ids(filters)).toEqual(expected)
   })
 
-  it('lists matching upcoming practices nearest first', async () => {
+  it('lists matching upcoming practices nearest first, as the API does', async () => {
+    vi.mocked(adminApi.getAdminPractices).mockImplementation(
+      async (_scope, limit = 20, offset = 0) => paged([...rows].reverse(), limit, offset),
+    )
     expect(await ids({ direction: 'meditation' }, 'upcoming')).toEqual(['p1', 'p2'])
   })
 

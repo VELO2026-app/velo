@@ -19,6 +19,8 @@
 # resolving against a retired direction/style).
 # =============================================================================
 
+from collections import Counter
+from collections.abc import Sequence
 from uuid import UUID
 
 import structlog
@@ -30,21 +32,81 @@ from sqlalchemy.orm import selectinload
 from app.core.audit import record_audit
 from app.core.exceptions import BadRequestError, NotFoundError
 from app.modules.admin.taxonomy.schemas import (
+    AdminTaxonomyDirectionResponse,
+    AdminTaxonomyListResponse,
+    AdminTaxonomyStyleResponse,
     CreateDirectionRequest,
     CreateStyleRequest,
     TaxonomyDirectionResponse,
     TaxonomyListResponse,
     TaxonomyStyleResponse,
+    UpdateDirectionRequest,
     UpdateTaxonomyItemRequest,
 )
+from app.modules.admin.taxonomy.usage import count_masters, count_practices
 from app.modules.practices.taxonomy_models import TaxonomyDirection, TaxonomyStyle
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
 
 
-async def list_taxonomy(session: AsyncSession) -> TaxonomyListResponse:
-    """Full catalog: every direction (incl. inactive) with its styles.
+def _admin_style(
+    style: TaxonomyStyle, *, practices: int, masters: int,
+) -> AdminTaxonomyStyleResponse:
+    return AdminTaxonomyStyleResponse(
+        **TaxonomyStyleResponse.model_validate(style).model_dump(),
+        practices_count=practices,
+        masters_count=masters,
+    )
+
+
+async def admin_directions(
+    directions: Sequence[TaxonomyDirection], session: AsyncSession,
+) -> list[AdminTaxonomyDirectionResponse]:
+    """The directions with their styles and their usage (BE-261); `styles` of
+    each is loaded already. Three counting queries, whatever the catalog."""
+    practices = await count_practices(session)
+    of_direction, of_style = await count_masters(session)
+    held: Counter[str | None] = Counter()
+    for (value, _style), number in practices.items():
+        held[value] += number
+    return [
+        AdminTaxonomyDirectionResponse(
+            **TaxonomyDirectionResponse.model_validate(d).model_dump(
+                exclude={"styles"}
+            ),
+            styles=[
+                _admin_style(
+                    s,
+                    practices=practices.get((d.value, s.value), 0),
+                    masters=of_style.get(s.id, 0),
+                )
+                for s in d.styles
+            ],
+            practices_count=held[d.value],
+            masters_count=of_direction.get(d.id, 0),
+        )
+        for d in directions
+    ]
+
+
+async def admin_style(
+    style: TaxonomyStyle, session: AsyncSession,
+) -> AdminTaxonomyStyleResponse:
+    """One style with its usage, as the catalog shows it."""
+    direction = await session.get_one(TaxonomyDirection, style.direction_id)
+    practices = await count_practices(session)
+    _of_direction, of_style = await count_masters(session)
+    return _admin_style(
+        style,
+        practices=practices.get((direction.value, style.value), 0),
+        masters=of_style.get(style.id, 0),
+    )
+
+
+async def list_taxonomy(session: AsyncSession) -> AdminTaxonomyListResponse:
+    """Full catalog: every direction (incl. inactive) with its styles and
+    their usage.
 
     Admin management view -- unlike a public consumer, inactive rows stay
     visible so the admin can reactivate them.
@@ -55,11 +117,8 @@ async def list_taxonomy(session: AsyncSession) -> TaxonomyListResponse:
         .order_by(TaxonomyDirection.display_order)
     )
     directions = (await session.execute(stmt)).scalars().all()
-    return TaxonomyListResponse(
-        directions=[
-            TaxonomyDirectionResponse.model_validate(d, from_attributes=True)
-            for d in directions
-        ]
+    return AdminTaxonomyListResponse(
+        directions=await admin_directions(directions, session),
     )
 
 
@@ -214,11 +273,12 @@ async def create_style(
 
 async def update_direction(
     direction_id: UUID,
-    body: UpdateTaxonomyItemRequest,
+    body: UpdateDirectionRequest,
     admin: User,
     session: AsyncSession,
 ) -> TaxonomyDirection:
-    """Partial update (label / display_order / is_active). 404 if missing."""
+    """Partial update (label / display_order / is_active / description). 404
+    if missing."""
     direction = await session.get(TaxonomyDirection, direction_id)
     if direction is None:
         raise NotFoundError("Direction not found")

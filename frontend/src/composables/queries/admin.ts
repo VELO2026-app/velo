@@ -96,6 +96,7 @@ import {
   type AdminPromoTypeFilter,
   type UserResponse,
 } from '@/api/admin'
+import type { AdminMasterDocumentResponse } from '@/api/types'
 import { getUserPackages } from '@/api/adminPackages'
 import { getAdminPracticeRecord, getMasterGroupsForAdmin } from '@/api/adminPracticeActs'
 import { getAdminSettings } from '@/api/adminSettings'
@@ -161,7 +162,12 @@ import {
   type SearchedPractice,
   type UserFilters,
 } from '@/api/adminListSearch'
-import { getMethodChangesWithEvidence, getNamedReport, searchReports } from '@/api/adminModeration'
+import {
+  getMethodChangesWithEvidence,
+  getNamedReport,
+  searchReports,
+  type NamedReportsPage,
+} from '@/api/adminModeration'
 import { getSupportResponseFigures } from '@/api/supportExtras'
 import {
   getAdminSupportMessages,
@@ -202,7 +208,6 @@ import type {
   ReturnMetricResponse,
 } from '@/api/types'
 import { adminKeys } from '@/composables/queries/adminKeys'
-import { nearestFirstWindow } from '@/utils/console/nearestFirst'
 import { relativeDayCode } from '@/utils/format'
 import type { ReportReasonCode } from '@/utils/reportReasons'
 import { keys } from '@/composables/queries/keys'
@@ -446,6 +451,13 @@ export const ADMIN_INVALIDATES = {
    * answered to the caller; nothing the console shows holds it.
    */
   masterStudentsLink: [],
+  /**
+   * `POST /admin/masters/{id}/documents`, `PUT .../{id}/verified`,
+   * `DELETE .../{id}` (FE-406): a document added, replaced, checked or
+   * deleted -- the master's card, and their public page, which shows the
+   * checked ones.
+   */
+  changeMasterDocuments: [adminKeys.masterAll(), keys.masters.publicAll()],
   /**
    * `POST /admin/masters/invite`: a one-time invite link, answered to the
    * caller; the list of the issued links (api/adminMasterExtras.ts) gains a row.
@@ -1071,25 +1083,15 @@ export const ADMIN_PRACTICES_PAGE_SIZE = 20
  * web console's table shows it.
  *
  * @remarks
- * The API lists every scope newest first. For `past` and `all` that is the
- * order wanted. For `upcoming` it puts the nearest practices on the last
- * page, so the console pages that scope from the end: one request for the
- * total, one for the slice that page 1 (the nearest) is made of
- * (utils/console/nearestFirst.ts), the rows turned around. When the backend
- * can sort `upcoming` ascending this goes and the scope pages like the others.
+ * The API orders each scope itself: `upcoming` the nearest first, `past` and
+ * `all` the newest first, `draft` the newest created first (BE-257).
  */
-async function loadPracticesPage(
+function loadPracticesPage(
   scope: AdminPracticeScope,
   page: number,
 ): Promise<PaginatedAdminPracticesResponse> {
   const size = ADMIN_PRACTICES_PAGE_SIZE
-  const offset = (page - 1) * size
-  if (scope !== 'upcoming') return getAdminPractices(scope, size, offset)
-  const { total } = await getAdminPractices(scope, 1, 0)
-  const window = nearestFirstWindow(total, page, size)
-  if (window === null) return { items: [], total, limit: size, offset }
-  const slice = await getAdminPractices(scope, window.limit, window.offset)
-  return { items: [...slice.items].reverse(), total: slice.total, limit: size, offset }
+  return getAdminPractices(scope, size, (page - 1) * size)
 }
 
 /**
@@ -1438,6 +1440,21 @@ export function patchAdminMaster(
 ): void {
   const held = queryCache.getQueryData<AdminMasterDetail>(adminKeys.master(userId))
   if (held) queryCache.setQueryData(adminKeys.master(userId), { ...held, ...patch })
+}
+
+/** Change the documents of the held card of a master (see `patchAdminMaster`). */
+export function patchMasterDocuments(
+  queryCache: QueryCache,
+  userId: string,
+  update: (held: AdminMasterDocumentResponse[]) => AdminMasterDocumentResponse[],
+): void {
+  const held = queryCache.getQueryData<AdminMasterDetail>(adminKeys.master(userId))
+  if (held) patchAdminMaster(queryCache, userId, { documents: update(held.documents) })
+}
+
+/** Ask for a master's card again: a refusal said that what is held is out of date. */
+export function refetchAdminMaster(queryCache: QueryCache, userId: string): void {
+  void queryCache.invalidateQueries({ key: adminKeys.master(userId), exact: true })
 }
 
 /**
@@ -1866,7 +1883,7 @@ export const adminReportsQuery = defineInfiniteQueryOptions(
         ? searchReports(status, category, ADMIN_REPORTS_PAGE_SIZE, pageParam)
         : getReports(status, undefined, ADMIN_REPORTS_PAGE_SIZE, pageParam),
     initialPageParam: 0,
-    getNextPageParam: (last: PaginatedReportsResponse, pages: PaginatedReportsResponse[]) =>
+    getNextPageParam: (last: NamedReportsPage, pages: NamedReportsPage[]) =>
       nextOffset(last, pages),
     staleTime: 0,
     enabled,

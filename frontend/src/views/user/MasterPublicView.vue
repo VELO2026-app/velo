@@ -19,6 +19,10 @@
       the master's shown topics, only where the instance asks masters for them
       (settings `master_topics_enabled`); no section otherwise, or where the
       master has none
+    - Education accordion (i18n:education.title, FE-405): the documents an
+      admin has checked, a tap opens the scan; no section without them -- the
+      answer lists none where the instance does not show them (setting
+      `education_documents_public`)
     - Practice languages accordion (FE-400, owner 2026-12-21;
       i18n:user.screens.editProfile.languages.title): language chips, absent
       when the master names none
@@ -186,6 +190,18 @@
         <p v-else class="master-public__note">{{ t('user.screens.masterPublic.methods.empty') }}</p>
       </VAccordion>
 
+      <!-- Education (FE-405): every document in the answer is a checked one. -->
+      <VAccordion v-if="documents.length" :title="t('education.title')" default-open>
+        <div class="master-public__documents">
+          <EducationDocumentRow
+            v-for="doc in documents"
+            :key="doc.id"
+            :document="doc"
+            @open="viewing = doc.id"
+          />
+        </div>
+      </VAccordion>
+
       <!-- Topics (BE-314): what a client can come with. -->
       <VAccordion
         v-if="topics.length"
@@ -297,6 +313,8 @@
         :variant="schoolContext ? 'secondary' : 'primary'"
       />
     </div>
+
+    <DocumentViewer v-model="viewing" :documents="documents" :load="loadDocument" />
 
     <!-- Create practice (i18n:user.screens.masterPublic.createPractice,
          owner 2026-09-30): hangs above the tab bar,
@@ -422,10 +440,13 @@ import {
 } from '@/components/ui'
 import { VHeader } from '@/components/layout'
 import { IconChevronRight, IconLock, IconPen } from '@/components/icons'
+import DocumentViewer from '@/components/shared/DocumentViewer.vue'
+import EducationDocumentRow from '@/components/shared/EducationDocumentRow.vue'
 import CalendarPracticeCard from '@/components/shared/CalendarPracticeCard.vue'
 import ReportUserSheet from '@/components/shared/ReportUserSheet.vue'
 import WriteToMasterButton from '@/components/shared/WriteToMasterButton.vue'
 import TargetUserCard from '@/components/shared/TargetUserCard.vue'
+import { getPublicDocumentFile } from '@/api/masters'
 import { blockSchoolMember, demoteSchoolMaster } from '@/api/schools'
 import { ApiResponseError } from '@/api/client'
 import { extractApiError } from '@/composables/useApiError'
@@ -534,6 +555,13 @@ const settings = useAppSettings()
 const topics = computed(() =>
   settings.value.master_topics_enabled ? (profile.value?.topics ?? []) : [],
 )
+
+// Education documents (FE-405): the checked ones, an empty list where the
+// instance does not show them.
+const documents = computed(() => profile.value?.education_documents ?? [])
+/** The document open in the viewer. */
+const viewing = ref<string | null>(null)
+const loadDocument = (id: string): Promise<Blob> => getPublicDocumentFile(masterId.value, id)
 
 // Method, topic and language tags cycle through three tints (same as MasterCard).
 const TAG_VARIANTS = ['blue', 'pink', 'sand'] as const
@@ -802,6 +830,12 @@ function goCreatePractice(): void {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-1);
+}
+
+.master-public__documents {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 /* A topic's name is the admin's own, up to 100 characters: it wraps. */

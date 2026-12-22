@@ -11,6 +11,8 @@
 #      row (BE-403): its status is verified (refuse_unverified_profile --
 #      a master revoked after get_current_master read his profile writes
 #      nothing), its payout details exist, and their snapshot is its.
+#   1a. A request with the client's Idempotency-Key that was here before is
+#      answered with its row (BE-243), before the checks below.
 #   2. Validate payout details exist in MasterProfile.data.payout.
 #   3. Validate amount >= min_withdrawal_cents.
 #   4. Validate available_cents >= amount_cents.
@@ -36,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.exceptions import BadRequestError
+from app.core.idempotency import key_of_another_body
 from app.core.instance_settings import read_instance_settings
 from app.modules.masters.models import MasterProfile
 from app.modules.masters.service import refuse_unverified_profile
@@ -54,22 +57,31 @@ async def create_withdrawal(
     user: User,
     amount_cents: int,
     session: AsyncSession,
-) -> Withdrawal:
-    """Create a withdrawal request and freeze the amount.
+    *,
+    idempotency_key: str | None = None,
+) -> tuple[Withdrawal, bool]:
+    """Create a withdrawal request and freeze the amount -- (the request,
+    True), or (the one this key made before, False), nothing written again
+    (BE-243; core/idempotency.py).
 
     Args:
         user: The master user.
         amount_cents: Total withdrawal amount in minor units (fee deducted from this).
         session: Active async session (caller manages transaction).
+        idempotency_key: The client's key of this press; None -- it sent none,
+            and every request is its own.
 
     Every decision is taken on the master's profile read under its row
     lock (BE-403), none on the one get_current_master read in its own
     session: the status, the payout details and their snapshot.
 
     Returns:
-        Created Withdrawal record.
+        The Withdrawal record and whether this call made it. The one made
+        before is answered as it stands now: an admin may have decided it.
 
     Raises:
+        VeloError 409 (idempotency_conflict): the key asked for another
+            amount before.
         ForbiddenError (master_profile_not_verified): the master was revoked
             after the dependency read his profile -- nothing is written.
         BadRequestError: If payout details missing, amount too low,
@@ -95,6 +107,24 @@ async def create_withdrawal(
     if not locked_profile:
         raise BadRequestError("Master profile not found")
     refuse_unverified_profile(locked_profile)
+
+    # 1a. The same press again (BE-243). Under the lock: a second request of
+    # the press waited above for the first and finds its row. Before the
+    # details, the minimum and the balance: the first press has frozen the
+    # money, and the repeat is answered with it, not refused for want of it.
+    if idempotency_key is not None:
+        known = (
+            await session.execute(
+                select(Withdrawal).where(
+                    Withdrawal.user_id == user.id,
+                    Withdrawal.idempotency_key == idempotency_key,
+                )
+            )
+        ).scalar_one_or_none()
+        if known is not None:
+            if known.amount_cents != amount_cents:
+                raise key_of_another_body("amount")
+            return known, False
 
     # 2. Validate payout details -- the locked row's.
     payout = locked_profile.data.get("payout")
@@ -131,6 +161,7 @@ async def create_withdrawal(
         fee_cents=fee_cents,
         currency=settings.currency,
         payout_details=dict(payout),
+        idempotency_key=idempotency_key,
     )
     session.add(withdrawal)
     await session.flush()
@@ -176,7 +207,7 @@ async def create_withdrawal(
         fee_cents=fee_cents,
     )
 
-    return withdrawal
+    return withdrawal, True
 
 
 async def list_my_withdrawals(

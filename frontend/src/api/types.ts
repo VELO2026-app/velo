@@ -15,6 +15,8 @@
 
 export type {
   AISummaryResponse,
+  AdminReportResponse,
+  AdminUserListItem,
   AccrualRow,
   AccrualTotals,
   Accruals,
@@ -145,8 +147,10 @@ export type {
   MasterApplyProfile,
   MasterApplyRequest,
   MasterApplyResponse,
+  AdminMasterDocumentResponse,
   MasterDocumentListResponse,
   MasterDocumentResponse,
+  PublicMasterDocument,
   MasterMonthAccrual,
   MasterSchoolRightResponse,
   MasterProfileResponse,

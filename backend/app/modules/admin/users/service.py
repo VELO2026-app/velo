@@ -6,12 +6,17 @@
 # All read-only -- use get_db_reader in router.
 #
 # USERS LIST:
-#   Filters: role, is_active
-#   Order: created_at DESC (newest first)
+#   Filters: role, is_active, q (admin/people_search.py), registered
+#   Order: created_at DESC (newest first), id breaks a tie
 #
 # MASTERS LIST:
 #   Joins User + MasterProfile, filters by JSONB account.status.
 #   Shortcuts /pending and /rejected are just status filters.
+#   Filters: q, direction (admin/taxonomy/usage.py), school_id (BE-254).
+#
+# COUNTERS (BE-254): the tabs of a list under the list's own filters, from
+#   the same clauses (_user_clauses, _master_clauses); the tab chosen on the
+#   screen is not one of them.
 #
 # F8-fix (W-1):
 #   get_master_by_id() -- single master lookup by user_id.
@@ -20,12 +25,12 @@
 # =============================================================================
 
 import copy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events import (  # Phase 6 / T0
@@ -34,9 +39,14 @@ from app.core.events import (  # Phase 6 / T0
     sync_membership_delta,
 )
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.modules.admin.people_search import person_clause
+from app.modules.admin.taxonomy.usage import master_of_direction
 from app.modules.admin.users.schemas import (
+    AdminMasterCounts,
     AdminMasterDetail,
     AdminMasterListItem,
+    AdminUserCounts,
+    AdminUserListItem,
     PaginatedMastersResponse,
     PaginatedUsersResponse,
 )
@@ -49,7 +59,7 @@ from app.modules.practices.models import Practice, PracticeStatus
 
 # Model import only -- the schools module's own service is not
 # touched from here (its helpers are private and stay that way).
-from app.modules.schools.models import School
+from app.modules.schools.models import School, SchoolMember, SchoolMemberKind
 
 # GT-15: the reader is imported, not re-implemented. The rule that an
 # absent key and an explicit false are the same state has to be stated in
@@ -59,9 +69,9 @@ from app.modules.schools.service import (
     announce_pending_master_offers,
     master_can_create_schools,
 )
+from app.modules.users.helpers import telegram_username
 from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import (
-    UserResponse,
     credentials_without_admin_home,
     has_admin_home,
 )
@@ -84,6 +94,31 @@ _NON_COUNTED_PRACTICE_STATUSES = (
 )
 
 
+# BE-254: how far back a registration lies, in days before now.
+RegistrationPeriod = Literal["week", "month", "quarter"]
+_PERIOD_DAYS: dict[RegistrationPeriod, int] = {"week": 7, "month": 30, "quarter": 90}
+
+
+def _user_clauses(
+    *,
+    q: str | None,
+    registered: RegistrationPeriod | None,
+    is_active: bool | None,
+) -> list[ColumnElement[bool]]:
+    """The WHERE of the users list but its tab (the role) -- for the page, its
+    total and the tabs' counters alike."""
+    clauses: list[ColumnElement[bool]] = []
+    person = person_clause(q, phone=User.credentials["phone"].astext)
+    if person is not None:
+        clauses.append(person)
+    if registered is not None:
+        since = datetime.now(UTC) - timedelta(days=_PERIOD_DAYS[registered])
+        clauses.append(User.created_at >= since)
+    if is_active is not None:
+        clauses.append(User.is_active == is_active)
+    return clauses
+
+
 async def list_users(
     session: AsyncSession,
     *,
@@ -91,40 +126,64 @@ async def list_users(
     offset: int = 0,
     role: str | None = None,
     is_active: bool | None = None,
+    q: str | None = None,
+    registered: RegistrationPeriod | None = None,
 ) -> PaginatedUsersResponse:
     """List all users with optional filters and pagination."""
-    # -- Base query --
-    query = select(User).order_by(User.created_at.desc())
-    count_query = select(func.count(User.id))
-
-    # -- Filters --
+    clauses = _user_clauses(q=q, registered=registered, is_active=is_active)
     if role is not None:
         try:
             role_enum = UserRole(role)
         except ValueError:
             raise BadRequestError(f"Invalid role: {role}") from None
-        query = query.where(User.role == role_enum)
-        count_query = count_query.where(User.role == role_enum)
+        clauses.append(User.role == role_enum)
 
-    if is_active is not None:
-        query = query.where(User.is_active == is_active)
-        count_query = count_query.where(User.is_active == is_active)
-
-    # -- Total count --
-    total_result = await session.execute(count_query)
-    total = total_result.scalar_one()
-
-    # -- Paginated items --
-    query = query.limit(limit).offset(offset)
-    result = await session.execute(query)
-    users = result.scalars().all()
+    total = (
+        await session.execute(select(func.count(User.id)).where(*clauses))
+    ).scalar_one()
+    users = (
+        await session.execute(
+            select(User)
+            .where(*clauses)
+            .order_by(User.created_at.desc(), User.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    ).scalars().all()
 
     return PaginatedUsersResponse(
-        items=[UserResponse.model_validate(u) for u in users],
+        items=[AdminUserListItem.model_validate(u) for u in users],
         total=total,
         limit=limit,
         offset=offset,
     )
+
+
+async def count_users(
+    session: AsyncSession,
+    *,
+    is_active: bool | None = None,
+    q: str | None = None,
+    registered: RegistrationPeriod | None = None,
+) -> AdminUserCounts:
+    """The tabs of the users list under its filters, one query."""
+
+    def of(role: UserRole) -> ColumnElement[int]:
+        return func.count(User.id).filter(User.role == role)
+
+    row = (
+        await session.execute(
+            select(
+                func.count(User.id).label("all"),
+                of(UserRole.USER).label("user"),
+                of(UserRole.MASTER).label("master"),
+                of(UserRole.ADMIN).label("admin"),
+            ).where(
+                *_user_clauses(q=q, registered=registered, is_active=is_active)
+            )
+        )
+    ).one()
+    return AdminUserCounts(**row._mapping)
 
 
 async def _practices_counts_for_masters(
@@ -216,6 +275,96 @@ async def _students_counts_for_masters(
     return dict(rows)
 
 
+async def _school_names_for_masters(
+    master_ids: list[UUID],
+    session: AsyncSession,
+) -> dict[UUID, list[str]]:
+    """Map master_id -> the names of his schools, for a page (BE-254): the
+    ones he runs first, then the ones he teaches in, each part by name. One
+    query. A master blocked in a school has no member row there, so the school
+    is not his (SchoolBlock)."""
+    if not master_ids:
+        return {}
+    owned = select(
+        School.curator_user_id.label("master_id"),
+        School.name.label("name"),
+        literal(0).label("part"),
+    ).where(School.curator_user_id.in_(master_ids))
+    taught = (
+        select(SchoolMember.user_id, School.name, literal(1))
+        .join(School, School.id == SchoolMember.school_id)
+        .where(
+            SchoolMember.user_id.in_(master_ids),
+            SchoolMember.kind == SchoolMemberKind.MASTER.value,
+        )
+    )
+    both = union_all(owned, taught).subquery()
+    rows = (
+        await session.execute(
+            select(both.c.master_id, both.c.name).order_by(
+                both.c.part, func.lower(both.c.name), both.c.name,
+            )
+        )
+    ).all()
+    names: dict[UUID, list[str]] = {}
+    for master_id, name in rows:
+        names.setdefault(master_id, []).append(name)
+    return names
+
+
+def _in_school(school_id: UUID) -> ColumnElement[bool]:
+    """The MasterProfile of the query runs this school or teaches in it -- the
+    rule of _school_names_for_masters. Nobody is in a school that is gone."""
+    owns = (
+        select(School.id)
+        .where(
+            School.id == school_id,
+            School.curator_user_id == MasterProfile.user_id,
+        )
+        .correlate(MasterProfile)
+        .exists()
+    )
+    teaches = (
+        select(SchoolMember.id)
+        .where(
+            SchoolMember.school_id == school_id,
+            SchoolMember.user_id == MasterProfile.user_id,
+            SchoolMember.kind == SchoolMemberKind.MASTER.value,
+        )
+        .correlate(MasterProfile)
+        .exists()
+    )
+    return or_(owns, teaches)
+
+
+def _master_clauses(
+    *,
+    q: str | None,
+    direction: str | None,
+    school_id: UUID | None,
+) -> list[ColumnElement[bool]]:
+    """The WHERE of the masters list but its tab (the status) -- for the page,
+    its total and the tabs' counters alike."""
+    clauses: list[ColumnElement[bool]] = []
+    profile = MasterProfile.data["profile"]
+    person = person_clause(
+        q,
+        phone=profile["phone"].astext,
+        names=[profile["display_name"].astext],
+    )
+    if person is not None:
+        clauses.append(person)
+    if direction is not None:
+        clauses.append(master_of_direction(direction))
+    if school_id is not None:
+        clauses.append(_in_school(school_id))
+    return clauses
+
+
+def _of_status(status: str) -> ColumnElement[bool]:
+    return MasterProfile.data["account"]["status"].astext == status
+
+
 async def list_masters(
     session: AsyncSession,
     *,
@@ -223,44 +372,42 @@ async def list_masters(
     offset: int = 0,
     # L-04 fix: type aligned with router Literal (P-11).
     status: Literal["pending", "verified", "rejected"] | None = None,
+    q: str | None = None,
+    direction: str | None = None,
+    school_id: UUID | None = None,
 ) -> PaginatedMastersResponse:
-    """List masters (users with MasterProfile) with optional status filter.
+    """List masters (users with MasterProfile), newest profile first, by
+    status and the filters of _master_clauses.
 
     Joins User + MasterProfile. Filters by JSONB data.account.status.
     Sequential scan on master_profiles (small table, no GIN index for MVP).
 
-    R8: the rich-card fields on AdminMasterListItem cost at most 2 extra
-    bounded queries for the WHOLE page (practices_counts + students_counts,
-    both GROUP BY master_id -- no N+1). methods and available_cents are free:
-    methods comes off the profile row already in hand, available_cents is a
-    plain column already loaded by the join.
+    R8: the rich-card fields on AdminMasterListItem cost a bounded number of
+    extra queries for the WHOLE page (practices, students, schools -- each
+    GROUP BY master_id -- and the schools' names; no N+1). methods, phone and
+    available_cents are free: they come off the rows already in hand.
     """
-    # -- Base query: join User + MasterProfile --
-    query = (
-        select(User, MasterProfile)
-        .join(MasterProfile, User.id == MasterProfile.user_id)
-        .order_by(MasterProfile.created_at.desc())
-    )
-    count_query = select(func.count(MasterProfile.user_id)).select_from(
-        MasterProfile
-    )
-
-    # -- Status filter (JSONB) --
+    clauses = _master_clauses(q=q, direction=direction, school_id=school_id)
     if status is not None:
-        jsonb_filter = (
-            MasterProfile.data["account"]["status"].as_string() == status
+        clauses.append(_of_status(status))
+
+    total = (
+        await session.execute(
+            select(func.count(MasterProfile.user_id))
+            .join(User, User.id == MasterProfile.user_id)
+            .where(*clauses)
         )
-        query = query.where(jsonb_filter)
-        count_query = count_query.where(jsonb_filter)
-
-    # -- Total count --
-    total_result = await session.execute(count_query)
-    total = total_result.scalar_one()
-
-    # -- Paginated items --
-    query = query.limit(limit).offset(offset)
-    result = await session.execute(query)
-    rows = result.all()
+    ).scalar_one()
+    rows = (
+        await session.execute(
+            select(User, MasterProfile)
+            .join(MasterProfile, User.id == MasterProfile.user_id)
+            .where(*clauses)
+            .order_by(MasterProfile.created_at.desc(), MasterProfile.user_id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
 
     master_ids = [user.id for user, _profile in rows]
     practices_by_master = await _practices_counts_for_masters(
@@ -272,6 +419,7 @@ async def list_masters(
     schools_by_master = await _schools_counts_for_masters(
         master_ids, session
     )
+    school_names = await _school_names_for_masters(master_ids, session)
 
     items = [
         AdminMasterListItem(
@@ -292,6 +440,11 @@ async def list_masters(
             schools_count=schools_by_master.get(user.id, 0),
             available_cents=profile.available_cents,
             can_create_schools=master_can_create_schools(profile.data),
+            telegram_username=telegram_username(
+                (user.credentials or {}).get("telegram_username")
+            ),
+            phone=profile.data.get("profile", {}).get("phone"),
+            school_names=school_names.get(user.id, []),
         )
         for user, profile in rows
     ]
@@ -302,6 +455,33 @@ async def list_masters(
         limit=limit,
         offset=offset,
     )
+
+
+async def count_masters(
+    session: AsyncSession,
+    *,
+    q: str | None = None,
+    direction: str | None = None,
+    school_id: UUID | None = None,
+) -> AdminMasterCounts:
+    """The tabs of the masters list under its filters, one query."""
+
+    def of(status: str) -> ColumnElement[int]:
+        return func.count(MasterProfile.user_id).filter(_of_status(status))
+
+    row = (
+        await session.execute(
+            select(
+                func.count(MasterProfile.user_id).label("all"),
+                of("pending").label("pending"),
+                of("verified").label("verified"),
+                of("rejected").label("rejected"),
+            )
+            .join(User, User.id == MasterProfile.user_id)
+            .where(*_master_clauses(q=q, direction=direction, school_id=school_id))
+        )
+    ).one()
+    return AdminMasterCounts(**row._mapping)
 
 
 async def get_master_by_id(
@@ -360,6 +540,13 @@ async def get_master_by_id(
         # here too -- left to its default the detail screen would report
         # "no right" for every master, including the ones who have it.
         can_create_schools=master_can_create_schools(profile.data),
+        # BE-254: inherited as well, and filled here for the same reason.
+        telegram_username=telegram_username(
+            (user.credentials or {}).get("telegram_username")
+        ),
+        school_names=(await _school_names_for_masters([user.id], session)).get(
+            user.id, [],
+        ),
     )
 
 

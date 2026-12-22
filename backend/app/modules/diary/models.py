@@ -105,6 +105,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.comms import IDEMPOTENCY_KEY_MAX
 from app.core.database import Base
 from app.core.mixins import JSONBMixin, TimestampMixin, UUIDMixin
 
@@ -501,13 +502,18 @@ class DiaryEntry(UUIDMixin, TimestampMixin, Base):
         default=DiaryEntrySource.APP.value,
         server_default=DiaryEntrySource.APP.value,
     )
-    # -- Client retry key (BE-140, save_to_diary) --
+    # -- Client retry key (BE-140, save_to_diary; BE-243, POST /diary) --
     # NULL: no key, every call is a new entry. A value: the same student
     # with the same key gets the SAME entry back -- unique per student in
     # the schema (uq_diary_entries_user_request, partial: NULLs excluded,
     # and NULL is distinct from NULL anyway). The empty string is refused
     # before it gets here: inside the index it would be a value, not "no
     # key" (BE-140 gate R2).
+    # TWO WRITERS, TWO ALPHABETS (BE-243): /mcp stores the AI client's
+    # request_id as it came, [A-Za-z0-9._:-] (mcp/server.py RequestId); the
+    # app's POST /diary stores "app/" and the sha256 of its Idempotency-Key
+    # (diary/service.py app_request_id). "/" is outside the first alphabet,
+    # so no value of one is a value of the other.
     request_id: Mapped[str | None] = mapped_column(
         String(128), default=None,
     )
@@ -733,7 +739,18 @@ class ExternalActivity(UUIDMixin, TimestampMixin, Base):
 
     thoughts: Mapped[str | None] = mapped_column(Text, default=None)
 
+    # The client's Idempotency-Key of the request (BE-243); NULL -- the
+    # client sent none, and the constraint counts no NULL.
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(IDEMPOTENCY_KEY_MAX), default=None,
+    )
+
     __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "idempotency_key",
+            name="uq_external_activities_idempotency_key",
+        ),
         CheckConstraint(
             "activity_type IN ("
             "'vocal', 'nail_standing', 'meditation', 'massage', "

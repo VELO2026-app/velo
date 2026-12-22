@@ -32,9 +32,16 @@
 //                                              master (BE-373, FE-451)
 //   POST /api/v1/admin/masters/{id}/students-invite -- the master's link into
 //                                              his students (BE-373)
+//   POST /api/v1/admin/masters/{id}/documents -- an education document put on
+//                                              the card or in another's place
+//                                              (BE-137, FE-406)
+//   GET  /api/v1/admin/masters/{id}/documents/{id}/file
+//   PUT  /api/v1/admin/masters/{id}/documents/{id}/verified
+//   DELETE /api/v1/admin/masters/{id}/documents/{id}
 // =============================================================================
 
 import { api } from '@/api/client'
+import { documentForm, DOCUMENT_TIMEOUT_MS, type DocumentCaption } from '@/api/masters'
 import { buildQuery } from '@/api/utils'
 import type {
   AdminStatsResponse,
@@ -43,7 +50,7 @@ import type {
   AdminMasterActionResponse,
   PaginatedMethodChangeRequestsResponse,
   MethodChangeActionResponse,
-  ReportResponse,
+  AdminReportResponse,
   PaginatedReportsResponse,
   ReportStatusFilter,
   ReportTargetTypeFilter,
@@ -60,6 +67,7 @@ import type {
   InviteMasterResponse,
   PaginatedUsersResponse,
   AdminMasterDetail,
+  AdminMasterDocumentResponse,
   AdminMasterProfileUpdate,
   AdminCreatePracticeRequest,
   AdminSchoolListItem,
@@ -103,11 +111,12 @@ export type {
   AdminMasterActionResponse,
   RevokeMasterAdvisory,
   PaginatedUsersResponse,
+  AdminUserListItem,
   UserResponse,
   AdminMethodChangeItem,
   PaginatedMethodChangeRequestsResponse,
   MethodChangeActionResponse,
-  ReportResponse,
+  AdminReportResponse,
   PaginatedReportsResponse,
   ReportStatusFilter,
   ReportTargetTypeFilter,
@@ -399,20 +408,26 @@ export function getReports(
 /**
  * Fetch a single report by id (the console's complaint detail).
  */
-export function getReportById(reportId: string): Promise<ReportResponse> {
-  return api.get<ReportResponse>(path`/api/v1/admin/reports/${reportId}`)
+export function getReportById(reportId: string): Promise<AdminReportResponse> {
+  return api.get<AdminReportResponse>(path`/api/v1/admin/reports/${reportId}`)
 }
 
 /** Resolve a moderation report with a resolution note. */
-export function resolveReport(reportId: string, resolutionNote: string): Promise<ReportResponse> {
-  return api.post<ReportResponse>(path`/api/v1/admin/reports/${reportId}/resolve`, {
+export function resolveReport(
+  reportId: string,
+  resolutionNote: string,
+): Promise<AdminReportResponse> {
+  return api.post<AdminReportResponse>(path`/api/v1/admin/reports/${reportId}/resolve`, {
     resolution_note: resolutionNote,
   })
 }
 
 /** Dismiss a moderation report, optionally with a note. */
-export function dismissReport(reportId: string, resolutionNote?: string): Promise<ReportResponse> {
-  return api.post<ReportResponse>(path`/api/v1/admin/reports/${reportId}/dismiss`, {
+export function dismissReport(
+  reportId: string,
+  resolutionNote?: string,
+): Promise<AdminReportResponse> {
+  return api.post<AdminReportResponse>(path`/api/v1/admin/reports/${reportId}/dismiss`, {
     resolution_note: resolutionNote ?? null,
   })
 }
@@ -558,4 +573,53 @@ export function deactivateAdminPromo(promoId: string): Promise<PromoResponse> {
 /** Create a company-wide promo (platform-paid discount; the code is uppercased by the server). */
 export function createCompanyPromo(body: CreateCompanyPromoRequest): Promise<PromoResponse> {
   return api.post<PromoResponse>('/api/v1/admin/promos', body)
+}
+
+// -- Education documents of a master (FE-406, BE-137) --
+
+/**
+ * Put a document on a master's card, or a new file in the place of another
+ * one. The new file is always "on review": the check was of the old one.
+ *
+ * @param replaces - id of the document the new one takes the place of
+ */
+export function uploadMasterDocument(
+  userId: string,
+  file: File,
+  caption: DocumentCaption,
+  replaces?: string,
+): Promise<AdminMasterDocumentResponse> {
+  const body = documentForm(file, caption)
+  if (replaces) body.append('replaces', replaces)
+  return api.request<AdminMasterDocumentResponse>(
+    'POST',
+    path`/api/v1/admin/masters/${userId}/documents`,
+    { body, timeoutMs: DOCUMENT_TIMEOUT_MS },
+  )
+}
+
+/** The file of a master's document. */
+export function getMasterDocumentFile(userId: string, documentId: string): Promise<Blob> {
+  return api.request<Blob>(
+    'GET',
+    path`/api/v1/admin/masters/${userId}/documents/${documentId}/file`,
+    { blob: true, timeoutMs: DOCUMENT_TIMEOUT_MS },
+  )
+}
+
+/** Mark a master's document checked, or take the mark back. */
+export function setMasterDocumentVerified(
+  userId: string,
+  documentId: string,
+  verified: boolean,
+): Promise<AdminMasterDocumentResponse> {
+  return api.put<AdminMasterDocumentResponse>(
+    path`/api/v1/admin/masters/${userId}/documents/${documentId}/verified`,
+    { verified },
+  )
+}
+
+/** Delete a master's document with its file. */
+export function deleteMasterDocument(userId: string, documentId: string): Promise<void> {
+  return api.delete(path`/api/v1/admin/masters/${userId}/documents/${documentId}`)
 }

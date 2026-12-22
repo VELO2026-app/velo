@@ -79,6 +79,7 @@ function request(
     rejected_at: null,
     created_at: '2026-11-24T09:12:00Z',
     updated_at: null,
+    master_name: 'Игорь Петров',
     ...overrides,
   }
 }
@@ -87,14 +88,18 @@ function request(
 function pendingQueue(count: number): AdminWithdrawalResponse[] {
   return Array.from({ length: count }, (_, i) => {
     const n = count - i
-    return request(`w_${n}`, { amount_cents: n * 1000, payout_details: holder(`Мастер ${n}`) })
+    return request(`w_${n}`, { amount_cents: n * 1000, ...paidTo(`Мастер ${n}`) })
   })
 }
 
-function holder(name: string): AdminWithdrawalResponse['payout_details'] {
+/** A request of this master, paid to an account in the master's own name. */
+function paidTo(name: string): Pick<AdminWithdrawalResponse, 'payout_details' | 'master_name'> {
   return {
-    method: 'bank_transfer',
-    details: { iban: 'DE89 3704 0044 0532 0130 00', account_holder: name },
+    payout_details: {
+      method: 'bank_transfer',
+      details: { iban: 'DE89 3704 0044 0532 0130 00', account_holder: name },
+    },
+    master_name: name,
   }
 }
 
@@ -286,6 +291,7 @@ describe('WithdrawalsPanel', () => {
           amount_cents: 50000,
           fee_cents: 200,
           payout_details: { method: 'paypal', details: { email: 'oleg.kim@example.com' } },
+          master_name: 'Олег Ким',
         }),
       ]
       await mount()
@@ -308,11 +314,16 @@ describe('WithdrawalsPanel', () => {
             ?.querySelectorAll('button') ?? [],
         ).map((b) => words(b)),
       ).toEqual(['Одобрить', 'Отклонить'])
-      // No master name on the request (BE-226): a dash, not another field's value.
-      expect(rows[1]?.slice(0, 4)).toEqual(['—', '500,00 €', '498,00 €', 'oleg.kim@example.com'])
+      // An account without a holder: the master is still named by the answer (BE-226).
+      expect(rows[1]?.slice(0, 4)).toEqual([
+        'Олег Ким',
+        '500,00 €',
+        '498,00 €',
+        'oleg.kim@example.com',
+      ])
       expect(
         Array.from(host?.querySelectorAll('[role="columnheader"]') ?? []).map((el) => words(el)),
-      ).toEqual(['Получатель', 'Сумма', 'К выплате', 'Реквизиты', 'Запрошено', 'Действия'])
+      ).toEqual(['Мастер', 'Сумма', 'К выплате', 'Реквизиты', 'Запрошено', 'Действия'])
     })
 
     it('the pending tab carries the number of requests awaiting a verdict', async () => {
@@ -378,7 +389,7 @@ describe('WithdrawalsPanel', () => {
 
       expect(
         Array.from(host?.querySelectorAll('[role="columnheader"]') ?? []).map((el) => words(el)),
-      ).toEqual(['Получатель', 'Сумма', 'Запрошено', 'Действия'])
+      ).toEqual(['Мастер', 'Сумма', 'Запрошено', 'Действия'])
       const rows = tableRows()
       expect(rows[0]?.[0]).toContain('IBAN DE89 •••• 3000')
       expect(rows[0]?.[1]).toBe('20,00 €К выплате 18,50 €')
@@ -391,7 +402,7 @@ describe('WithdrawalsPanel', () => {
 
       expect(
         Array.from(host?.querySelectorAll('[role="columnheader"]') ?? []).map((el) => words(el)),
-      ).toEqual(['Получатель', 'Сумма', 'Действия'])
+      ).toEqual(['Мастер', 'Сумма', 'Действия'])
       expect(tableRows()[0]?.[0]).toContain('24.11, 23:12')
     })
   })
@@ -462,7 +473,7 @@ describe('WithdrawalsPanel', () => {
 
   describe('approving', () => {
     it('shows the recap, then approves once, tells it, and the queue catches up', async () => {
-      server.pending = [request('w_a'), request('w_b', { payout_details: holder('Олег Ким') })]
+      server.pending = [request('w_a'), request('w_b', { ...paidTo('Олег Ким') })]
       await mount()
 
       button('Одобрить выплату 682,00 €').click()
@@ -520,7 +531,7 @@ describe('WithdrawalsPanel', () => {
     })
 
     it('a 409 means another admin decided it first: told so, the window closes, the queue is read again', async () => {
-      server.pending = [request('w_a'), request('w_b', { payout_details: holder('Олег Ким') })]
+      server.pending = [request('w_a'), request('w_b', { ...paidTo('Олег Ким') })]
       // Another admin approves w_a while this one has the recap open.
       vi.mocked(adminApi.approveWithdrawal).mockImplementation(async () => {
         decide('w_a', 'approved', null)
@@ -600,7 +611,7 @@ describe('WithdrawalsPanel', () => {
     }
 
     it('needs a reason: an empty one sends nothing and says so; a reason goes trimmed', async () => {
-      server.pending = [request('w_a'), request('w_b', { payout_details: holder('Олег Ким') })]
+      server.pending = [request('w_a'), request('w_b', { ...paidTo('Олег Ким') })]
       await mount()
 
       button(/^Отклонить/).click()
@@ -649,7 +660,7 @@ describe('WithdrawalsPanel', () => {
     })
 
     it('a 409 on a rejection is the same: told so, the window closes, the queue is read again', async () => {
-      server.pending = [request('w_a'), request('w_b', { payout_details: holder('Олег Ким') })]
+      server.pending = [request('w_a'), request('w_b', { ...paidTo('Олег Ким') })]
       vi.mocked(adminApi.rejectWithdrawal).mockImplementation(async () => {
         decide('w_a', 'approved', null)
         throw new ApiResponseError(409, 'Withdrawal is not pending', 'conflict')
@@ -826,9 +837,7 @@ describe('WithdrawalsPanel', () => {
     })
 
     it('a status switch shows the loader, never the rows of the other status', async () => {
-      server.approved = [
-        request('w_ok', { status: 'approved', payout_details: holder('Анна Одобренная') }),
-      ]
+      server.approved = [request('w_ok', { status: 'approved', ...paidTo('Анна Одобренная') })]
       await mount()
       const slow = deferred<Page>()
       vi.mocked(adminApi.getAdminWithdrawals).mockImplementation(() => slow.promise)
@@ -858,7 +867,7 @@ describe('WithdrawalsPanel', () => {
         expect(holders()).toEqual(['Мастер 2', 'Мастер 1'])
 
         fresh.resolve({
-          items: [request('w_new', { payout_details: holder('Новая заявка') })],
+          items: [request('w_new', { ...paidTo('Новая заявка') })],
           total: 1,
           limit: 20,
           offset: 0,

@@ -24,7 +24,6 @@
 # fixture first (_patch below), so the store is put back as it was found.
 # =============================================================================
 
-import hashlib
 import importlib.util
 import re
 from collections.abc import AsyncGenerator
@@ -51,10 +50,7 @@ from app.core.events.reminders import schedule_feedback_prompt
 from app.core.i18n import SUPPORTED_LANGUAGES
 from app.core.instance_settings import InstanceSettings, read_instance_settings
 from app.core.redis import get_redis
-from app.modules.admin.masters.service import (
-    MASTER_INVITE_KEY_PREFIX,
-    issue_master_invite,
-)
+from app.modules.admin.masters.invites_service import issue_master_invite
 from app.modules.admin.schools import service as schools_service
 from app.modules.admin.schools.service import set_school_share
 from app.modules.admin.settings import service as settings_service
@@ -76,7 +72,9 @@ from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.bookings.service import create_booking, list_upcoming_bookings
 from app.modules.diary.checkins_service import upsert_checkin
 from app.modules.diary.service import upsert_feedback
+from app.modules.masters.invite_models import MasterInvite
 from app.modules.masters.models import MasterProfile
+from app.modules.masters.service import invite_token_hash
 from app.modules.mcp import server as mcp_server
 from app.modules.payments import purchase as purchase_module
 from app.modules.payments.models import Purchase, PurchaseStatus
@@ -1184,7 +1182,7 @@ async def _master_with_balance(client: AsyncClient, n: int, cents: int) -> dict:
 async def _withdraw(master: dict, amount: int):
     async with get_session_factory()() as s:
         user = await s.get(User, master["id"])
-        withdrawal = await create_withdrawal(user, amount, s)
+        withdrawal, _created = await create_withdrawal(user, amount, s)
         await s.commit()
         return withdrawal
 
@@ -1475,9 +1473,15 @@ async def test_session_ttl_days(
     assert 2 * 86400 - 60 < ttl <= 2 * 86400
 
 
-def _invite_key(link: str) -> str:
-    token = link.split(MASTER_INVITE, 1)[1]
-    return MASTER_INVITE_KEY_PREFIX + hashlib.sha256(token.encode()).hexdigest()
+async def _invite_lifetime(link: str) -> timedelta:
+    token_hash = invite_token_hash(link.split(MASTER_INVITE, 1)[1])
+    async with get_session_factory()() as s:
+        invite = (
+            await s.execute(
+                select(MasterInvite).where(MasterInvite.token_hash == token_hash)
+            )
+        ).scalar_one()
+    return invite.expires_at - invite.issued_at
 
 
 async def test_master_invite_ttl_seconds(
@@ -1487,19 +1491,24 @@ async def test_master_invite_ttl_seconds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The next invite lives the new TTL; the one issued before keeps its
-    own (gate, V6)."""
+    own (gate, V6). BE-298: the lifetime was read as the TTL of a Redis key;
+    the invite is a row of master_invites now, and its expires_at is the
+    fact -- the same promise, read where it is kept."""
     monkeypatch.setattr(settings, "telegram_bot_url", "https://t.me/velo_testbot")
-    async with get_session_factory()() as s:
-        who = await s.get(User, admin["id"])
-    old_link, _ = await issue_master_invite(who)
+
+    async def issue() -> str:
+        async with get_session_factory()() as s:
+            who = await s.get(User, admin["id"])
+            link = (await issue_master_invite(who, s)).invite_link
+            await s.commit()
+        return link
+
+    old_link = await issue()
     await _patch(client, admin, instance_values, {"master_invite_ttl_seconds": 600})
-    new_link, _ = await issue_master_invite(who)
-    redis = get_redis()
-    try:
-        assert 540 < await redis.ttl(_invite_key(new_link)) <= 600
-        assert await redis.ttl(_invite_key(old_link)) > 7 * 86400 - 60
-    finally:
-        await redis.delete(_invite_key(old_link), _invite_key(new_link))
+    new_link = await issue()
+
+    assert await _invite_lifetime(new_link) == timedelta(seconds=600)
+    assert await _invite_lifetime(old_link) == timedelta(days=7)
 
 
 async def test_support_language(

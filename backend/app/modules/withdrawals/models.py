@@ -45,10 +45,12 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.core.comms import IDEMPOTENCY_KEY_MAX
 from app.core.database import Base
 from app.core.mixins import TimestampMixin, UUIDMixin
 
@@ -75,6 +77,9 @@ class Withdrawal(UUIDMixin, TimestampMixin, Base):
     __table_args__ = (
         CheckConstraint("amount_cents > 0", name="ck_withdrawals_amount_positive"),
         CheckConstraint("fee_cents >= 0", name="ck_withdrawals_fee_non_negative"),
+        UniqueConstraint(
+            "user_id", "idempotency_key", name="uq_withdrawals_idempotency_key",
+        ),
     )
 
     # -- Owner (master) --
@@ -122,6 +127,12 @@ class Withdrawal(UUIDMixin, TimestampMixin, Base):
     )
     rejected_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), default=None,
+    )
+
+    # -- The client's Idempotency-Key of the request (BE-243) --
+    # NULL: the client sent none -- the constraint counts no NULL.
+    idempotency_key: Mapped[str | None] = mapped_column(
+        String(IDEMPOTENCY_KEY_MAX), default=None,
     )
 
     def __repr__(self) -> str:

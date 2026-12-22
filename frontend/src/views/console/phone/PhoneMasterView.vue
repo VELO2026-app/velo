@@ -1,7 +1,7 @@
 <!--
   VELO Frontend -- PhoneMasterView (FE-450)
 
-  One master on a phone: who it is, the questionnaire with the methods and the
+  One master on a phone: who it is, the education documents (to look at), the questionnaire with the methods and the
   topics (read only: editing stays on a computer), and what a phone decides --
   approve or reject a pending application (MasterReviewCard), revoke a verified
   master's status (MasterRightsCard, with the preview of what stays behind).
@@ -65,6 +65,7 @@
         </p>
       </ConsoleCard>
 
+      <MasterDocumentsCard :master="master" readonly />
       <MasterProfileForm :master="master" readonly />
       <MasterTopicsCard :master="master" readonly />
 
@@ -91,6 +92,7 @@ import { useQuery } from '@pinia/colada'
 import { VButton, VEmptyState, VLoader } from '@/components/ui'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
+import MasterDocumentsCard from '@/components/console/people/MasterDocumentsCard.vue'
 import MasterProfileForm from '@/components/console/people/MasterProfileForm.vue'
 import MasterReviewCard from '@/components/console/people/MasterReviewCard.vue'
 import MasterRightsCard from '@/components/console/people/MasterRightsCard.vue'

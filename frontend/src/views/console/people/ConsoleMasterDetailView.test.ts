@@ -48,6 +48,8 @@ vi.mock('@/platform/instance', async (importOriginal) => ({
   isOptionEnabled: (name: string) => (name === 'payments' ? options.payments : true),
 }))
 vi.mock('@/api/taxonomy')
+// The education documents card asks whether the instance wants them (FE-406): no answer.
+vi.mock('@/api/adminSettings', () => ({ getAdminSettings: () => new Promise(() => {}) }))
 // The profile form reads the instance's settings (BE-393): no answer, the start values hold.
 vi.mock('@/api/settings', () => ({ getAppSettings: () => new Promise(() => {}) }))
 // The real function, watched: one test makes the catalog unreadable.
@@ -78,6 +80,8 @@ function master(overrides: Partial<AdminMasterDetail> = {}): AdminMasterDetail {
     avatar_url: null,
     role: 'master',
     is_active: true,
+    telegram_username: null,
+    school_names: [],
     master_status: 'pending',
     methods: ['Медитация'], // a bare direction of the catalog
     practices_count: 3,

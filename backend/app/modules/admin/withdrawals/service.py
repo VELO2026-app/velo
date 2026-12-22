@@ -22,11 +22,12 @@
 #   No session.commit() (P-01). Router calls flush + refresh.
 # =============================================================================
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from uuid import UUID
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
@@ -38,8 +39,10 @@ from app.modules.admin.withdrawals.schemas import (
 )
 from app.modules.payments.models import CompanyLedgerType
 from app.modules.payments.service import record_company_ledger, record_master_ledger
+from app.modules.practices.service import master_full_name
 from app.modules.users.models import User
 from app.modules.withdrawals.models import Withdrawal, WithdrawalStatus
+from app.modules.withdrawals.schemas import WithdrawalResponse
 
 logger = structlog.get_logger()
 
@@ -225,37 +228,62 @@ async def reject_withdrawal(
     return withdrawal
 
 
+async def named_withdrawals(
+    withdrawals: Sequence[Withdrawal], session: AsyncSession,
+) -> list[AdminWithdrawalResponse]:
+    """The withdrawals with their masters' names (BE-226), one query."""
+    if not withdrawals:
+        return []
+    names = {
+        user_id: master_full_name(first, last)
+        for user_id, first, last in (
+            await session.execute(
+                select(User.id, User.first_name, User.last_name).where(
+                    User.id.in_({w.user_id for w in withdrawals})
+                )
+            )
+        ).all()
+    }
+    return [
+        AdminWithdrawalResponse(
+            **WithdrawalResponse.model_validate(w, from_attributes=True).model_dump(),
+            # The master is there: withdrawals.user_id is CASCADE.
+            master_name=names[w.user_id],
+        )
+        for w in withdrawals
+    ]
+
+
 async def list_withdrawals_admin(
     session: AsyncSession,
     *,
     status_filter: str | None = None,
+    master_id: UUID | None = None,
     limit: int = 20,
     offset: int = 0,
 ) -> PaginatedAdminWithdrawalsResponse:
-    """List all withdrawals for admin (paginated, optional status filter)."""
-    base = select(Withdrawal)
-    count_base = select(func.count(Withdrawal.id))
-
+    """List all withdrawals for admin (paginated), by status and master."""
+    clauses: list[ColumnElement[bool]] = []
     if status_filter:
-        base = base.where(Withdrawal.status == status_filter)
-        count_base = count_base.where(Withdrawal.status == status_filter)
+        clauses.append(Withdrawal.status == status_filter)
+    if master_id is not None:
+        clauses.append(Withdrawal.user_id == master_id)
 
-    total = (await session.execute(count_base)).scalar_one()
-
-    items_stmt = (
-        base
-        .order_by(Withdrawal.created_at.desc())
-        .limit(limit)
-        .offset(offset)
-    )
-    result = await session.execute(items_stmt)
-    rows = result.scalars().all()
+    total = (
+        await session.execute(select(func.count(Withdrawal.id)).where(*clauses))
+    ).scalar_one()
+    rows = (
+        await session.execute(
+            select(Withdrawal)
+            .where(*clauses)
+            .order_by(Withdrawal.created_at.desc(), Withdrawal.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    ).scalars().all()
 
     return PaginatedAdminWithdrawalsResponse(
-        items=[
-            AdminWithdrawalResponse.model_validate(w, from_attributes=True)
-            for w in rows
-        ],
+        items=await named_withdrawals(rows, session),
         total=total,
         limit=limit,
         offset=offset,

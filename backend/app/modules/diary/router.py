@@ -27,11 +27,13 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Header, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.comms import IDEMPOTENCY_HEADER
 from app.core.config import settings
 from app.core.database import get_db_reader, get_db_session
+from app.core.idempotency import optional_idempotency_key
 from app.modules.auth.dependencies import get_current_master, get_current_user
 from app.modules.diary.checkins_service import (
     get_checkin,
@@ -40,6 +42,7 @@ from app.modules.diary.checkins_service import (
 )
 from app.modules.diary.external_activity_service import (
     create_external_activity,
+    create_or_repeat_external_activity,
     list_custom_activity_names,
 )
 from app.modules.diary.feed_service import list_diary_feed
@@ -81,6 +84,7 @@ from app.modules.diary.schemas import (
 )
 from app.modules.diary.service import (
     create_diary_entry,
+    create_or_repeat_diary_entry,
     create_reflection,
     delete_diary_entry,
     get_diary_entry,
@@ -321,24 +325,44 @@ async def get_feedback_endpoint(
     "",
     response_model=DiaryEntryResponse,
     status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_200_OK: {
+            "model": DiaryEntryResponse,
+            "description": "The same press again: the entry it made",
+        },
+    },
 )
 async def create_diary_entry_endpoint(
     body: CreateDiaryEntryRequest,
+    response: Response,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
+    idempotency_key: str | None = Header(default=None, alias=IDEMPOTENCY_HEADER),
 ) -> DiaryEntryResponse:
-    """Create a new personal diary entry."""
-    entry = await create_diary_entry(
-        user,
-        content=body.content,
-        session=session,
-        title=body.title,
-        mood=body.mood,
-        practice_id=body.practice_id,
-        entry_type=body.entry_type,
-        practice_phase=body.practice_phase,
-    )
+    """Create a new personal diary entry.
 
+    An optional Idempotency-Key names one press (BE-243): the same key and
+    body again -- 200 and the first entry; another body, or an entry changed
+    since -- 409 idempotency_conflict; blank or over 200 characters -- 422
+    idempotency_key_invalid.
+    """
+    key = optional_idempotency_key(idempotency_key)
+    fields = {
+        "content": body.content,
+        "title": body.title,
+        "mood": body.mood,
+        "practice_id": body.practice_id,
+        "entry_type": body.entry_type,
+        "practice_phase": body.practice_phase,
+    }
+    if key is None:
+        entry = await create_diary_entry(user, session=session, **fields)
+        return DiaryEntryResponse.model_validate(entry)
+    entry, created = await create_or_repeat_diary_entry(
+        user, session, idempotency_key=key, **fields,
+    )
+    if not created:
+        response.status_code = status.HTTP_200_OK
     return DiaryEntryResponse.model_validate(entry)
 
 
@@ -346,11 +370,19 @@ async def create_diary_entry_endpoint(
     "/external-activities",
     response_model=ExternalActivityResponse,
     status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_200_OK: {
+            "model": ExternalActivityResponse,
+            "description": "The same press again: the activity it recorded",
+        },
+    },
 )
 async def create_external_activity_endpoint(
     body: CreateExternalActivityRequest,
+    response: Response,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
+    idempotency_key: str | None = Header(default=None, alias=IDEMPOTENCY_HEADER),
 ) -> ExternalActivityResponse:
     """Record something the person did outside velo.
 
@@ -363,16 +395,25 @@ async def create_external_activity_endpoint(
     The activity and its diary event are written in one transaction, so the
     row exists exactly when the timeline entry does; the next
     GET /api/v1/diary/feed already returns it.
+
+    An optional Idempotency-Key names one press (BE-243), as POST /diary's.
     """
-    activity = await create_external_activity(
-        user,
-        session,
-        occurred_at=body.occurred_at,
-        activity_type=body.activity_type.value,
-        mood=body.mood,
-        custom_activity_name=body.custom_activity_name,
-        thoughts=body.thoughts,
+    key = optional_idempotency_key(idempotency_key)
+    fields = {
+        "occurred_at": body.occurred_at,
+        "activity_type": body.activity_type.value,
+        "mood": body.mood,
+        "custom_activity_name": body.custom_activity_name,
+        "thoughts": body.thoughts,
+    }
+    if key is None:
+        activity = await create_external_activity(user, session, **fields)
+        return ExternalActivityResponse.model_validate(activity)
+    activity, created = await create_or_repeat_external_activity(
+        user, session, idempotency_key=key, **fields,
     )
+    if not created:
+        response.status_code = status.HTTP_200_OK
     return ExternalActivityResponse.model_validate(activity)
 
 

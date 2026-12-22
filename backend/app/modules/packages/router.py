@@ -53,6 +53,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.comms import IDEMPOTENCY_HEADER
 from app.core.config import settings
 from app.core.database import get_db_reader, get_db_session
+from app.core.idempotency import check_idempotency_key
 from app.core.options import option_dependency
 from app.modules.auth.dependencies import get_current_admin, get_current_user
 from app.modules.packages.schemas import PackagePurchaseRequest, PackageResponse
@@ -64,7 +65,6 @@ from app.modules.packages.service import (
     view_of,
 )
 from app.modules.users.models import User
-from app.modules.velpay.invoices import check_idempotency_key
 
 router = APIRouter(
     prefix="/api/v1/packages",

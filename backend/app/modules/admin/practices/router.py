@@ -4,7 +4,10 @@
 #
 # ENDPOINTS:
 #   GET /api/v1/admin/practices?scope=all|upcoming|past|draft -- global
-#                                                    list (draft: BE-404)
+#                                                    list (draft: BE-404),
+#                                                    searched and filtered
+#                                                    (BE-254)
+#   GET /api/v1/admin/practices/counts               -- its tabs, counted
 #   GET /api/v1/admin/practices/{practice_id}            -- detail + roster
 #   GET /api/v1/admin/practices/{practice_id}/record     -- the whole
 #                                                    record, a read (BE-404)
@@ -27,20 +30,24 @@
 # the role. Each answers 400 admin_own_practice for the admin's own
 # practice -- he acts on it on the master's path.
 #
-# ROUTE ORDER: static /practices before dynamic /practices/{id}.
+# ROUTE ORDER: static /practices, /practices/counts before /practices/{id}.
 # AUTH: get_current_admin. SESSION: get_db_reader for a GET, get_db_session
 # for a PATCH.
 # =============================================================================
 
-from typing import Literal
+from datetime import date
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, status
+from pydantic import AfterValidator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_reader, get_db_session
+from app.core.search import DirectionValue, SearchText
 from app.modules.admin.practices.schemas import (
     AdminCreatePracticeRequest,
+    AdminPracticeCounts,
     AdminPracticeDetailResponse,
     AdminUpdatePracticeRequest,
     AdminAttendanceResponse,
@@ -53,6 +60,8 @@ from app.modules.admin.practices.schemas import (
     SetPracticeServiceKindRequest,
 )
 from app.modules.admin.practices.service import (
+    PracticeFilters,
+    count_admin_practices,
     get_admin_practice_detail,
     get_admin_practice_record,
     get_admin_attendance,
@@ -64,6 +73,7 @@ from app.modules.auth.dependencies import get_current_admin
 from app.modules.bookings.outcome_models import SessionOutcome
 from app.modules.bookings.outcome_service import correct_session_outcome
 from app.modules.practices.cancel_service import cancel_practice
+from app.modules.practices.models import PracticeType
 from app.modules.practices.schemas import (
     AudiencePreviewRequest,
     AudiencePreviewResponse,
@@ -82,21 +92,71 @@ from app.modules.users.models import User
 router = APIRouter()
 
 
+# The days a filter may name: a bound outside them may not fit a timestamp.
+_FIRST_DAY = date(2000, 1, 1)
+_LAST_DAY = date(2100, 12, 31)
+
+
+def _day_in_bounds(value: date | None) -> date | None:
+    if value is not None and not _FIRST_DAY <= value <= _LAST_DAY:
+        raise ValueError(f"must be from {_FIRST_DAY} to {_LAST_DAY}")
+    return value
+
+
+_FilterDay = Annotated[date | None, Query(), AfterValidator(_day_in_bounds)]
+
+
+def _filters(
+    q: SearchText = None,
+    direction: DirectionValue = None,
+    master_id: UUID | None = Query(default=None),
+    practice_type: PracticeType | None = Query(default=None),
+    date_from: _FilterDay = None,
+    date_to: _FilterDay = None,
+) -> PracticeFilters:
+    """The filters of the practices list and of its counters (BE-254).
+
+    q -- a part of the title, at most 100 characters. direction -- the value
+    of a direction, hidden ones too. date_from, date_to -- days of the
+    instance, both included, 2000...2100; a range that ends before it starts
+    holds nothing.
+    """
+    return PracticeFilters(
+        q=q,
+        direction=direction,
+        master_id=master_id,
+        practice_type=practice_type,
+        date_from=date_from,
+        date_to=date_to,
+    )
+
+
 @router.get("/practices", response_model=PaginatedAdminPracticesResponse)
 async def list_practices_endpoint(
     scope: Literal["all", "upcoming", "past", "draft"] = Query(default="all"),
+    filters: PracticeFilters = Depends(_filters),
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_reader),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> PaginatedAdminPracticesResponse:
-    """List the platform's practices: all / upcoming / past -- every one
-    but drafts and deleted, newest scheduled first; draft -- the drafts of
-    every master, newest created first (BE-404; service
-    list_admin_practices)."""
+    """List the platform's practices: upcoming -- the nearest first; all /
+    past -- newest scheduled first, every one but drafts and deleted; draft --
+    the drafts of every master, newest created first (BE-404; service
+    list_admin_practices). Filters: _filters."""
     return await list_admin_practices(
-        session, scope=scope, limit=limit, offset=offset,
+        session, scope=scope, filters=filters, limit=limit, offset=offset,
     )
+
+
+@router.get("/practices/counts", response_model=AdminPracticeCounts)
+async def count_practices_endpoint(
+    filters: PracticeFilters = Depends(_filters),
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_reader),
+) -> AdminPracticeCounts:
+    """How many practices each tab of the list holds under its filters."""
+    return await count_admin_practices(session, filters)
 
 
 @router.post(

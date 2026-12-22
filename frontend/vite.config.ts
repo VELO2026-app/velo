@@ -435,11 +435,19 @@ export default defineConfig(({ mode }) => {
             `icons/{${PRECACHED_ICONS.join(',')}}`,
             'assets/*.{js,css}',
           ],
-          // Don't precache source maps -- nor the two meeting chunks (Zoom, meet).
+          // Don't precache source maps -- nor the two meeting chunks (Zoom, meet),
+          // nor pdf.js and its worker (platform/pdf.ts, FE-405).
           // dist/skin/ (FE-131) is pruned to its fonts and license at
           // closeBundle; the patterns above name the fonts only, so nothing
           // else of the package copy can reach the precache.
-          globIgnores: ['**/*.map', '**/zoom-sdk-*.js', '**/meet-call-*.js', '**/meet-start-*.js'],
+          globIgnores: [
+            '**/*.map',
+            '**/zoom-sdk-*.js',
+            '**/meet-call-*.js',
+            '**/meet-start-*.js',
+            '**/pdf-*.js',
+            '**/pdf.worker-*.js',
+          ],
           manifestTransforms: [shellOnly],
           navigateFallback: null,
           // Runtime caching also gives the service worker a valid strategy

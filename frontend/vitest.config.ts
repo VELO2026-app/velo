@@ -28,6 +28,7 @@ const DOM_TESTS = [
   'src/platform/launch.test.ts',
   'src/platform/meet-lib.test.ts',
   'src/platform/meet-media.test.ts',
+  'src/platform/pdf.test.ts',
   'src/platform/session-token.test.ts',
   'src/platform/sw-caches.test.ts',
   'src/platform/telegram-sdk.test.ts',

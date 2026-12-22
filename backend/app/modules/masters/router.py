@@ -202,17 +202,17 @@ async def withdraw_master_application_endpoint(
 )
 async def claim_master_invite_endpoint(
     body: ClaimMasterInviteRequest,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
 ) -> ClaimMasterInviteResponse:
     """Claim a generic one-time master invite (deeplink master_onboarding__<token>).
 
-    Any authenticated opener (auto-registered at login) may claim; the token
-    is burned atomically in Redis (first claim wins, later claims 404). The
-    application itself then goes through the regular apply wizard + admin
-    approval loop -- nothing is verified here. get_current_user only pins the
-    request to an authenticated user; no DB write happens.
+    Any authenticated opener (auto-registered at login) may claim; the first
+    one takes the link, the same person again gets the same answer, anybody
+    else a 404 invite_invalid. The application itself then goes through the
+    regular apply wizard + admin approval loop -- nothing is verified here.
     """
-    claimed_at = await claim_master_invite(body.token)
+    claimed_at = await claim_master_invite(body.token, user.id, session)
     return ClaimMasterInviteResponse(claimed_at=claimed_at)
 
 
@@ -413,7 +413,7 @@ async def submit_method_change(
     """
     user, _profile = master_tuple
     profile = await submit_method_change_request(
-        user.id, body.proposed_methods, session,
+        user.id, body.proposed_methods, session, comment=body.comment,
     )
     await session.flush()
     await session.refresh(profile)

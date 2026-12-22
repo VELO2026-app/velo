@@ -30,7 +30,14 @@
 
 from uuid import UUID
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -77,6 +84,12 @@ class TaxonomyDirection(UUIDMixin, TimestampMixin, Base):
     master_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=True,
+    )
+
+    # BE-261: what participants read about the direction, in the instance's one
+    # language, as the label is; the admin writes it. "" -- none.
+    description: Mapped[str] = mapped_column(
+        Text, nullable=False, default="", server_default="",
     )
 
     styles: Mapped[list["TaxonomyStyle"]] = relationship(
