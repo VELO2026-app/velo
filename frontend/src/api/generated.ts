@@ -1449,6 +1449,7 @@ export interface MasterPublicResponse {
   status: string
   display_name?: string | null
   bio?: string | null
+  bio_translated: string | null
   methods?: string[]
   languages: string[]
   topics: TopicRef[]

@@ -58,6 +58,7 @@ from app.core.events.reminders import (
 from app.core.events.service import EVENT_REMINDER_CANCEL
 from app.modules.ai import transcription
 from app.modules.bookings.models import Booking, BookingStatus
+from app.modules.masters import bio_translation
 from app.modules.masters.models import MasterProfile
 from app.modules.payments.models import Purchase, PurchaseStatus
 from app.modules.practices.models import Practice
@@ -744,6 +745,7 @@ class TestProfileV2:
         # (its rights and the roles' grants); the key set stays exact.
         assert set(doc) == {"version", "types", "oauth"}
         assert doc["version"] == 2
+        # 69 since BE-394 (masters.translate_bio, the fourth llm type);
         # 68 since BE-398 (practice.edited_by_admin / _cancelled_by_admin /
         # _deleted_by_admin);
         # 65 since BE-368 (practice.one_on_one_assigned / _requested /
@@ -765,7 +767,7 @@ class TestProfileV2:
         # (practice_created_for_master); 39 after BE-59 B1 (member_demoted);
         # 38 after BE-59 A (master_verification_required,
         # master_offer_closed); 36 before.
-        assert len(doc["types"]) == 68
+        assert len(doc["types"]) == 69
 
     def test_every_record_is_closed(self) -> None:
         """An unknown key refuses comms startup; only x-... is tolerated.
@@ -882,7 +884,7 @@ class TestProfileV2:
             assert "channels" not in record, key
             assert record["category"], key
 
-    def test_the_llm_types_are_the_two_translations_and_voice(self) -> None:
+    def test_the_llm_types_are_the_translations_and_voice(self) -> None:
         """BE-166: one llm type per direction, both in the interactive lane,
         read back at their outcome, given up after 15 minutes (owner
         ruling), routed to the key set the owner defines on the box -- and
@@ -893,14 +895,39 @@ class TestProfileV2:
         added voice.transcribe, pinned below against the backend's own
         numbers rather than as bare literals: each field is a rung of
         modules/ai/transcription.py's time ladder or its size ceiling, and
-        the two sides drifting apart is the failure worth catching."""
+        the two sides drifting apart is the failure worth catching.
+
+        Until BE-394 the test was test_the_llm_types_are_the_two_
+        translations_and_voice: it was right that the support translations
+        and voice were the only llm types, and every translation then had a
+        person waiting -- hence one record for all of them, interactive and
+        15 minutes. BE-394 added masters.translate_bio, a translation nobody
+        waits for: its own record below (the bulk lane, a day's life; the
+        gate's ruling, comms-profile/types.yaml says why), and the shared
+        record now covers the two support translations by name."""
         types = self._doc()["types"]
         llm = {k: v for k, v in types.items() if v.get("channels") == ["llm"]}
         assert sorted(llm) == [
+            bio_translation.TRANSLATE_TYPE,
             "support.translate_for_support",
             "support.translate_for_user",
             transcription.VOICE_TYPE,
         ]
+        # Read back at its outcome like the support translations; alone in
+        # the bulk lane (no type for people there -- comms' lanes_mixing_llm
+        # stays silent).
+        bio = llm.pop(bio_translation.TRANSLATE_TYPE)
+        assert bio == {
+            "channels": ["llm"],
+            "llm_sets": ["llm.text"],
+            "lane": "bulk",
+            "push_on": "outcome",
+            "expires_after": "24h",
+        }
+        assert [
+            key for key, record in types.items()
+            if record.get("lane") == "bulk"
+        ] == [bio_translation.TRANSLATE_TYPE]
         # No push_on in it: the backend reads its own job, and the listener
         # claims no llm-voice: key -- a push would be acknowledged unread.
         voice = llm.pop(transcription.VOICE_TYPE)

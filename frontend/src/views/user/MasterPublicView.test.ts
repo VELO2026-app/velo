@@ -120,6 +120,7 @@ function masterProfile(overrides: Partial<MasterPublicResponse> = {}): MasterPub
     status: 'active',
     display_name: 'Анна Соколова',
     bio: 'Практикую медитацию 10 лет.',
+    bio_translated: null,
     methods: ['Йога-нидра', 'Дыхательные практики'],
     languages: [],
     topics: [],

@@ -399,6 +399,34 @@ types:
     answer_keep: 10m
     max_audio_bytes: 2097152
 
+  # -- BE-394: a master's «О себе», translated in advance into every
+  #    language of the instance and stored; the client reads the original
+  #    until the translation is there (backend app/modules/masters/
+  #    bio_translation.py). The answer contract is the support translation's.
+  #    `llm_sets: [llm.text]` -- the support translations' set: comms REFUSES
+  #    TO START on a box where it is not defined.
+  #    `bulk`: nobody waits for it, and the catch-up after a rollout (every
+  #      verified master x every language) is a mass send -- in `bulk` it
+  #      takes the lane's one place and holds no one else's. Not `normal`:
+  #      that lane carries the types for people, and comms warns at worker
+  #      start of a lane mixing llm types with them (lanes_mixing_llm). Not
+  #      `interactive`: login codes, voice and the support translations wait
+  #      there. Today this type is alone in `bulk`; a type for people put in
+  #      `bulk` later (a mass mailing) brings that warning back -- such a type
+  #      chooses its lane knowing it.
+  #    push_on: outcome -- the backend reads the job when it ends.
+  #    `expires_after: 24h`: a catch-up queue in a one-place lane runs long
+  #      (hundreds of jobs of 5-15 s); a shorter life would end jobs still
+  #      queued as failed and close rows that never reached the model.
+  #    answer_keep and retry_max_attempts: comms' defaults. --
+
+  masters.translate_bio:
+    channels: [llm]
+    llm_sets: [llm.text]
+    lane: bulk
+    push_on: outcome
+    expires_after: 24h
+
   # -- BE-166: the reply to a user's support request could not be translated
   #    into their language (the translation job ended without an answer, or
   #    the model declined).

@@ -535,4 +535,9 @@ async def get_public_master(
     practices_count and reviews_count aggregates. Carries no financial
     or contact data (see MasterPublicResponse).
     """
-    return await get_public_master_profile(user_id, session, viewer_id=user.id)
+    return await get_public_master_profile(
+        user_id,
+        session,
+        viewer_id=user.id,
+        viewer_language=user.language,
+    )

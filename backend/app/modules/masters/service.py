@@ -73,6 +73,7 @@ from app.core.exceptions import (
 from app.core.instance_settings import read_instance_settings
 from app.core.redis import get_redis
 from app.modules.diary.models import Feedback
+from app.modules.masters.bio_translation import shown_translation
 from app.modules.masters.models import MasterProfile
 from app.modules.masters.schemas import MasterApplyRequest, MasterPublicResponse
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
@@ -690,8 +691,15 @@ async def get_public_master_profile(
     session: AsyncSession,
     *,
     viewer_id: UUID,
+    viewer_language: str | None,
 ) -> MasterPublicResponse:
     """Build the user-facing public master profile (S-4).
+
+    BE-394: `bio` is the master's own text; `bio_translated` its stored
+    auto-translation into the viewer's language (`viewer_language`, the
+    viewer's users.language -- settings.language_of picks the instance's
+    language for it), or None (masters/bio_translation.py
+    shown_translation).
 
     Returns a MasterPublicResponse with display fields, avatar, and two
     live ORM aggregate counters. Only verified masters are exposed.
@@ -790,6 +798,12 @@ async def get_public_master_profile(
         status=account.get("status", _PUBLIC_MASTER_STATUS),
         display_name=display_name,
         bio=prof.get("bio"),
+        bio_translated=await shown_translation(
+            session,
+            master_id=profile.user_id,
+            bio=prof.get("bio"),
+            viewer_language=viewer_language,
+        ),
         methods=prof.get("methods", []),
         languages=prof.get("languages", []),
         topics=await shown_topic_refs(session, prof.get("topic_ids", [])),

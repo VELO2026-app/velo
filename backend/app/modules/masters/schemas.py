@@ -325,6 +325,11 @@ class MasterPublicResponse(BaseModel):
     status: str
     display_name: str | None = None
     bio: str | None = None
+    # BE-394: the auto-translation of `bio` -- of the text above, not an
+    # older one -- into the viewer's interface language; null while there is
+    # none (in work, not needed, declined, failed, no text). `bio` stays the
+    # original either way.
+    bio_translated: str | None
     methods: list[str] = Field(default_factory=list)
     # BE-341: as the master stores them; [] when he names none.
     languages: list[str]
