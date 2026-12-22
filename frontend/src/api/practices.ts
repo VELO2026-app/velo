@@ -37,6 +37,7 @@ import type {
   AudiencePreviewRequest,
   AudiencePreviewResponse,
   EntryResolveResponse,
+  MeetEntryResponse,
   ZoomSdkJoinResponse,
 } from '@/api/types'
 import { path, raw } from '@/api/path'
@@ -226,6 +227,23 @@ export function resolveEntry(practiceId: string): Promise<EntryResolveResponse> 
  */
 export function joinZoomSdk(practiceId: string): Promise<ZoomSdkJoinResponse> {
   return api.post<ZoomSdkJoinResponse>(path`/api/v1/practices/${practiceId}/zoom/sdk-join`)
+}
+
+/**
+ * Everything the call screen needs to enter THIS practice's meeting on meet,
+ * minted by the server for one entry. A new one is asked for on every press
+ * of the enter button and on every reconnection; the token lives minutes.
+ *
+ * The body carries a credential (token): hand it to platform/meet-call.ts and
+ * drop it -- never store it, never log it.
+ *
+ * @throws ApiResponseError -- 409 meet_too_early (`extra.opens_at`), 409
+ *   meet_closed, 409 meet_full (`extra.max_participants`), 409
+ *   entry_not_joinable: the entry is not this person's any more; 503
+ *   meeting_unavailable; 429: more than six entries in a minute.
+ */
+export function enterMeet(practiceId: string): Promise<MeetEntryResponse> {
+  return api.post<MeetEntryResponse>(path`/api/v1/practices/${practiceId}/meet/entry`)
 }
 
 /**

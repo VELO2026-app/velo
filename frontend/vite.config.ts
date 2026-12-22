@@ -51,6 +51,9 @@ import type { Plugin } from 'vite'
 const ZOOM_SDK_MODULE =
   /[\\/]node_modules[\\/](@zoom[\\/]meetingsdk|react|react-dom|react-redux|redux|redux-thunk|lodash|scheduler|use-sync-external-store|hoist-non-react-statics|react-is)[\\/]/
 
+/** FE-197: the conference library of the meet call, one self-contained file. */
+const MEET_LIBRARY_MODULE = /[\\/]node_modules[\\/]lib-jitsi-meet[\\/]/
+
 /** FE-167: a core catalog file of en/uk (not master/admin/user/timezones). Plain
  * `.json` ids only: a `?raw`-style import must not drag its importer into the
  * locale chunk. The zone names repeat ZONE_CATALOGS (src/locales/index.ts);
@@ -432,12 +435,19 @@ export default defineConfig(({ mode }) => {
             `icons/{${PRECACHED_ICONS.join(',')}}`,
             'assets/*.{js,css}',
           ],
-          // Don't precache source maps -- nor the Zoom Meeting SDK chunk, nor
-          // pdf.js and its worker (platform/pdf.ts, FE-405).
+          // Don't precache source maps -- nor the two meeting chunks (Zoom, meet),
+          // nor pdf.js and its worker (platform/pdf.ts, FE-405).
           // dist/skin/ (FE-131) is pruned to its fonts and license at
           // closeBundle; the patterns above name the fonts only, so nothing
           // else of the package copy can reach the precache.
-          globIgnores: ['**/*.map', '**/zoom-sdk-*.js', '**/pdf-*.js', '**/pdf.worker-*.js'],
+          globIgnores: [
+            '**/*.map',
+            '**/zoom-sdk-*.js',
+            '**/meet-call-*.js',
+            '**/meet-start-*.js',
+            '**/pdf-*.js',
+            '**/pdf.worker-*.js',
+          ],
           manifestTransforms: [shellOnly],
           navigateFallback: null,
           // Runtime caching also gives the service worker a valid strategy
@@ -574,7 +584,11 @@ export default defineConfig(({ mode }) => {
           chunkFileNames: (chunk) =>
             chunk.facadeModuleId === SRC_APP && chunk.moduleIds.length === 0
               ? 'assets/start-[hash].js'
-              : 'assets/[name]-[hash].js',
+              : // FE-197: the same facade in front of the 'meet-call' group; its
+                // default name is the library's file name.
+                MEET_LIBRARY_MODULE.test(chunk.facadeModuleId ?? '')
+                ? 'assets/meet-start-[hash].js'
+                : 'assets/[name]-[hash].js',
           // FE-169: Rolldown (Vite 8) groups; `manualChunks` is deprecated
           // there and ignored once codeSplitting is set.
           codeSplitting: {
@@ -585,6 +599,11 @@ export default defineConfig(({ mode }) => {
               // name is what lets the service worker keep it out of the precache
               // (workbox globIgnores above). Nothing else in this app uses React.
               { name: 'zoom-sdk', test: ZOOM_SDK_MODULE, priority: 3 },
+              // FE-197: the library behind the meet call, loaded only by the
+              // call screen (platform/meet-lib.ts). Named after what it does:
+              // the name is visible in the browser, and kept out of the
+              // precache the same way.
+              { name: 'meet-call', test: MEET_LIBRARY_MODULE, priority: 3 },
               // FE-167: the CORE catalog files of en and uk (every domain file
               // except the zone catalogs and timezones.json) go into ONE chunk
               // per locale, 'locale-en' / 'locale-uk': a non-ru start made ~16

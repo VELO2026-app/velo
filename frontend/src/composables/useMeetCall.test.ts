@@ -1,0 +1,533 @@
+// =============================================================================
+// VELO Frontend -- useMeetCall: the life of a meet call (FE-197)
+// =============================================================================
+//
+// The server (enterMeet) and one session of the conference (joinMeet) are
+// doubles; what is proven here is what the call does next after each of their
+// answers, on fake timers: the five-second knock, the ninety seconds of "being
+// created", the spread of reconnections under the server's limit of six
+// entries a minute, and which refusals end it.
+// =============================================================================
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { effectScope, type EffectScope } from 'vue'
+import { ApiResponseError } from '@/api/client'
+import type { MeetPerson, MeetSessionEvents } from '@/platform/meet-call'
+import { MeetUnavailableError } from '@/platform/meet-lib'
+import type { MeetCall } from '@/composables/useMeetCall'
+
+const enterMeet = vi.fn()
+vi.mock('@/api/practices', () => ({
+  enterMeet: (...args: unknown[]) => enterMeet(...args),
+}))
+
+interface FakeSession {
+  events: MeetSessionEvents
+  tracks: unknown[]
+  join: ReturnType<typeof vi.fn>
+  leave: ReturnType<typeof vi.fn>
+  endForAll: ReturnType<typeof vi.fn>
+  swapTrack: ReturnType<typeof vi.fn>
+  setPicture: ReturnType<typeof vi.fn>
+  canEndForAll: () => boolean
+}
+const sessions: FakeSession[] = []
+const joinMeet = vi.fn()
+vi.mock('@/platform/meet-call', () => ({
+  joinMeet: (...args: unknown[]) => joinMeet(...args),
+}))
+
+const {
+  useMeetCall,
+  ANSWER_LIMIT_MS,
+  RECONNECT_DELAYS_MS,
+  STABLE_CALL_MS,
+  SPEECH_HOLD_MS,
+  MAIN_HOLD_MS,
+} = await import('@/composables/useMeetCall')
+
+let scope: EffectScope
+let call: MeetCall
+const last = (): FakeSession => {
+  const session = sessions.at(-1)
+  if (!session) throw new Error('no session was opened')
+  return session
+}
+const settle = (): Promise<unknown> => vi.advanceTimersByTimeAsync(0)
+const wait = (ms: number): Promise<unknown> => vi.advanceTimersByTimeAsync(ms)
+
+function refusal(
+  code: string,
+  extra: Record<string, unknown> = {},
+  status = 409,
+): ApiResponseError {
+  const error = new ApiResponseError(status, 'words', code)
+  error.extra = extra
+  return error
+}
+
+const person = (id: string, over: Partial<MeetPerson> = {}): MeetPerson => ({
+  id,
+  name: id,
+  isHost: false,
+  audio: { attach: vi.fn(), detach: vi.fn() },
+  video: { attach: vi.fn(), detach: vi.fn() },
+  micOn: true,
+  ...over,
+})
+
+async function entered(): Promise<void> {
+  call.enter()
+  await settle()
+  last().events.joined()
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-23T10:00:00Z'))
+  sessions.length = 0
+  enterMeet.mockReset().mockResolvedValue({ token: 'secret' })
+  joinMeet
+    .mockReset()
+    .mockImplementation(
+      async (_entry: unknown, self: { tracks: unknown[] }, events: MeetSessionEvents) => {
+        const session: FakeSession = {
+          events,
+          tracks: self.tracks,
+          join: vi.fn(),
+          leave: vi.fn().mockResolvedValue(undefined),
+          endForAll: vi.fn(),
+          swapTrack: vi.fn().mockResolvedValue(undefined),
+          setPicture: vi.fn(),
+          canEndForAll: () => true,
+        }
+        sessions.push(session)
+        return session
+      },
+    )
+  scope = effectScope()
+  scope.run(() => {
+    call = useMeetCall({
+      practiceId: 'p1',
+      name: () => 'Vera',
+      tracks: () => ['mic' as never],
+    })
+  })
+})
+
+afterEach(() => {
+  scope.stop()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('entering', () => {
+  it('asks the server for an entry, opens a session with it and is in the call', async () => {
+    call.enter()
+    expect(call.phase.value).toBe('connecting')
+    await settle()
+    expect(enterMeet).toHaveBeenCalledWith('p1')
+    expect(joinMeet.mock.calls[0]?.[0]).toEqual({ token: 'secret' })
+    expect(last().tracks).toEqual(['mic'])
+    last().events.joined()
+    expect(call.phase.value).toBe('inCall')
+    expect(call.wasInCall.value).toBe(true)
+  })
+
+  it.each([
+    ['meet_closed', 'ended'],
+    ['meet_full', 'full'],
+    ['entry_not_joinable', 'changed'],
+  ])('the server says %s: %s, and no session is opened', async (code, phase) => {
+    enterMeet.mockRejectedValue(refusal(code))
+    call.enter()
+    await settle()
+    expect(call.phase.value).toBe(phase)
+    expect(joinMeet).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [429, 'rate_limited', 'busy'],
+    [503, 'meeting_unavailable', 'unavailable'],
+    [500, 'unknown', 'failed'],
+    [404, 'not_found', 'changed'],
+  ])('%i %s before the call: %s, and it is not retried by itself', async (status, code, phase) => {
+    enterMeet.mockRejectedValue(refusal(code, {}, status))
+    call.enter()
+    await settle()
+    expect(call.phase.value).toBe(phase)
+    await wait(120_000)
+    expect(enterMeet).toHaveBeenCalledTimes(1)
+  })
+
+  it('too early and left: does not enter behind the person', async () => {
+    enterMeet.mockRejectedValueOnce(refusal('meet_too_early', { opens_at: '2026-12-23T10:01:00Z' }))
+    call.enter()
+    await settle()
+    call.leave()
+    await wait(120_000)
+    expect(enterMeet).toHaveBeenCalledTimes(1)
+  })
+
+  it('a browser without calls is told so; a chunk that did not load is a failure', async () => {
+    joinMeet.mockRejectedValueOnce(new MeetUnavailableError('unsupported'))
+    call.enter()
+    await settle()
+    expect(call.phase.value).toBe('unsupported')
+    joinMeet.mockRejectedValueOnce(new MeetUnavailableError('load'))
+    call.enter()
+    await settle()
+    expect(call.phase.value).toBe('failed')
+  })
+
+  it('no word from the conference: a failure, with the session left', async () => {
+    call.enter()
+    await wait(ANSWER_LIMIT_MS)
+    expect(call.phase.value).toBe('failed')
+    expect(last().leave).toHaveBeenCalled()
+  })
+
+  it('a repeat after a failure takes a new entry', async () => {
+    call.enter()
+    await settle()
+    last().events.lost()
+    expect(call.phase.value).toBe('failed')
+    call.enter()
+    await settle()
+    expect(enterMeet).toHaveBeenCalledTimes(2)
+    expect(sessions).toHaveLength(2)
+  })
+
+  it('left while the server was answering: the late session is not opened', async () => {
+    let answer: (value: unknown) => void = () => undefined
+    enterMeet.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    call.enter()
+    call.leave()
+    answer({ token: 'secret' })
+    await settle()
+    expect(joinMeet).not.toHaveBeenCalled()
+    expect(call.phase.value).toBe('idle')
+  })
+})
+
+describe('waiting for the host', () => {
+  it('knocks on the same session every five seconds, without new entries', async () => {
+    call.enter()
+    await settle()
+    last().events.waitingForHost()
+    expect(call.phase.value).toBe('waitingForHost')
+    for (let n = 1; n <= 3; n += 1) {
+      await wait(5_000)
+      expect(last().join).toHaveBeenCalledTimes(n)
+      last().events.waitingForHost()
+    }
+    last().events.joined()
+    expect(call.phase.value).toBe('inCall')
+    await wait(60_000)
+    expect(last().join).toHaveBeenCalledTimes(3)
+    expect(enterMeet).toHaveBeenCalledTimes(1)
+  })
+
+  it('a connection lost while waiting is restored, not failed', async () => {
+    call.enter()
+    await settle()
+    last().events.waitingForHost()
+    last().events.lost()
+    expect(call.phase.value).toBe('reconnecting')
+    await wait(0)
+    expect(enterMeet).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("a reservation refused with '409'", () => {
+  async function refused(): Promise<void> {
+    call.enter()
+    await settle()
+    last().events.refused('409')
+    await settle()
+  }
+
+  it.each([
+    ['meet_closed', 'ended'],
+    ['meet_too_early', 'tooEarly'],
+    ['meet_full', 'full'],
+  ])('the server, asked once, says %s: %s', async (code, phase) => {
+    enterMeet
+      .mockResolvedValueOnce({ token: 'secret' })
+      .mockRejectedValueOnce(refusal(code, { opens_at: '2026-12-23T11:00:00Z' }))
+    await refused()
+    expect(call.phase.value).toBe(phase)
+    expect(last().leave).toHaveBeenCalled()
+  })
+
+  it('the server still gives an entry: knocks every five seconds and asks it no more', async () => {
+    await refused()
+    expect(enterMeet).toHaveBeenCalledTimes(2)
+    await wait(5_000)
+    expect(last().join).toHaveBeenCalledTimes(1)
+    last().events.refused('409')
+    await wait(5_000)
+    expect(last().join).toHaveBeenCalledTimes(2)
+    expect(enterMeet).toHaveBeenCalledTimes(2)
+    last().events.joined()
+    expect(call.phase.value).toBe('inCall')
+  })
+
+  it('gives up ninety seconds after the first refusal, not before', async () => {
+    await refused()
+    let knocks = 0
+    while (call.phase.value === 'connecting' && knocks < 40) {
+      await wait(5_000)
+      knocks += 1
+      last().events.refused('409')
+    }
+    expect(call.phase.value).toBe('failed')
+    expect(knocks).toBe(90 / 5)
+  })
+
+  it('an unreachable server says nothing about the meeting: the knocking goes on', async () => {
+    enterMeet
+      .mockResolvedValueOnce({ token: 'secret' })
+      .mockRejectedValueOnce(refusal('rate_limited', {}, 429))
+    await refused()
+    expect(call.phase.value).toBe('connecting')
+    await wait(5_000)
+    expect(last().join).toHaveBeenCalledTimes(1)
+  })
+
+  it('any other code is a failure', async () => {
+    call.enter()
+    await settle()
+    last().events.refused('500')
+    expect(call.phase.value).toBe('failed')
+  })
+})
+
+describe('reconnecting', () => {
+  it('comes back with a new entry; the faces stay, without dead media', async () => {
+    await entered()
+    last().events.people([person('h', { isHost: true })])
+    last().events.lost()
+    expect(call.phase.value).toBe('reconnecting')
+    expect(sessions[0]?.leave).toHaveBeenCalled()
+    expect(call.people.value).toMatchObject([{ id: 'h', audio: null, video: null }])
+    await settle()
+    expect(sessions).toHaveLength(2)
+    last().events.joined()
+    expect(call.phase.value).toBe('inCall')
+  })
+
+  it('spends no more than six entries a minute, then offers the button', async () => {
+    await entered()
+    enterMeet.mockRejectedValue(new Error('network'))
+    last().events.lost()
+    await wait(60_000)
+    expect(call.phase.value).toBe('failed')
+    expect(enterMeet).toHaveBeenCalledTimes(1 + RECONNECT_DELAYS_MS.length)
+    expect(enterMeet.mock.calls.length).toBeLessThanOrEqual(6)
+  })
+
+  it('429 on the way back: waits as long as the server says', async () => {
+    await entered()
+    const limited = refusal('rate_limited', {}, 429)
+    limited.retryAfterSeconds = 40
+    enterMeet.mockRejectedValueOnce(limited)
+    last().events.lost()
+    await settle()
+    expect(enterMeet).toHaveBeenCalledTimes(2)
+    await wait(39_000)
+    expect(enterMeet).toHaveBeenCalledTimes(2)
+    await wait(1_000)
+    expect(enterMeet).toHaveBeenCalledTimes(3)
+    expect(call.phase.value).toBe('reconnecting')
+  })
+
+  it('the meeting closed meanwhile: over, not a failure', async () => {
+    await entered()
+    enterMeet.mockRejectedValue(refusal('meet_closed'))
+    last().events.lost()
+    await settle()
+    expect(call.phase.value).toBe('ended')
+  })
+
+  it('a call that held starts the count of attempts anew', async () => {
+    await entered()
+    for (let n = 0; n < RECONNECT_DELAYS_MS.length + 2; n += 1) {
+      await wait(STABLE_CALL_MS)
+      last().events.lost()
+      await settle()
+      expect(call.phase.value).toBe('reconnecting')
+      last().events.joined()
+    }
+    expect(call.phase.value).toBe('inCall')
+  })
+
+  it('without a network waits for it instead of spending attempts', async () => {
+    await entered()
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    last().events.lost()
+    await wait(120_000)
+    expect(call.phase.value).toBe('reconnecting')
+    expect(enterMeet).toHaveBeenCalledTimes(1)
+    online.mockReturnValue(true)
+    window.dispatchEvent(new Event('online'))
+    await settle()
+    expect(enterMeet).toHaveBeenCalledTimes(2)
+  })
+
+  it('an event of the old session changes nothing', async () => {
+    await entered()
+    const old = last()
+    old.events.lost()
+    await settle()
+    last().events.joined()
+    old.events.ended()
+    old.events.lost()
+    expect(call.phase.value).toBe('inCall')
+  })
+})
+
+describe('the end', () => {
+  it('ended and removed stop the call for good', async () => {
+    await entered()
+    last().events.ended()
+    expect(call.phase.value).toBe('ended')
+    call.enter()
+    await settle()
+    last().events.removed()
+    expect(call.phase.value).toBe('removed')
+    await wait(120_000)
+    expect(enterMeet).toHaveBeenCalledTimes(2)
+  })
+
+  it('ending for everybody succeeds when the meeting is really over', async () => {
+    await entered()
+    const ended = call.endForAll()
+    expect(last().endForAll).toHaveBeenCalled()
+    last().events.ended()
+    await expect(ended).resolves.toBe(true)
+    expect(call.phase.value).toBe('ended')
+  })
+
+  it('an unanswered end is reported and the call goes on', async () => {
+    await entered()
+    const ended = call.endForAll()
+    await wait(10_000)
+    await expect(ended).resolves.toBe(false)
+    expect(call.phase.value).toBe('inCall')
+  })
+
+  it('leaves with its scope', async () => {
+    await entered()
+    const session = last()
+    scope.stop()
+    expect(session.leave).toHaveBeenCalled()
+    expect(call.phase.value).toBe('idle')
+  })
+})
+
+describe('who speaks', () => {
+  it('holds through a pause between words, then falls silent', async () => {
+    await entered()
+    last().events.level('a', 0.4)
+    last().events.level('b', 0.01)
+    last().events.level(null, 0.4)
+    expect([...call.speaking.value]).toEqual(['a', ''])
+    expect(call.selfSpeaking.value).toBe(true)
+    await wait(SPEECH_HOLD_MS - 1)
+    expect(call.speaking.value.has('a')).toBe(true)
+    await wait(1)
+    expect(call.speaking.value.size).toBe(0)
+    expect(call.selfSpeaking.value).toBe(false)
+  })
+
+  it('the main place is not taken from someone who has only paused', async () => {
+    await entered()
+    last().events.level('a', 0.4)
+    await wait(MAIN_HOLD_MS - 100)
+    last().events.level('b', 0.4)
+    expect(call.mainSpeaker.value).toBe('a')
+    await wait(200)
+    last().events.level('b', 0.4)
+    expect(call.mainSpeaker.value).toBe('b')
+    last().events.people([person('a')])
+    expect(call.mainSpeaker.value).toBeNull()
+  })
+})
+
+it('the wanted picture survives a reconnection', async () => {
+  const picture = { limit: 16, height: 180, main: null }
+  call.setPicture(picture)
+  await entered()
+  expect(last().setPicture).toHaveBeenCalledWith(picture)
+  last().events.lost()
+  await settle()
+  expect(sessions).toHaveLength(2)
+  expect(last().setPicture).toHaveBeenCalledWith(picture)
+})
+
+it('a camera opened while the session was being made is brought in after it', async () => {
+  scope.stop()
+  scope = effectScope()
+  let tracks = ['mic' as never]
+  scope.run(() => {
+    call = useMeetCall({ practiceId: 'p1', name: () => 'Vera', tracks: () => tracks })
+  })
+  const make = joinMeet.getMockImplementation()
+  joinMeet.mockImplementationOnce((...args) => {
+    tracks = ['mic' as never, 'camera' as never]
+    return make?.(...args) as never
+  })
+  call.enter()
+  await settle()
+  expect(last().swapTrack).toHaveBeenCalledWith(null, 'camera')
+  expect(last().swapTrack).toHaveBeenCalledTimes(1)
+})
+
+it('calls cannot be made here: said so without spending an entry', () => {
+  call.giveUp('unsupported')
+  expect(call.phase.value).toBe('unsupported')
+  expect(enterMeet).not.toHaveBeenCalled()
+})
+
+describe('too early', () => {
+  async function early(opensAt: string): Promise<void> {
+    vi.setSystemTime(new Date('2026-12-23T10:00:00Z'))
+    enterMeet.mockRejectedValueOnce(refusal('meet_too_early', { opens_at: opensAt }))
+    call.enter()
+    await settle()
+    expect(call.phase.value).toBe('tooEarly')
+  }
+
+  it('when the door opens: back to the check, and no entry without a press', async () => {
+    await early('2026-12-23T10:10:00Z')
+    await wait(9 * 60_000)
+    expect(call.phase.value).toBe('tooEarly')
+    await wait(60_000)
+    expect(call.phase.value).toBe('idle')
+    await wait(10 * 60_000)
+    expect(enterMeet).toHaveBeenCalledTimes(1)
+  })
+
+  it('a clock that runs ahead: time to read, then the check, never a loop of entries', async () => {
+    await early('2026-12-23T09:58:00Z')
+    await wait(9_000)
+    expect(call.phase.value).toBe('tooEarly')
+    await wait(1_000)
+    expect(call.phase.value).toBe('idle')
+    await wait(60_000)
+    expect(enterMeet).toHaveBeenCalledTimes(1)
+  })
+})
+
+it.each([
+  ['replaced', 'replaced'],
+  ['closed', 'unavailable'],
+] as const)('%s: the call stops as %s and does not come back by itself', async (event, phase) => {
+  call.enter()
+  await settle()
+  last().events[event]()
+  expect(call.phase.value).toBe(phase)
+  await wait(120_000)
+  expect(enterMeet).toHaveBeenCalledTimes(1)
+})

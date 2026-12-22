@@ -40,6 +40,12 @@
   screen, the master on his dashboard. The back control (i18n:ui.back) while
   in the meeting leaves it the same way.
 
+  A practice on meet (entry.platform, BE-400) is entered through our own call
+  screen instead (FE-197): the same buttons open meetCall/MeetCall.vue over
+  the page, which checks the camera first and asks for the entry itself. It
+  lands on the same two screens afterwards; closed before the call, it gives
+  this screen back.
+
   This screen is also the DEEP LINK target (startapp=zoom__<22>). A code of
   valid shape can name a practice that no longer exists; the client cannot
   know that locally, so the resolve call 404s and this screen shows an honest
@@ -53,6 +59,20 @@
     <!-- Back -> the zone's dashboard (router.back() looped check-in <-> live).
          Uses the shared DS back button (arrow-only pill, same as the diary). -->
     <VBackButton class="live__back" @click="goBack" />
+
+    <component
+      :is="MeetCall"
+      v-if="callOpen && MeetCall"
+      :practice-id="practiceId"
+      :title="practice?.title ?? t('user.screens.practiceLive.titleFallback')"
+      :is-host="zoomEntry?.kind === 'host'"
+      :self-name="selfName"
+      :self-avatar-url="authStore.user?.avatar_url ?? undefined"
+      :host-avatar-url="practice?.master_avatar_url ?? undefined"
+      :is-private="practice?.practice_type === 'one_on_one'"
+      :prepare="markJoined"
+      @close="onCallClosed"
+    />
 
     <!-- Themed direction placeholder until the meeting takes over the page. -->
     <PracticePlaceholder
@@ -133,8 +153,16 @@
       <VEmptyState
         v-else-if="zoomEntry?.kind === 'unavailable'"
         icon="warning"
-        :title="t('user.screens.practiceLive.entryUnavailable')"
-        :description="t('user.screens.practiceLive.registrationFailed')"
+        :title="
+          onMeet
+            ? t('user.screens.meetCall.entry.unavailable')
+            : t('user.screens.practiceLive.entryUnavailable')
+        "
+        :description="
+          onMeet
+            ? t('user.screens.meetCall.entry.unavailableText')
+            : t('user.screens.practiceLive.registrationFailed')
+        "
       />
 
       <!-- F4, owner decision 12: no guest entry from inside the app. A person
@@ -144,7 +172,11 @@
         v-else-if="zoomEntry?.kind === 'guest'"
         icon="calendar"
         :title="t('user.screens.practiceLive.notBooked')"
-        :description="t('user.screens.practiceLive.notBookedHint')"
+        :description="
+          onMeet
+            ? t('user.screens.meetCall.entry.notBookedHint')
+            : t('user.screens.practiceLive.notBookedHint')
+        "
       >
         <VButton size="sm" @click="goToPractice">{{
           t('user.screens.practiceLive.toPractice')
@@ -219,10 +251,11 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, shallowRef, watch } from 'vue'
 import { useNow } from '@/composables/useNow'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { routeParam } from '@/router/routeParam'
+import { useAuthStore } from '@/stores/auth'
 import { usePracticesStore } from '@/stores/practices'
 import { useJoinBooking, useMyBookings } from '@/composables/queries/bookings'
 import { useBookingSearch } from '@/composables/queries/bookingSearch'
@@ -244,11 +277,15 @@ import { joinZoomSdk, resolveEntry } from '@/api/practices'
 import { ApiResponseError, isGoneError } from '@/api/client'
 import type { EntryResolveResponse } from '@/api/types'
 
+/** The call screen comes with the first press: a Zoom practice never loads it. */
+const MeetCall = shallowRef<typeof import('./meetCall/MeetCall.vue').default | null>(null)
+
 /** Owner decision 11, verbatim. */
 const CAMERA_HINT = t('user.screens.practiceLive.desktopCameraHint')
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 const practicesStore = usePracticesStore()
 // The user's booking for this practice: its id for the join, joined_at, has_checkin.
 const myBookings = useMyBookings()
@@ -368,6 +405,20 @@ const studentActions = computed(
     zoomEntry.value?.kind !== 'host',
 )
 
+/** The meeting of this practice is on meet, not on Zoom. */
+const onMeet = computed(() => zoomEntry.value?.platform === 'meet')
+
+/** The call screen (meet) is open over this one. */
+const callOpen = ref(false)
+
+/** How the others in the call see this person. */
+const selfName = computed(() => {
+  const user = authStore.user
+  const own = [user?.first_name, user?.last_name].filter(Boolean).join(' ')
+  const asMaster = zoomEntry.value?.kind === 'host' ? practice.value?.master_name : null
+  return asMaster || own || t('user.screens.meetCall.guest')
+})
+
 /** The camera hint: where an entry button is on screen and the host app is
  * known to black out the camera (platform.cameraBlockedByHost). */
 const cameraHint = computed(() => {
@@ -422,29 +473,80 @@ async function enterThroughSdk(): Promise<void> {
 }
 
 /**
+ * Check in to the booking if not joined yet: joined_at is set by the press
+ * that enters. A 409 "Already joined" is not an error, and no failure here
+ * keeps the person out -- entering is still the right action. The practice's
+ * own master has no booking to mark.
+ */
+async function markJoined(): Promise<void> {
+  if (!canJoin.value) return
+  await bookingSearch.ensure()
+  const booking = myBooking.value
+  if (bookingSearch.unresolved.value) toast.error(t('storeErrors.bookings.join'))
+  if (booking && booking.joined_at === null) {
+    try {
+      await joinBooking.mutateAsync(booking.id)
+    } catch (e) {
+      // FE-78.2: the gate keys on the machine status (the join endpoint's
+      // only 409 is "already joined"), never on the human-readable text.
+      if (!(e instanceof ApiResponseError && e.status === 409)) {
+        toast.error(extractApiError(e, t('storeErrors.bookings.join')))
+      }
+    }
+  }
+}
+
+/** The call screen is done: on to what follows a practice, or back here. */
+async function onCallClosed(attended: boolean): Promise<void> {
+  if (attended) {
+    try {
+      await router.push(
+        zoomEntry.value?.kind === 'host'
+          ? { name: 'master-dashboard' }
+          : { name: 'user-feedback', params: { practiceId } },
+      )
+    } finally {
+      // The next page did not come: this screen is better than an empty one.
+      callOpen.value = false
+    }
+    return
+  }
+  callOpen.value = false
+  // Whatever turned the person back may have changed the entry too.
+  void loadEntry()
+}
+
+/**
+ * Open the call screen. Its code loads under the button's own spinner; when it
+ * does not come, the button is there again and says why. (chunk-reload.ts
+ * reloads the page first, once a minute at most.)
+ */
+async function openCall(): Promise<void> {
+  entering.value = true
+  try {
+    MeetCall.value ??= (await import('./meetCall/MeetCall.vue')).default
+    callOpen.value = true
+  } catch {
+    toast.error(t('user.screens.meetCall.end.failed.title'))
+  } finally {
+    entering.value = false
+  }
+}
+
+/**
  * Enter (the join button, i18n:user.screens.practiceLive.join, personal):
- * check in to the booking if not joined yet -- joined_at is set here, by the
- * button, exactly as before F4 -- then enter. A 409 "Already joined" is not
- * an error: entering is still the right action.
+ * mark the booking, then enter. On meet the call screen opens first and marks
+ * it when the person goes in from there.
  */
 async function onEnter(): Promise<void> {
   if (!canJoin.value || entering.value) return
+  if (onMeet.value) {
+    await openCall()
+    return
+  }
   entering.value = true
   try {
-    await bookingSearch.ensure()
-    const booking = myBooking.value
-    if (bookingSearch.unresolved.value) toast.error(t('storeErrors.bookings.join'))
-    if (booking && booking.joined_at === null) {
-      try {
-        await joinBooking.mutateAsync(booking.id)
-      } catch (e) {
-        // FE-78.2: the gate keys on the machine status (the join endpoint's
-        // only 409 is "already joined"), never on the human-readable text.
-        if (!(e instanceof ApiResponseError && e.status === 409)) {
-          toast.error(extractApiError(e, t('storeErrors.bookings.join')))
-        }
-      }
-    }
+    await markJoined()
     try {
       platform.hapticFeedback('medium')
     } catch {
@@ -460,6 +562,10 @@ async function onEnter(): Promise<void> {
  *  practice's own master starts the meeting in VELO. */
 async function onStart(): Promise<void> {
   if (zoomEntry.value?.kind !== 'host' || entering.value) return
+  if (onMeet.value) {
+    await openCall()
+    return
+  }
   entering.value = true
   try {
     try {
@@ -492,11 +598,7 @@ function goBack(): void {
 async function loadEntry(): Promise<void> {
   resolving.value = true
   try {
-    const entry = await resolveEntry(practiceId)
-    // BE-400: a practice whose meeting is on meet has no entry screen
-    // here yet (FE-197) -- it shows the existing "entry unavailable" state,
-    // never the Zoom SDK, which has no meeting for it.
-    zoomEntry.value = entry.platform === 'meet' ? { ...entry, kind: 'unavailable' } : entry
+    zoomEntry.value = await resolveEntry(practiceId)
     resolveFailed.value = false
   } catch (e) {
     resolveFailed.value = true
