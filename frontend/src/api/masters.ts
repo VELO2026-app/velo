@@ -89,7 +89,8 @@ export function getMyDocuments(): Promise<MasterDocumentListResponse> {
 }
 
 /**
- * Upload a diploma or a certificate: a draft until the application is sent.
+ * Upload a diploma or a certificate: a draft until the application, or a
+ * method change-request (BE-258), takes it.
  * The server reads the type from the content (PDF, JPEG, PNG) and refuses more
  * than 10 MB.
  */
@@ -165,15 +166,20 @@ export function getMyMasterProfile(): Promise<MasterProfileResponse> {
  * @param proposedMethods - the whole set the master asks for
  * @param comment - what the master tells the admin, up to 1000 characters
  *   (BE-258); a blank one is not sent
+ * @param documentId - the education document that goes with it (BE-258), a
+ *   draft or one sent before; null -- none
+ * @throws ApiResponseError -- 404 `document_not_found`: no such document of mine
  */
 export function submitMethodChangeRequest(
   proposedMethods: string[],
   comment = '',
+  documentId: string | null = null,
 ): Promise<MasterProfileResponse> {
   const text = comment.trim()
   return api.post<MasterProfileResponse>('/api/v1/masters/me/method-change-request', {
     proposed_methods: proposedMethods,
     ...(text ? { comment: text } : {}),
+    ...(documentId ? { document_id: documentId } : {}),
   })
 }
 

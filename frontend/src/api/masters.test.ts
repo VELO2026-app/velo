@@ -197,6 +197,14 @@ describe('bodies', () => {
     await submitMethodChangeRequest(['yoga'], ' \n ')
     expect(vi.mocked(api.post).mock.lastCall?.[1]).toStrictEqual({ proposed_methods: ['yoga'] })
   })
+
+  it('submitMethodChangeRequest names the document that goes with it (FE-518)', async () => {
+    await submitMethodChangeRequest(['yoga'], '', 'd1')
+    expect(vi.mocked(api.post).mock.lastCall?.[1]).toStrictEqual({
+      proposed_methods: ['yoga'],
+      document_id: 'd1',
+    })
+  })
 })
 
 describe('the period, as given', () => {

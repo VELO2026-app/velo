@@ -1,29 +1,27 @@
 // =============================================================================
-// VELO Frontend -- the reason filter, the comment and the file of moderation (FE-271)
+// VELO Frontend -- the reason filter, the comment and the document of moderation (FE-271)
 // =============================================================================
 //
 // The reason filter of the complaints (BE-227), the names of both sides and a
-// master's comment (BE-258); the attached file, which only a demo build has. Real
-// Pinia + Pinia Colada and a real memory router; @/api/admin is the mocked
-// boundary, the demo layer behind it is real.
+// master's comment and document (BE-258, FE-518). Real Pinia + Pinia Colada and a
+// real memory router; @/api/admin is the mocked boundary.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, type App, type Component } from 'vue'
+import { createApp, type App, type Component } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import { adminKeys } from '@/composables/queries/adminKeys'
 import ConsoleModerationView from '@/views/console/ConsoleModerationView.vue'
-import MethodChangeEvidence from '@/components/console/requests/MethodChangeEvidence.vue'
 import * as adminApi from '@/api/admin'
-import type { MethodChangeWithFile } from '@/api/adminModeration'
-import type { AdminMethodChangeItem, AdminReportResponse } from '@/api/types'
-// The lazy piece of a demo build, loaded up front: a wait must not include its
-// first transform.
-import '@/components/console/requests/moderationDemo'
+import type {
+  AdminMasterDocumentResponse,
+  AdminMethodChangeItem,
+  AdminReportResponse,
+} from '@/api/types'
 
 vi.mock('@/api/admin')
 vi.mock('@/utils/methodTaxonomy', async (importOriginal) => {
@@ -72,15 +70,31 @@ const request = (
   id: string,
   name: string,
   comment: string | null = null,
+  document: AdminMasterDocumentResponse | null = null,
 ): AdminMethodChangeItem => ({
   user_id: id,
   display_name: name,
   current_methods: [],
   proposed_methods: [],
   comment,
-  document: null,
+  document,
   submitted_at: '2026-12-01T10:00:00Z',
 })
+
+const DIPLOMA: AdminMasterDocumentResponse = {
+  id: 'd1',
+  title: 'Diploma',
+  institution: 'KNU',
+  year: 2015,
+  content_type: 'image/png',
+  size_bytes: 10,
+  status: 'on_review',
+  created_at: '2026-12-01T09:00:00Z',
+  uploaded_by: 'm3',
+  submitted_at: '2026-12-01T10:00:00Z',
+  verified_at: null,
+  verified_by: null,
+}
 
 function paged<T>(rows: T[], limit = 20, offset = 0) {
   return { items: rows.slice(offset, offset + limit), total: rows.length, limit, offset }
@@ -148,12 +162,22 @@ beforeEach(() => {
     pending_verifications: 0,
     pending_method_changes: 2,
   })
-  // `m1` comes with a file, `m3` without one (the demo decides by the id).
   vi.mocked(adminApi.getMethodChangeRequests)
     .mockReset()
     .mockImplementation(async (limit, offset) =>
-      paged([request('m1', 'Anna', 'I finished the course'), request('m3', 'Vera')], limit, offset),
+      paged(
+        [
+          request('m1', 'Anna', 'I finished the course'),
+          request('m2', 'Vera'),
+          request('m3', 'Olha', null, DIPLOMA),
+        ],
+        limit,
+        offset,
+      ),
     )
+  vi.mocked(adminApi.getMasterDocumentFile)
+    .mockReset()
+    .mockResolvedValue(new Blob(['x'], { type: 'image/png' }))
 })
 
 afterEach(() => {
@@ -161,7 +185,6 @@ afterEach(() => {
   root?.remove()
   app = null
   root = null
-  vi.unstubAllGlobals()
 })
 
 describe('the complaints', () => {
@@ -216,60 +239,30 @@ describe('the complaints', () => {
 describe('the method requests', () => {
   const evidence = () => Array.from(root?.querySelectorAll('[data-testid="method-evidence"]') ?? [])
 
-  it("show the master's comment, and no file in a normal build", async () => {
+  it('show what came with each: a comment, a document, and nothing for neither', async () => {
     await mount('/admin/moderation?tab=methods')
-    await vi.waitFor(() => expect(evidence()).toHaveLength(1))
+    await vi.waitFor(() => expect(evidence()).toHaveLength(2))
+    expect(evidence()[0]?.textContent).toContain('Комментарий мастера')
     expect(evidence()[0]?.textContent).toContain('I finished the course')
-    expect(testid('method-attachment')).toBeNull()
-    expect(testid('evidence-demo-badge')).toBeNull()
+    expect(evidence()[0]?.querySelector('[data-testid="method-document"]')).toBeNull()
+
+    expect(evidence()[1]?.textContent).not.toContain('Комментарий мастера')
+    const row = evidence()[1]?.querySelector('[data-testid="method-document"]')
+    expect(row?.textContent).toContain('Diploma')
+    expect(row?.textContent).toContain('KNU · 2015')
+    expect(row?.textContent).toContain('education.status.onReview')
   })
 
-  it('show an invented file in a demo build, marked as one', async () => {
-    vi.stubGlobal('__FINANCE_DEMO__', true)
+  it("open the document: the file is asked for by the request's own master", async () => {
     await mount('/admin/moderation?tab=methods')
-    await vi.waitFor(() => expect(testid('method-attachment')).not.toBeNull())
-    const files = root?.querySelectorAll('[data-testid="method-attachment"]')
-    expect(files).toHaveLength(1)
-    expect(files?.[0]?.textContent).toContain('certificate.pdf')
-    expect(files?.[0]?.textContent).toContain('1,2 МБ')
-    expect(files?.[0]?.querySelector('[data-testid="evidence-demo-badge"]')).not.toBeNull()
-  })
-})
+    await vi.waitFor(() => expect(testid('method-document')).not.toBeNull())
+    expect(adminApi.getMasterDocumentFile).not.toHaveBeenCalled()
 
-describe('MethodChangeEvidence', () => {
-  function show(item: Partial<MethodChangeWithFile>): void {
-    start({
-      render: () => h(MethodChangeEvidence, { item: { ...request('m1', 'Anna'), ...item } }),
-    })
-    app?.mount(root as HTMLElement)
-  }
+    testid('method-document')?.querySelector<HTMLElement>('.v-list-row')?.click()
 
-  const file = (url: string | null) => ({ file_name: 'a.pdf', size_bytes: 1024, url })
-
-  it('links the file only by an https address', () => {
-    show({ attachment: file('https://files.example.org/a.pdf') })
-    expect(root?.querySelector('a')?.getAttribute('href')).toBe('https://files.example.org/a.pdf')
-    app?.unmount()
-    root?.remove()
-
-    show({ attachment: file('javascript:alert(1)') })
-    expect(root?.querySelector('a')).toBeNull()
-    expect(testid('method-attachment')?.textContent).toContain('a.pdf')
-  })
-
-  it('heads the comment only where there is one', () => {
-    show({ comment: null, attachment: file(null) })
-    expect(testid('method-attachment')).not.toBeNull()
-    expect(root?.querySelector('h3')).toBeNull()
-    app?.unmount()
-    root?.remove()
-
-    show({ comment: 'Please add it', attachment: null })
-    expect(root?.querySelector('h3')?.textContent).toBe('Комментарий мастера')
-  })
-
-  it('draws nothing for a request with neither a comment nor a file', () => {
-    show({ comment: null, attachment: null })
-    expect(testid('method-evidence')).toBeNull()
+    await vi.waitFor(() =>
+      expect(document.querySelector('[data-testid="document-viewer"] img')).not.toBeNull(),
+    )
+    expect(adminApi.getMasterDocumentFile).toHaveBeenCalledExactlyOnceWith('m3', 'd1')
   })
 })
