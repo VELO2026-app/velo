@@ -72,6 +72,16 @@ const emit = defineEmits<{ click: [] }>()
     transform var(--velo-dur-press) var(--velo-ease-out);
 }
 
+.meet-round--off .meet-round__disc {
+  background: var(--velo-primary);
+  color: var(--velo-on-accent);
+}
+
+.meet-round--danger .meet-round__disc {
+  background: var(--velo-error);
+  color: var(--velo-white);
+}
+
 .meet-round:active .meet-round__disc {
   transform: scale(0.94);
 }
@@ -87,16 +97,6 @@ const emit = defineEmits<{ click: [] }>()
 .meet-round:focus-visible .meet-round__disc {
   outline: 2px solid var(--velo-primary);
   outline-offset: 2px;
-}
-
-.meet-round--off .meet-round__disc {
-  background: var(--velo-primary);
-  color: var(--velo-on-accent);
-}
-
-.meet-round--danger .meet-round__disc {
-  background: var(--velo-error);
-  color: var(--velo-white);
 }
 
 .meet-round__alert {
