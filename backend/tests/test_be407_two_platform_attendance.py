@@ -16,7 +16,8 @@
 #     decided by it, and past the deadline the poller leaves it to meet's
 #     decider;
 #   - the three notification types are routed and contracted, and the words
-#     of the move are nowhere in velo's core (owner, 22.12: the brands').
+#     of the move are nowhere in velo's backend (owner, 22.12: the brands');
+#     the frontend's half is frontend/src/locales/moveToZoomWords.test.ts.
 #
 # Twins:
 #   ПОВТОР  -- one person on both platforms, under the threshold on each;
@@ -37,6 +38,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import app as app_package
 from app.core.config import settings
 from app.core.database import get_session_factory
 from app.modules.bookings.models import Booking, BookingStatus
@@ -60,6 +62,9 @@ _TID_MIN = 82800
 _TID_MAX = 82839
 
 _ROOT = Path(__file__).resolve().parents[2]
+# The backend's package, wherever it is installed (the image holds it, not
+# the repository).
+_APP = Path(app_package.__file__).resolve().parent
 
 
 @pytest.fixture(autouse=True)
@@ -425,19 +430,31 @@ def test_the_three_types_are_routed_contracted_and_go_at_any_hour() -> None:
         "перенесли в Zoom",
     ],
 )
-def test_the_words_of_the_move_are_not_in_velos_core(words: str) -> None:
+def test_the_words_of_the_move_are_not_in_velos_backend(words: str) -> None:
     """Owner, 22.12: a new text goes to the brands only -- none of the
-    move's words is in velo's backend or frontend (its catalogs included).
-    The ru and uk words: the English of the brands' sheets is also the
-    language of velo's comments and of its API's error messages, read by
-    developers, not by a person on a screen. Pair: the brands' contract
-    names the types (test above)."""
+    move's words is in velo's backend. The ru and uk words: the English of
+    the brands' sheets is also the language of velo's comments and of its
+    API's error messages, read by developers, not by a person on a screen.
+
+    Searched from the package `app` itself, not from the repository's root:
+    the backend's image holds the package and not the repository (the root
+    of this file's parents[2] there is `/`, with no frontend in it). The
+    frontend's half of this check is a test of the frontend's own --
+    frontend/src/locales/moveToZoomWords.test.ts, the same five words over
+    frontend/src. Pair: the package is there and has its modules, so an
+    empty search cannot pass for a clean one; the brands' contract names
+    the types (test above)."""
+    files = [
+        path
+        for path in _APP.rglob("*")
+        if path.is_file() and path.suffix in {".py", ".ts", ".vue", ".json"}
+    ]
     found = [
-        str(path.relative_to(_ROOT))
-        for top in ("backend/app", "frontend/src")
-        for path in (_ROOT / top).rglob("*")
-        if path.suffix in {".py", ".ts", ".vue", ".json"}
-        and words in path.read_text(errors="ignore")
+        str(path.relative_to(_APP))
+        for path in files
+        if words in path.read_text(errors="ignore")
     ]
     assert found == []
-    assert (_ROOT / "backend/app").is_dir() and (_ROOT / "frontend/src").is_dir()
+    assert _APP.is_dir()
+    assert (_APP / "main.py").is_file()
+    assert sum(path.suffix == ".py" for path in files) > 100
