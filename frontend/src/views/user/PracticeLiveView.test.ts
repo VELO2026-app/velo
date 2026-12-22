@@ -81,12 +81,20 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { createApp, nextTick, reactive, ref, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import PracticeLiveView from '@/views/user/PracticeLiveView.vue'
-import type { BookingWithPracticeResponse, PracticeResponse } from '@/api/types'
+import type {
+  BookingWithPracticeResponse,
+  EntryResolveResponse,
+  PracticeResponse,
+  UserResponse,
+} from '@/api/types'
 import { ApiResponseError } from '@/api/client'
+import { applyInstanceConfig } from '@/platform/instance'
+import { useAuthStore } from '@/stores/auth'
+import { useMeetOutageStore } from '@/stores/meetOutage'
 import { SKIN_BRAND } from 'virtual:skin-brand'
 
 const push = vi.fn()
@@ -125,7 +133,9 @@ vi.mock('@/composables/useToast', () => ({
 // resolve_zoom_entry and is proved by its own doubles).
 const resolveEntry = vi.fn()
 const joinZoomSdk = vi.fn()
+const moveToZoom = vi.fn()
 vi.mock('@/api/practices', () => ({
+  moveToZoom: (id: string) => moveToZoom(id),
   resolveEntry: (...args: Parameters<typeof resolveEntry>) => resolveEntry(...args),
   joinZoomSdk: (...args: Parameters<typeof joinZoomSdk>) => joinZoomSdk(...args),
 }))
@@ -138,6 +148,7 @@ const meetCallProps: {
     | (Record<string, unknown> & {
         prepare: () => Promise<void>
         onClose: (attended: boolean) => void
+        onZoom: (entry: EntryResolveResponse | null) => void
       })
     | null
 } = { current: null }
@@ -752,6 +763,187 @@ describe('PracticeLiveView', () => {
         expect(call()).toBeNull()
         expect(push).not.toHaveBeenCalled()
         expect(resolveEntry).toHaveBeenCalledTimes(2)
+      })
+
+      // FE-505: the session goes on in Zoom. Whom the call screen lets do it
+      // is meetCall/MeetCall.test.ts's business.
+      describe('moved to Zoom', () => {
+        const MOVED = 'user.screens.meetCall.end.moved.title'
+        const ACTION = 'user.screens.meetCall.move.action'
+        const inZoom = (kind: string) => ({ kind, platform: 'zoom', meeting_fallback: true })
+        const onMeet = (kind: string) => ({ kind, platform: 'meet' })
+
+        beforeEach(() => {
+          moveToZoom.mockReset()
+          practicesState.selected = practice()
+          bookingsState.bookings = [booking()]
+          useAuthStore().user = { id: 'master_1' } as UserResponse
+        })
+
+        it('by the host from the call: straight into Zoom with the way in the move gave', async () => {
+          resolveEntry.mockResolvedValue(onMeet('host'))
+          joinZoomSdk.mockResolvedValue(HOST_JOIN)
+          mount()
+          await flush()
+          await openCall('Начать')
+          meetCallProps.current?.onZoom(inZoom('host') as EntryResolveResponse)
+          await flush()
+
+          expect(call()).toBeNull()
+          expect(resolveEntry).toHaveBeenCalledOnce()
+          expect(enterZoomMeeting).toHaveBeenCalledOnce()
+        })
+
+        it('the person booked follows from the call: asked anew, then into Zoom', async () => {
+          resolveEntry.mockResolvedValueOnce(onMeet('personal'))
+          resolveEntry.mockResolvedValue(inZoom('personal'))
+          mount()
+          await flush()
+          await openCall('Войти')
+          meetCallProps.current?.onZoom(null)
+          await flush()
+          await flush()
+
+          expect(call()).toBeNull()
+          expect(enterZoomMeeting).toHaveBeenCalledOnce()
+        })
+
+        it('the way in still says meet, or does not answer: stays here, enters nothing', async () => {
+          resolveEntry.mockResolvedValue(onMeet('personal'))
+          mount()
+          await flush()
+          await openCall('Войти')
+          meetCallProps.current?.onZoom(null)
+          await flush()
+          await openCall('Войти')
+          resolveEntry.mockRejectedValue(new Error('offline'))
+          meetCallProps.current?.onZoom(null)
+          await flush()
+
+          expect(call()).toBeNull()
+          expect(joinZoomSdk).not.toHaveBeenCalled()
+        })
+
+        it('opened later: says where the session went, and the same button leads there', async () => {
+          resolveEntry.mockResolvedValue(inZoom('personal'))
+          mount()
+          await flush()
+          expect(text()).toContain(MOVED)
+          buttonByText('Войти')?.click()
+          await flush()
+          expect(enterZoomMeeting).toHaveBeenCalledOnce()
+        })
+
+        it.each([
+          ['a session that was always in Zoom', { kind: 'personal', platform: 'zoom' }],
+          ['somebody not booked', inZoom('guest')],
+          ['a cancelled one', inZoom('cancelled')],
+        ])('%s: no word of it', async (_label, entry) => {
+          resolveEntry.mockResolvedValue(entry)
+          mount()
+          await flush()
+          expect(text()).not.toContain(MOVED)
+        })
+
+        it('while Zoom registers the person: asked every five seconds until the way in is there', async () => {
+          vi.useFakeTimers()
+          resolveEntry.mockResolvedValueOnce(inZoom('pending'))
+          resolveEntry.mockRejectedValueOnce(new Error('offline'))
+          resolveEntry.mockResolvedValue(inZoom('personal'))
+          mount()
+          await flush()
+          expect(text()).toContain(MOVED)
+          await vi.advanceTimersByTimeAsync(4_999)
+          expect(resolveEntry).toHaveBeenCalledTimes(1)
+          await vi.advanceTimersByTimeAsync(1)
+          expect(resolveEntry).toHaveBeenCalledTimes(2)
+          await vi.advanceTimersByTimeAsync(5_000)
+          expect(buttonByText('Войти')?.disabled).toBe(false)
+          await vi.advanceTimersByTimeAsync(60_000)
+          expect(resolveEntry).toHaveBeenCalledTimes(3)
+        })
+
+        it('left while it registers: asked no more', async () => {
+          vi.useFakeTimers()
+          resolveEntry.mockResolvedValue(inZoom('pending'))
+          mount()
+          await flush()
+          app?.unmount()
+          app = null
+          await vi.advanceTimersByTimeAsync(60_000)
+          expect(resolveEntry).toHaveBeenCalledTimes(1)
+        })
+
+        it('left in the middle of the question: a failed answer starts no new one', async () => {
+          vi.useFakeTimers()
+          resolveEntry.mockResolvedValueOnce(inZoom('pending'))
+          let fail!: (e: Error) => void
+          resolveEntry.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)))
+          mount()
+          await flush()
+          await vi.advanceTimersByTimeAsync(5_000)
+          app?.unmount()
+          app = null
+          fail(new Error('offline'))
+          await vi.advanceTimersByTimeAsync(60_000)
+          expect(resolveEntry).toHaveBeenCalledTimes(2)
+        })
+
+        it('pending on meet is not asked about over and over', async () => {
+          vi.useFakeTimers()
+          resolveEntry.mockResolvedValue(onMeet('pending'))
+          mount()
+          await flush()
+          await vi.advanceTimersByTimeAsync(60_000)
+          expect(resolveEntry).toHaveBeenCalledTimes(1)
+        })
+
+        it('the call did not open: the master moves it here, the start is then in Zoom', async () => {
+          resolveEntry.mockResolvedValue(onMeet('host'))
+          moveToZoom.mockResolvedValue(inZoom('host'))
+          joinZoomSdk.mockResolvedValue(HOST_JOIN)
+          mount()
+          await flush()
+          expect(buttonByText(ACTION)).toBeUndefined()
+
+          useMeetOutageStore().remember('p1')
+          await flush()
+          buttonByText(ACTION)?.click()
+          await flush()
+          document
+            .querySelector<HTMLElement>('[data-testid="move-to-zoom"] button:last-of-type')
+            ?.click()
+          await flush()
+          await flush()
+
+          expect(moveToZoom).toHaveBeenCalledExactlyOnceWith('p1')
+          expect(buttonByText(ACTION)).toBeUndefined()
+          expect(enterZoomMeeting).not.toHaveBeenCalled()
+          buttonByText('Начать')?.click()
+          await flush()
+          expect(enterZoomMeeting).toHaveBeenCalledOnce()
+        })
+
+        it.each([
+          ['the meeting was never made', 'failed', 'master_1', true],
+          ['the server says it is unavailable', 'unavailable', 'master_1', true],
+          ['the same for a person booked', 'unavailable', 'user_1', false],
+        ])('%s: move offered = %s for %s', async (_label, kind, userId, offered) => {
+          useAuthStore().user = { id: userId } as UserResponse
+          resolveEntry.mockResolvedValue(onMeet(kind))
+          mount()
+          await flush()
+          expect(buttonByText(ACTION) !== undefined).toBe(offered)
+        })
+
+        it('zoom option off (FE-163): no move', async () => {
+          applyInstanceConfig({ options: { zoom: 'false' } })
+          onTestFinished(() => applyInstanceConfig(null))
+          resolveEntry.mockResolvedValue(onMeet('unavailable'))
+          mount()
+          await flush()
+          expect(buttonByText(ACTION)).toBeUndefined()
+        })
       })
 
       // The words of a meet practice live in the brand packages; in a unit

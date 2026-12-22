@@ -222,6 +222,10 @@
            states disable it. The reminder's link lands on this screen. With
            the zoom option off (FE-163) a plain note stands in its place. -->
       <template v-if="zoomBooking">
+        <Banner
+          v-if="wentToZoom(zoomBooking.practice)"
+          :title="t('user.screens.meetCall.end.moved.title')"
+        />
         <VButton
           v-if="zoomEnabled"
           variant="secondary"
@@ -230,7 +234,7 @@
           :disabled="zoomState !== 'ready'"
           @click="onZoom(zoomBooking)"
         >
-          Zoom
+          {{ bookingEntryLabel(zoomBooking) }}
         </VButton>
         <p v-else class="detail__online-unavailable">{{ t('common.onlineUnavailable') }}</p>
         <VBadge
@@ -453,7 +457,7 @@ import { IconCheck, IconClose, IconWarning, IconPen } from '@/components/icons'
 import { DIFFICULTY_DOTS, DIFFICULTY_LABEL } from '@/utils/displayHelpers'
 import { hasEnded } from '@/utils/bookingStatus'
 import { selectActionableBookings } from '@/utils/nearestBookings'
-import { bookingZoomEntryState } from '@/utils/zoomEntryState'
+import { bookingEntryLabel, bookingZoomEntryState, wentToZoom } from '@/utils/zoomEntryState'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { usePracticeWindows } from '@/composables/usePracticeWindows'
 import { platform } from '@/platform'

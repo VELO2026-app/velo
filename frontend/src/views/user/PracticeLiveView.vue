@@ -46,6 +46,11 @@
   lands on the same two screens afterwards; closed before the call, it gives
   this screen back.
 
+  A session on meet may go on in Zoom (FE-505, BE-407): its master moves it
+  when the call does not work. From the call both the master and the person
+  booked come straight into Zoom through this screen; whoever opens it later
+  sees where the session went (i18n:user.screens.meetCall.end.moved.title).
+
   This screen is also the DEEP LINK target (startapp=zoom__<22>). A code of
   valid shape can name a practice that no longer exists; the client cannot
   know that locally, so the resolve call 404s and this screen shows an honest
@@ -72,6 +77,7 @@
       :is-private="practice?.practice_type === 'one_on_one'"
       :prepare="markJoined"
       @close="onCallClosed"
+      @zoom="onCallMoved"
     />
 
     <!-- Themed direction placeholder until the meeting takes over the page. -->
@@ -102,6 +108,8 @@
 
     <!-- Actions -->
     <div class="live__actions">
+      <Banner v-if="movedHere" :title="t('user.screens.meetCall.end.moved.title')" />
+
       <!-- T-35: a well-formed deep link can name a practice that no longer
            exists -- the client cannot tell locally (it has no database), so
            the resolve call 404s and lands here. An honest error, never an
@@ -229,6 +237,19 @@
         </VButton>
       </template>
 
+      <!-- FE-505: the call did not open; the master need not wait for it. -->
+      <VButton
+        v-if="canMove"
+        variant="secondary"
+        size="lg"
+        block
+        data-testid="live-move"
+        @click="move.ask(practiceId, 'choice')"
+      >
+        {{ t('user.screens.meetCall.move.action') }}
+      </VButton>
+      <MoveToZoomDialog :move="move" />
+
       <!-- Student action -- the user zone only, and not for the practice's
            own master (he checks no one in to his own practice).
            FE-49 (product decision 2026-11-02): HIDDEN, not locked, once the
@@ -251,17 +272,20 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, computed, onMounted, shallowRef, watch } from 'vue'
+import { ref, computed, onMounted, onScopeDispose, shallowRef, watch } from 'vue'
 import { useNow } from '@/composables/useNow'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { routeParam } from '@/router/routeParam'
 import { useAuthStore } from '@/stores/auth'
+import { useMeetOutageStore } from '@/stores/meetOutage'
 import { usePracticesStore } from '@/stores/practices'
 import { useJoinBooking, useMyBookings } from '@/composables/queries/bookings'
 import { useBookingSearch } from '@/composables/queries/bookingSearch'
+import { useMoveToZoom } from '@/composables/useMoveToZoom'
 import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
 import { platform } from '@/platform'
+import { isOptionEnabled } from '@/platform/instance'
 import {
   appUrl,
   enterZoomMeeting,
@@ -272,6 +296,8 @@ import {
 import { useSafeArea } from '@/composables/useSafeArea'
 import { practiceHasEnded } from '@/utils/practiceStatus'
 import { VButton, VBackButton, VCard, VBadge, VEmptyState } from '@/components/ui'
+import Banner from '@/components/shared/Banner.vue'
+import MoveToZoomDialog from '@/components/shared/MoveToZoomDialog.vue'
 import PracticePlaceholder from '@/components/shared/PracticePlaceholder.vue'
 import { joinZoomSdk, resolveEntry } from '@/api/practices'
 import { ApiResponseError, isGoneError } from '@/api/client'
@@ -408,6 +434,35 @@ const studentActions = computed(
 /** The meeting of this practice is on meet, not on Zoom. */
 const onMeet = computed(() => zoomEntry.value?.platform === 'meet')
 
+/** The session went to Zoom in place of meet, and this person takes part in it. */
+const movedHere = computed(() => {
+  const entry = zoomEntry.value
+  return (
+    entry?.platform === 'zoom' &&
+    entry.meeting_fallback === true &&
+    (entry.kind === 'personal' || entry.kind === 'pending')
+  )
+})
+
+const outage = useMeetOutageStore()
+/** The move leaves the master here, in front of the button that starts Zoom. */
+const move = useMoveToZoom(
+  (entry) => {
+    zoomEntry.value = entry
+  },
+  () => void loadEntry(),
+)
+
+/** The practice's own master, and its call does not open: tried, or said by the server. */
+const canMove = computed(() => {
+  const kind = zoomEntry.value?.kind
+  if (!onMeet.value || resolveFailed.value || !isOptionEnabled('zoom')) return false
+  if (practice.value?.master_id !== authStore.user?.id) return false
+  return (
+    kind === 'failed' || kind === 'unavailable' || (kind === 'host' && outage.isDown(practiceId))
+  )
+})
+
 /** The call screen (meet) is open over this one. */
 const callOpen = ref(false)
 
@@ -515,6 +570,46 @@ async function onCallClosed(attended: boolean): Promise<void> {
   // Whatever turned the person back may have changed the entry too.
   void loadEntry()
 }
+
+/**
+ * The session goes on in Zoom: from the call straight into it. The master
+ * brings his own way in; anybody else is asked about anew.
+ */
+async function onCallMoved(entry: EntryResolveResponse | null): Promise<void> {
+  callOpen.value = false
+  if (entry) zoomEntry.value = entry
+  else await loadEntry()
+  if (resolveFailed.value || onMeet.value) return
+  if (zoomEntry.value?.kind === 'host') await onStart()
+  else await onEnter()
+}
+
+/** Zoom takes a moment to register everybody booked after a move. */
+const REGISTERING_ASK_MS = 5_000
+let registering: ReturnType<typeof setTimeout> | null = null
+
+async function askOnce(): Promise<void> {
+  const entry = await resolveEntry(practiceId).catch(() => null)
+  // Told otherwise meanwhile, or the screen is gone.
+  if (registering === null) return
+  if (entry) zoomEntry.value = entry
+  else askRegistered()
+}
+
+function askRegistered(): void {
+  registering = setTimeout(() => void askOnce(), REGISTERING_ASK_MS)
+}
+
+function stopAsking(): void {
+  if (registering !== null) clearTimeout(registering)
+  registering = null
+}
+
+watch(zoomEntry, (entry) => {
+  stopAsking()
+  if (entry?.kind === 'pending' && movedHere.value) askRegistered()
+})
+onScopeDispose(stopAsking)
 
 /**
  * Open the call screen. Its code loads under the button's own spinner; when it

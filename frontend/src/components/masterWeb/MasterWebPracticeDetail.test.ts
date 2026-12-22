@@ -90,7 +90,13 @@ const NO_REVIEWS: PracticeDetailReviews = {
   more: null,
 }
 
-const ZOOM_NONE: PracticeDetailZoom = { shown: false, state: 'pending', retrying: false }
+const ZOOM_NONE: PracticeDetailZoom = {
+  shown: false,
+  state: 'pending',
+  retrying: false,
+  label: 'Zoom',
+  movable: false,
+}
 
 let app: App | null = null
 let host: HTMLElement | null = null
@@ -101,6 +107,7 @@ type Spy = Mock<(...args: unknown[]) => void>
 interface Handlers {
   onZoom: Spy
   onRetryZoom: Spy
+  onMoveToZoom: Spy
   onEdit: Spy
   onDestructive: Spy
   onCheckIns: Spy
@@ -152,6 +159,7 @@ function mount(overrides: Partial<Props> = {}): Handlers {
   const handlers: Handlers = {
     onZoom: vi.fn(),
     onRetryZoom: vi.fn(),
+    onMoveToZoom: vi.fn(),
     onEdit: vi.fn(),
     onDestructive: vi.fn(),
     onCheckIns: vi.fn(),
@@ -469,7 +477,7 @@ describe('the practice data', () => {
 describe('the actions', () => {
   it('of an upcoming practice are Zoom, edit and the destructive one, with the view own word', () => {
     const handlers = mount({
-      zoom: { shown: true, state: 'ready', retrying: false },
+      zoom: { shown: true, state: 'ready', retrying: false, label: 'Zoom', movable: false },
       destructiveLabel: 'Удалить',
     })
 
@@ -484,13 +492,17 @@ describe('the actions', () => {
   })
 
   it('wait for the meeting: Zoom is disabled while it is being created', () => {
-    mount({ zoom: { shown: true, state: 'pending', retrying: false } })
+    mount({
+      zoom: { shown: true, state: 'pending', retrying: false, label: 'Zoom', movable: false },
+    })
 
     expect(mustButton('Zoom').disabled).toBe(true)
   })
 
   it('turn Zoom into the retry when the meeting failed, and block it while the retry runs', () => {
-    const handlers = mount({ zoom: { shown: true, state: 'failed', retrying: false } })
+    const handlers = mount({
+      zoom: { shown: true, state: 'failed', retrying: false, label: 'Zoom', movable: false },
+    })
 
     expect(button('Zoom')).toBeUndefined()
     expect(norm(host?.textContent)).toContain('Не удалось создать встречу Zoom')
@@ -499,12 +511,26 @@ describe('the actions', () => {
 
     app?.unmount()
     host?.remove()
-    mount({ zoom: { shown: true, state: 'failed', retrying: true } })
+    mount({ zoom: { shown: true, state: 'failed', retrying: true, label: 'Zoom', movable: false } })
     expect(mustButton('Повторить').disabled).toBe(true)
   })
 
+  it('offer the move beside the way in when the call did not open (FE-505)', () => {
+    const handlers = mount({
+      zoom: { shown: true, state: 'ready', retrying: false, label: 'Начать', movable: true },
+    })
+
+    const way = mustButton('Начать')
+    ;(way.nextElementSibling as HTMLButtonElement).click()
+
+    expect(handlers.onMoveToZoom).toHaveBeenCalledOnce()
+    expect(handlers.onZoom).not.toHaveBeenCalled()
+  })
+
   it('offer no Zoom at all when the view says it is not shown', () => {
-    mount({ zoom: { shown: false, state: 'failed', retrying: false } })
+    mount({
+      zoom: { shown: false, state: 'failed', retrying: false, label: 'Zoom', movable: false },
+    })
 
     expect(button('Zoom')).toBeUndefined()
     expect(button('Повторить')).toBeUndefined()
@@ -515,7 +541,7 @@ describe('the actions', () => {
     const handlers = mount({
       practice: practice({ status: 'completed' }),
       isPast: true,
-      zoom: { shown: true, state: 'ready', retrying: false },
+      zoom: { shown: true, state: 'ready', retrying: false, label: 'Zoom', movable: false },
     })
 
     mustButton('Check-ins').click()

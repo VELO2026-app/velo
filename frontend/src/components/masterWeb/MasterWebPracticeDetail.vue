@@ -60,7 +60,15 @@
               :disabled="zoom.state !== 'ready'"
               @click="emit('zoom')"
             >
-              Zoom
+              {{ zoom.label }}
+            </VButton>
+            <VButton
+              v-if="zoom.movable"
+              size="sm"
+              variant="secondary"
+              @click="emit('move-to-zoom')"
+            >
+              {{ t('user.screens.meetCall.move.action') }}
             </VButton>
           </template>
           <VButton size="sm" variant="secondary" @click="emit('edit')">{{ t('ui.edit') }}</VButton>
@@ -83,6 +91,9 @@
       data-testid="master-web-practice-zoom-failed"
     >
       {{ t('masterScreens.masterDashboard.zoomCreateFailed') }}
+    </p>
+    <p v-else-if="isUpcoming && zoom.movable" class="master-web-practice__zoom-note">
+      {{ t('user.screens.meetCall.end.unavailable.title') }}
     </p>
 
     <div class="master-web-practice__grid">
@@ -317,6 +328,10 @@ export interface PracticeDetailZoom {
   state: ZoomEntryStateKind
   /** The meeting's retry is in flight. */
   retrying: boolean
+  /** The word on the way in. */
+  label: string
+  /** The call did not open: «move to Zoom» stands beside the way in (FE-505). */
+  movable: boolean
 }
 
 /**
@@ -369,6 +384,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   zoom: []
   'retry-zoom': []
+  'move-to-zoom': []
   edit: []
   destructive: []
   'check-ins': []

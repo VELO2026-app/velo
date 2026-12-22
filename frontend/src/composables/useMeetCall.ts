@@ -16,11 +16,17 @@
 //     for ninety seconds since the first refusal.
 //
 // Whoever was already inside (or at the door, waiting) is reconnected without
-// a press; a first entry that failed says so and offers the button.
+// a press; a first entry that failed says so and offers the button. A call cut
+// off in the middle is tried again for ten minutes, ever more rarely.
+//
+// THE SESSION MAY GO ON IN ZOOM (FE-505): its master moves it when the call
+// does not work. meet closes the room the same way in both cases, so velo
+// is asked (GET .../entry) whenever this call may have been left behind: it
+// ended or broke, or its host is not in it.
 // =============================================================================
 
-import { computed, onScopeDispose, ref, shallowRef, type ComputedRef, type Ref } from 'vue'
-import { enterMeet } from '@/api/practices'
+import { computed, onScopeDispose, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
+import { enterMeet, resolveEntry } from '@/api/practices'
 import { ApiResponseError } from '@/api/client'
 import { offWindowEvent, onWindowEvent } from '@/platform/dom'
 import { host } from '@/platform/host'
@@ -34,7 +40,7 @@ import {
 import { MeetUnavailableError } from '@/platform/meet-lib'
 import type { MeetLocalTrack } from '@/platform/meet-media'
 
-/** Where the call is. The last ten are ends: only a press goes on from them. */
+/** Where the call is. The last eleven are ends: only a press goes on from them. */
 export type MeetPhase =
   | 'idle'
   | 'connecting'
@@ -43,6 +49,7 @@ export type MeetPhase =
   | 'reconnecting'
   | 'tooEarly'
   | 'ended'
+  | 'moved'
   | 'full'
   | 'busy'
   | 'changed'
@@ -62,6 +69,16 @@ export const ANSWER_LIMIT_MS = 30_000
 export const RECONNECT_DELAYS_MS = [0, 2_000, 5_000, 10_000, 15_000] as const
 /** A call that held this long starts the count of reconnections anew. */
 export const STABLE_CALL_MS = 20_000
+/** The call is gone this long: the host is offered Zoom, the others are told of it. */
+export const LOST_LONG_MS = 30_000
+/** After RECONNECT_DELAYS_MS a call cut off in the middle is still tried, this often. */
+export const RECONNECT_EVERY_MS = 30_000
+/** And for this long since it broke. */
+export const RECONNECT_LIMIT_MS = 10 * 60_000
+/** How often velo is asked whether the session went on in Zoom. */
+export const MOVED_EVERY_MS = 10_000
+/** A screen left open is not waiting for the answer any more. */
+export const MOVED_LIMIT_MS = 30 * 60_000
 /** The wait after 429 when the server names none. */
 const LIMIT_WAIT_MS = 30_000
 /** "Too early" stays on screen at least this long. */
@@ -82,6 +99,8 @@ export interface MeetCall {
   people: Readonly<Ref<MeetPerson[]>>
   /** The picture and sound stalled; they usually come back on their own. */
   stalled: Readonly<Ref<boolean>>
+  /** The call broke LOST_LONG_MS ago and has not come back since. */
+  lostLong: Readonly<Ref<boolean>>
   /** Who speaks right now. */
   speaking: Readonly<Ref<ReadonlySet<string>>>
   selfSpeaking: ComputedRef<boolean>
@@ -109,6 +128,8 @@ const SELF = ''
  */
 export function useMeetCall(options: {
   practiceId: string
+  /** The practice's own master: nobody to wait for in the call but himself. */
+  isHost: boolean
   /** How the others see this person. */
   name: () => string
   /** The open camera and microphone, read at every entry. */
@@ -117,6 +138,7 @@ export function useMeetCall(options: {
   const phase = ref<MeetPhase>('idle')
   const people = shallowRef<MeetPerson[]>([])
   const stalled = ref(false)
+  const lostLong = ref(false)
   const opensAt = ref<string | null>(null)
   const wasInCall = ref(false)
   const speaking = shallowRef<ReadonlySet<string>>(new Set())
@@ -155,6 +177,26 @@ export function useMeetCall(options: {
     }, ANSWER_LIMIT_MS)
   }
 
+  // -- How long the call has been broken --
+  let brokenAt: number | null = null
+  let longTimer: ReturnType<typeof setTimeout> | null = null
+
+  /** The call stalled or was lost in the middle; a second word about it changes nothing. */
+  function broken(): void {
+    if (brokenAt !== null || !wasInCall.value) return
+    brokenAt = Date.now()
+    longTimer = setTimeout(() => {
+      lostLong.value = true
+    }, LOST_LONG_MS)
+  }
+
+  /** The call is back, or nobody is trying to bring it back any more. */
+  function settled(): void {
+    brokenAt = null
+    longTimer = stopTimer(longTimer)
+    lostLong.value = false
+  }
+
   /** Drop the current session and everything planned for it. */
   function drop(): void {
     run += 1
@@ -172,6 +214,7 @@ export function useMeetCall(options: {
   /** The end of the road until a press. */
   function stop(at: MeetPhase): void {
     drop()
+    settled()
     people.value = []
     quiet()
     phase.value = at
@@ -229,6 +272,7 @@ export function useMeetCall(options: {
     }
     if (joinedAt > 0 && Date.now() - joinedAt >= STABLE_CALL_MS) attempts = 0
     joinedAt = 0
+    broken()
     drop()
     quiet()
     // Faces stay where they were, without the dead picture and sound.
@@ -248,7 +292,8 @@ export function useMeetCall(options: {
   }
 
   function reconnectAfter(atLeastMs: number): void {
-    const delay = RECONNECT_DELAYS_MS[attempts]
+    const worthIt = brokenAt !== null && Date.now() - brokenAt < RECONNECT_LIMIT_MS
+    const delay = RECONNECT_DELAYS_MS[attempts] ?? (worthIt ? RECONNECT_EVERY_MS : undefined)
     if (delay === undefined) {
       stop('failed')
       return
@@ -347,6 +392,7 @@ export function useMeetCall(options: {
     return {
       joined: live(() => {
         answered()
+        settled()
         firstRefusalAt = null
         admitted = true
         wasInCall.value = true
@@ -356,6 +402,7 @@ export function useMeetCall(options: {
       }),
       waitingForHost: live(() => {
         answered()
+        settled()
         firstRefusalAt = null
         admitted = true
         attempts = 0
@@ -380,6 +427,8 @@ export function useMeetCall(options: {
       lost: live(onLost),
       stalled: live((on: boolean) => {
         stalled.value = on
+        if (on) broken()
+        else settled()
       }),
       people: live((list: MeetPerson[]) => {
         people.value = list
@@ -427,10 +476,67 @@ export function useMeetCall(options: {
     if (picture) opened.setPicture(picture)
   }
 
+  // -- Whether the session went on in Zoom --
+
+  let movedTimer: ReturnType<typeof setTimeout> | null = null
+  /** Grows with every new question; an answer to an older one is dropped. */
+  let question = 0
+
+  const mayHaveMoved = computed((): boolean => {
+    switch (phase.value) {
+      case 'waitingForHost':
+      case 'reconnecting':
+      case 'ended':
+      case 'changed':
+      case 'unavailable':
+      case 'failed':
+        return true
+      case 'inCall':
+        // The host leaves first: whoever moved the session is in Zoom already.
+        return !options.isHost && !people.value.some((p) => p.isHost)
+      case 'idle':
+      case 'connecting':
+      case 'tooEarly':
+      case 'moved':
+      case 'full':
+      case 'busy':
+      case 'removed':
+      case 'replaced':
+      case 'unsupported':
+        return false
+    }
+  })
+
+  async function askMoved(since: number): Promise<void> {
+    question += 1
+    const mine = question
+    const entry = await resolveEntry(options.practiceId).catch(() => null)
+    if (mine !== question) return
+    if (entry?.platform === 'zoom') {
+      stop('moved')
+      return
+    }
+    // A meeting that is over will not move; one answer is enough.
+    if (entry && (phase.value === 'ended' || phase.value === 'changed')) return
+    if (Date.now() - since >= MOVED_LIMIT_MS) return
+    movedTimer = setTimeout(() => void askMoved(since), MOVED_EVERY_MS)
+  }
+
+  function forgetMoved(): void {
+    question += 1
+    movedTimer = stopTimer(movedTimer)
+  }
+
+  watch([phase, mayHaveMoved], ([, may]) => {
+    forgetMoved()
+    if (may) void askMoved(Date.now())
+  })
+
   // -- What a person can do --
 
   function enter(): void {
     drop()
+    settled()
     admitted = false
     attempts = 0
     joinedAt = 0
@@ -458,12 +564,16 @@ export function useMeetCall(options: {
     })
   }
 
-  onScopeDispose(leave)
+  onScopeDispose(() => {
+    leave()
+    forgetMoved()
+  })
 
   return {
     phase,
     people,
     stalled,
+    lostLong,
     speaking,
     selfSpeaking: computed(() => speaking.value.has(SELF)),
     mainSpeaker,

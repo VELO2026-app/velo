@@ -132,6 +132,7 @@
         @check-ins="onCheckIns"
         @zoom="onZoom"
         @retry-zoom="onRetryZoom"
+        @move-to-zoom="(p) => move.ask(p.id, 'choice')"
         @create-practice="onCreatePractice"
         @open-groups="onGroups"
       />
@@ -298,7 +299,7 @@
                 :disabled="zoomStateFor(practice) !== 'ready'"
                 @click="onZoom(practice)"
               >
-                Zoom
+                {{ zoomLabelFor(practice) }}
               </VButton>
               <VButton variant="primary" block @click="onCheckIns(practice)"> Check-ins </VButton>
             </div>
@@ -309,6 +310,15 @@
             >
               {{ t('masterScreens.masterDashboard.zoomCreateFailed') }}
             </VBadge>
+            <!-- FE-505: the call did not open -- the master need not wait for it. -->
+            <template v-if="offersMove(practice)">
+              <VBadge variant="warning" class="master-dashboard__zoom-note">
+                {{ t('user.screens.meetCall.end.unavailable.title') }}
+              </VBadge>
+              <VButton variant="secondary" block @click="move.ask(practice.id, 'choice')">
+                {{ t('user.screens.meetCall.move.action') }}
+              </VButton>
+            </template>
           </div>
         </div>
 
@@ -338,6 +348,8 @@
       </div>
     </template>
   </div>
+
+  <MoveToZoomDialog :move="move" />
 
   <!-- Post-approval onboarding carousel — full-screen overlay above the shell
        (tab bar + header). Teleported to body to escape any ancestor transform
@@ -384,6 +396,7 @@ import {
 import { useMasterStore } from '@/stores/master'
 import { useMasterProfile, useMyPractices } from '@/composables/queries/master'
 import { useMasterZoomEntry } from '@/composables/useMasterZoomEntry'
+import MoveToZoomDialog from '@/components/shared/MoveToZoomDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useSafeArea } from '@/composables/useSafeArea'
 import MasterOnboardingView from '@/views/master/MasterOnboardingView.vue'
@@ -636,7 +649,10 @@ const {
   retryingId,
   stateFor: zoomStateFor,
   enter: onZoom,
+  labelFor: zoomLabelFor,
   retry: onRetryZoom,
+  offersMove,
+  move,
 } = useMasterZoomEntry()
 
 // A row of the workplace's table: the practice and its two lines, written by the same helpers
@@ -672,6 +688,8 @@ const webZoom = computed(() => ({
   enabled: zoomEnabled,
   retryingId: retryingId.value,
   stateFor: zoomStateFor,
+  labelFor: zoomLabelFor,
+  offersMove,
 }))
 
 // =========================================================================

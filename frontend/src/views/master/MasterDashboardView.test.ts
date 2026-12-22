@@ -105,6 +105,7 @@ import * as practicesApi from '@/api/practices'
 import * as notificationsApi from '@/api/notifications'
 import { ApiResponseError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
+import { useMeetOutageStore } from '@/stores/meetOutage'
 import { masterWebFrame } from '@/utils/masterWeb'
 import type {
   PracticeResponse,
@@ -129,7 +130,7 @@ vi.mock('@/api/notifications')
 // with its flow -- the Zoom button routes to the practice screen.)
 vi.mock('@/api/practices', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/practices')>()
-  return { ...actual, retryZoomMeeting: vi.fn() }
+  return { ...actual, retryZoomMeeting: vi.fn(), moveToZoom: vi.fn() }
 })
 
 const push = vi.fn()
@@ -1470,6 +1471,67 @@ describe('MasterDashboardView', () => {
 
       const zoomBtn = actionIn(blockAt(0), 'Zoom')
       expect(zoomBtn?.disabled).toBe(true)
+    })
+
+    describe('on meet (FE-505)', () => {
+      const ACTION = 'user.screens.meetCall.move.action'
+      const offer = (): HTMLButtonElement | undefined =>
+        Array.from(blockAt(0).querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === ACTION,
+        )
+
+      it('«Начать» opens the live screen; no move while nothing went wrong', async () => {
+        vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
+          page([practice('meet1', { meeting_platform: 'meet' })]),
+        )
+        mount()
+        await flush()
+
+        expect(offer()).toBeUndefined()
+        actionIn(blockAt(0), 'Начать')?.click()
+        expect(push).toHaveBeenCalledWith({
+          name: 'master-practice-live',
+          params: { practiceId: 'meet1' },
+        })
+      })
+
+      it('its call did not open: moved from the card, then on to the live screen', async () => {
+        vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
+          page([practice('meet1', { meeting_platform: 'meet' })]),
+        )
+        vi.mocked(practicesApi.moveToZoom).mockResolvedValue({ kind: 'host', platform: 'zoom' })
+        useMeetOutageStore().remember('meet1')
+        mount()
+        await flush()
+        expect(blockAt(0).textContent).toContain('user.screens.meetCall.end.unavailable.title')
+
+        offer()?.click()
+        await flush()
+        expect(push).not.toHaveBeenCalled()
+        document
+          .querySelector<HTMLElement>('[data-testid="move-to-zoom"] button:last-of-type')
+          ?.click()
+        await flush()
+
+        expect(practicesApi.moveToZoom).toHaveBeenCalledExactlyOnceWith('meet1')
+        expect(push).toHaveBeenCalledWith({
+          name: 'master-practice-live',
+          params: { practiceId: 'meet1' },
+        })
+        expect(offer()).toBeUndefined()
+      })
+
+      it('in Zoom already: the old outage offers nothing', async () => {
+        vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
+          page([practice('meet1', { meeting_platform: 'zoom', zoom_meeting_status: 'active' })]),
+        )
+        useMeetOutageStore().remember('meet1')
+        mount()
+        await flush()
+
+        expect(offer()).toBeUndefined()
+        expect(actionIn(blockAt(0), 'Zoom')?.disabled).toBe(false)
+      })
     })
 
     // =========================================================================

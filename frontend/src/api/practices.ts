@@ -246,6 +246,28 @@ export function enterMeet(practiceId: string): Promise<MeetEntryResponse> {
   return api.post<MeetEntryResponse>(path`/api/v1/practices/${practiceId}/meet/entry`)
 }
 
+/** The server asks Zoom twice and makes a meeting there: longer than an ordinary request. */
+const MOVE_TIMEOUT_MS = 45_000
+
+/**
+ * The practice's own master moves it from meet to Zoom (BE-407), before it or
+ * during it. There is no way back; asking again after it happened moves
+ * nothing and answers the same.
+ *
+ * @returns The caller's own entry, as resolveEntry() gives it: now on Zoom.
+ * @throws ApiResponseError -- 409 zoom_busy: the licence is taken by another
+ *   session now; 409 move_in_progress: another move of it is under way; 503
+ *   zoom_unreachable: Zoom did not answer, nothing moved. For good: 403, 404,
+ *   409 practice_over / practice_cancelled / zoom_unavailable (Zoom is off here).
+ */
+export function moveToZoom(practiceId: string): Promise<EntryResolveResponse> {
+  return api.request<EntryResolveResponse>(
+    'POST',
+    path`/api/v1/practices/${practiceId}/meeting/move-to-zoom`,
+    { timeoutMs: MOVE_TIMEOUT_MS },
+  )
+}
+
 /**
  * Fetch paginated named reviews for a practice (E1).
  *

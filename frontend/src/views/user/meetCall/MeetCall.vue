@@ -15,8 +15,14 @@
   The voices are played here, not in the tiles: a change of arrangement must
   not cut anybody's sound.
 
+  When the call does not work the session may go on in Zoom (FE-505). The host
+  is asked about it once the call has been gone for half a minute, and can ask
+  for it himself from the settings and from the end screen; the others see the
+  end screen turn into the way to Zoom.
+
   Emits `close`: `attended` says whether the person was in the call, the
-  practice screen decides where they go next.
+  practice screen decides where they go next. Emits `zoom` when they go on to
+  Zoom: with the host's own way in when it was he who moved the session.
 -->
 
 <template>
@@ -50,7 +56,7 @@
 
       <Transition name="meet-note">
         <div v-if="note" class="meet__note" role="status" data-testid="meet-note">
-          <VLoader v-if="note.spins" size="sm" aria-hidden="true" />
+          <VLoader v-if="note.spins" class="meet__note-icon" size="sm" aria-hidden="true" />
           <IconWarning v-else class="meet__note-icon" :size="18" />
           <span>{{ note.text }}</span>
           <VButton v-if="note.action" size="sm" @click="note.action.run">{{
@@ -93,8 +99,11 @@
             :opens-at="call.opensAt.value"
             :attended="attended"
             :is-host="isHost"
+            :may-move="zoomOn"
             @retry="enter"
             @close="close"
+            @move="move.ask(practiceId, 'choice')"
+            @zoom="goToZoom(null)"
           />
         </Transition>
       </main>
@@ -130,7 +139,19 @@
   >
     <MeetDevices :media="media" />
     <p v-if="!hasChoice" class="meet__only">{{ t('user.screens.meetCall.oneDevice') }}</p>
+    <VButton
+      v-if="canMove"
+      class="meet__move"
+      variant="secondary"
+      block
+      data-testid="meet-move-menu"
+      @click="askMove"
+    >
+      {{ t('user.screens.meetCall.move.action') }}
+    </VButton>
   </VBottomSheet>
+
+  <MoveToZoomDialog :move="move" />
 
   <VModal :open="leaveOpen" :show-close="false" :dismissible="!ending" @close="leaveOpen = false">
     <div class="meet__leave" data-testid="meet-leave-dialog">
@@ -165,15 +186,20 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from '@/locales'
 import { VBackButton, VBottomSheet, VButton, VeloLogo, VLoader, VModal } from '@/components/ui'
 import { IconWarning } from '@/components/icons'
+import MoveToZoomDialog from '@/components/shared/MoveToZoomDialog.vue'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMeetCall } from '@/composables/useMeetCall'
 import { useMeetMedia } from '@/composables/useMeetMedia'
+import { useMoveToZoom } from '@/composables/useMoveToZoom'
 import { useSafeArea } from '@/composables/useSafeArea'
 import { platform } from '@/platform'
 import { setAppHidden } from '@/platform/dom'
+import { isOptionEnabled } from '@/platform/instance'
 import type { MeetTrack } from '@/platform/meet-call'
 import { MeetUnavailableError } from '@/platform/meet-lib'
 import { keepScreenAwake } from '@/platform/meet-media'
+import { useMeetOutageStore } from '@/stores/meetOutage'
+import type { EntryResolveResponse } from '@/api/types'
 import MeetBar from './MeetBar.vue'
 import MeetDevices from './MeetDevices.vue'
 import MeetEnd from './MeetEnd.vue'
@@ -194,7 +220,10 @@ const props = defineProps<{
   /** What must be done before the entry (marking the booking); never rejects. */
   prepare: () => Promise<void>
 }>()
-const emit = defineEmits<{ close: [attended: boolean] }>()
+const emit = defineEmits<{
+  close: [attended: boolean]
+  zoom: [entry: EntryResolveResponse | null]
+}>()
 
 const { contentSafeTopCss } = useSafeArea()
 
@@ -204,6 +233,7 @@ const wide = useMediaQuery('(min-width: 900px)')
 const media = useMeetMedia((old, next) => call.swapTrack(old, next))
 const call = useMeetCall({
   practiceId: props.practiceId,
+  isHost: props.isHost,
   name: () => props.selfName,
   tracks: media.tracks,
 })
@@ -236,6 +266,7 @@ function placeOf(): 'lobby' | 'stage' | 'end' {
       return call.wasInCall.value ? 'stage' : 'lobby'
     case 'tooEarly':
     case 'ended':
+    case 'moved':
     case 'full':
     case 'busy':
     case 'changed':
@@ -249,8 +280,10 @@ function placeOf(): 'lobby' | 'stage' | 'end' {
 }
 const place = computed(placeOf)
 
-/** The person's call is over. Moved to another device, it goes on there. */
-const attended = computed(() => call.wasInCall.value && phase.value !== 'replaced')
+/** The person's call is over. Moved to another device or to Zoom, it goes on there. */
+const attended = computed(
+  () => call.wasInCall.value && phase.value !== 'replaced' && phase.value !== 'moved',
+)
 
 // -- Entering --
 
@@ -314,6 +347,16 @@ interface Note {
 
 const note = computed((): Note | null => {
   if (place.value === 'end') return null
+  if (call.lostLong.value && canMove.value) {
+    return {
+      text: t('user.screens.meetCall.move.lostTitle'),
+      spins: true,
+      action: { label: t('user.screens.meetCall.move.action'), run: askMove },
+    }
+  }
+  if (call.lostLong.value && zoomOn) {
+    return { text: t('user.screens.meetCall.move.mayCome'), spins: true }
+  }
   if (phase.value === 'reconnecting') {
     return { text: t('user.screens.meetCall.reconnecting'), spins: true }
   }
@@ -378,13 +421,55 @@ async function endForAll(): Promise<void> {
   }
 }
 
-function close(): void {
+/** Let go of the call and of the devices; the next page takes over from here. */
+function letGo(): void {
   gone.value = true
-  const was = attended.value
   call.leave()
   media.close()
+}
+
+function close(): void {
+  const was = attended.value
+  letGo()
   emit('close', was)
 }
+
+// -- On to Zoom (FE-505) --
+
+const zoomOn = isOptionEnabled('zoom')
+const canMove = computed(() => props.isHost && zoomOn)
+const outage = useMeetOutageStore()
+
+function goToZoom(entry: EntryResolveResponse | null): void {
+  letGo()
+  emit('zoom', entry)
+}
+const move = useMoveToZoom(goToZoom)
+
+function askMove(): void {
+  settingsOpen.value = false
+  move.ask(props.practiceId, 'choice')
+}
+
+watch(call.lostLong, (long) => {
+  if (gone.value || !canMove.value) return
+  if (!long) {
+    // Back on its own: there is nothing to decide.
+    if (move.reason.value === 'lost') move.cancel()
+    return
+  }
+  if (move.reason.value !== null) return
+  leaveOpen.value = false
+  settingsOpen.value = false
+  move.ask(props.practiceId, 'lost')
+})
+
+watch(phase, (now) => {
+  if (now === 'unavailable' || now === 'failed') outage.remember(props.practiceId)
+  else if (now === 'inCall') outage.forget(props.practiceId)
+  // The call is over, or is in Zoom already: too late to ask.
+  else if (now === 'ended' || now === 'moved' || now === 'replaced') move.cancel()
+})
 
 // The call ended under an open dialog: it has nothing left to ask.
 watch(place, (now, before) => {
@@ -529,6 +614,10 @@ onBeforeUnmount(() => {
   margin: 0;
   color: var(--velo-text-secondary);
   text-align: center;
+}
+
+.meet__move {
+  margin-top: var(--space-4);
 }
 
 .meet__leave {

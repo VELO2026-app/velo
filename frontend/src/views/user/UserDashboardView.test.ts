@@ -603,6 +603,32 @@ describe('UserDashboardView', () => {
       expect(platformState.openLink).not.toHaveBeenCalled()
     })
 
+    it.each([
+      ['moved from meet', { meeting_platform: 'zoom', meeting_fallback: true }, true],
+      ['on meet', { meeting_platform: 'meet' }, false],
+    ] as const)(
+      '%s (FE-505): «Войти» opens it, the word of a move: %o',
+      async (_l, meet, moved) => {
+        const b = booking(
+          'up_meet',
+          { status: 'confirmed', zoom_registrant_ready: moved },
+          { scheduled_at: '2026-07-20T11:50:00Z', duration_minutes: 60, ...meet },
+        )
+        vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([b])
+        mount()
+        await flush()
+
+        const block = at(nearestBlocks(), 0)
+        expect(block.textContent?.includes('user.screens.meetCall.end.moved.title')).toBe(moved)
+        expect(actionIn(block, 'Zoom')).toBeUndefined()
+        actionIn(block, 'Войти')?.click()
+        expect(push).toHaveBeenCalledWith({
+          name: 'practice-live',
+          params: { practiceId: b.practice_id },
+        })
+      },
+    )
+
     it('Zoom: disabled (not just inert) when the row cannot be entered yet', async () => {
       vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([UP_SOON])
       mount()

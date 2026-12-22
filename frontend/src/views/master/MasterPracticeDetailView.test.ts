@@ -76,6 +76,7 @@ import MasterPracticeDetailView from '@/views/master/MasterPracticeDetailView.vu
 import * as practicesApi from '@/api/practices'
 import { ApiResponseError } from '@/api/client'
 import { applyInstanceConfig } from '@/platform/instance'
+import { useMeetOutageStore } from '@/stores/meetOutage'
 import { masterWebFrame } from '@/utils/masterWeb'
 import type {
   PracticeResponse,
@@ -1918,6 +1919,53 @@ describe('MasterPracticeDetailView -- «Zoom» (FE-413: the dashboard card butto
 
     expect(buttonByText('Повторить')).toBeDefined()
     expect(toastError).not.toHaveBeenCalled()
+  })
+
+  describe('on meet (FE-505)', () => {
+    const ACTION = 'user.screens.meetCall.move.action'
+
+    async function confirmMove(): Promise<void> {
+      buttonByText(ACTION)?.click()
+      await flush()
+      document
+        .querySelector<HTMLElement>('[data-testid="move-to-zoom"] button:last-of-type')
+        ?.click()
+      await flush()
+    }
+
+    it('«Начать», and no move while nothing went wrong', async () => {
+      await open({ zoom_meeting_status: null, meeting_platform: 'meet' })
+
+      expect(buttonByText('Начать')?.disabled).toBe(false)
+      expect(buttonByText(ACTION)).toBeUndefined()
+    })
+
+    it('its call did not open: moved from here, then on to the live screen', async () => {
+      useMeetOutageStore().remember('p1')
+      vi.mocked(practicesApi.moveToZoom).mockResolvedValue({ kind: 'host', platform: 'zoom' })
+      await open({ zoom_meeting_status: null, meeting_platform: 'meet' })
+      await confirmMove()
+
+      expect(push).toHaveBeenCalledWith({
+        name: 'master-practice-live',
+        params: { practiceId: 'p1' },
+      })
+    })
+
+    it('refused for good: the screen asks where the practice meets now', async () => {
+      useMeetOutageStore().remember('p1')
+      vi.mocked(practicesApi.moveToZoom).mockRejectedValue(
+        new ApiResponseError(409, 'over', 'practice_over'),
+      )
+      await open({ zoom_meeting_status: null, meeting_platform: 'meet' })
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ zoom_meeting_status: 'active', meeting_platform: 'zoom' }),
+      )
+      await confirmMove()
+
+      expect(buttonByText(ACTION)).toBeUndefined()
+      expect(zoomButton()?.disabled).toBe(false)
+    })
   })
 
   it('re-asks for a cached meeting that was still being created', async () => {
