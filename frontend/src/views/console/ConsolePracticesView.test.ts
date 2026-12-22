@@ -2,8 +2,9 @@
 // VELO Frontend -- ConsolePracticesView screen tests (FE-262, slice 3)
 // =============================================================================
 //
-// The list is a Pinia Colada query per (scope, page) over getAdminPractices;
-// the seam mocked here is @/api/admin. `server` below is the backend: every
+// The list is a Pinia Colada query per (scope, page, filters) over
+// getAdminPractices, the totals of the tabs one over getAdminPracticesCounts
+// (the filters themselves: consoleListFilters.test.ts); the seam mocked here is @/api/admin. `server` below is the backend: every
 // scope's practices NEWEST FIRST (as GET /admin/practices answers), sliced by
 // limit and offset. The screen mounts with a real router (memory history: the
 // scope and the page live in the URL), a real Pinia and Colada, as in
@@ -89,6 +90,8 @@ type Scope = 'all' | 'upcoming' | 'past' | 'draft'
 /** The backend: each scope's practices in its own order -- upcoming the nearest first, the rest the newest first. */
 let server: Record<Scope, AdminPracticeListItem[]>
 
+const NO_FILTERS = { q: '', direction: '', master: '', format: '', from: '', to: '' }
+
 let app: App | null = null
 let host: HTMLElement | null = null
 let router: Router
@@ -168,6 +171,17 @@ beforeEach(() => {
       limit,
       offset,
     }))
+  vi.mocked(adminApi.getAdminPracticesCounts)
+    .mockReset()
+    .mockImplementation(async () => ({
+      all: server.all.length,
+      upcoming: server.upcoming.length,
+      past: server.past.length,
+      draft: server.draft.length,
+    }))
+  vi.mocked(adminApi.getMastersList)
+    .mockReset()
+    .mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 })
   toastError.mockReset()
 })
 
@@ -243,10 +257,10 @@ describe('ConsolePracticesView', () => {
         row.querySelector('[role="cell"]:last-child')?.textContent?.replace(/\s+/g, ' ').trim(),
       ),
     ).toEqual(['15,00 €', '15,00 €'])
-    // The active tab carries the answer's total; the others do not know theirs.
+    // Every tab carries its total, a scope with nothing in it too.
     expect(
       Array.from(host?.querySelectorAll('[role="tab"]') ?? []).map((el) => el.textContent?.trim()),
-    ).toEqual(['Предстоящие · 2', 'Прошедшие', 'Все', 'Черновики'])
+    ).toEqual(['Предстоящие · 2', 'Прошедшие · 2', 'Все · 2', 'Черновики · 0'])
   })
 
   it('pages the upcoming scope as the API lists it: page 1 is the nearest, the last page the farthest', async () => {
@@ -254,7 +268,7 @@ describe('ConsolePracticesView', () => {
     await mount()
 
     // Page 1 of 3: the 20 nearest, in one request.
-    expect(adminApi.getAdminPractices).toHaveBeenCalledWith('upcoming', 20, 0)
+    expect(adminApi.getAdminPractices).toHaveBeenCalledWith('upcoming', 20, 0, NO_FILTERS)
     expect(rowTitles()[0]).toBe('Практика 1')
     expect(rowTitles()).toHaveLength(20)
     expect(rowTitles()[19]).toBe('Практика 20')
@@ -263,7 +277,7 @@ describe('ConsolePracticesView', () => {
     pageButton(3)?.click()
     await flush()
 
-    expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('upcoming', 20, 40)
+    expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('upcoming', 20, 40, NO_FILTERS)
     expect(rowTitles()).toEqual([
       'Практика 41',
       'Практика 42',
@@ -286,7 +300,7 @@ describe('ConsolePracticesView', () => {
     pageButton(2)?.click()
     await flush()
 
-    expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('past', 20, 20)
+    expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('past', 20, 20, NO_FILTERS)
     expect(router.currentRoute.value.query).toEqual({ scope: 'past', page: '2' })
     expect(rowTitles()[0]).toBe('Практика 25')
     expect(summary()).toBe('Показано 21–40 из 45')
@@ -307,7 +321,7 @@ describe('ConsolePracticesView', () => {
     tab('Прошедшие').click()
     await flush()
 
-    expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('past', 20, 0)
+    expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('past', 20, 0, NO_FILTERS)
     expect(router.currentRoute.value.query).toEqual({ scope: 'past' })
     expect(rowTitles()).toEqual([])
     expect(host?.querySelector('[data-testid="console-practices-loading"]')).not.toBeNull()
@@ -335,7 +349,7 @@ describe('ConsolePracticesView', () => {
       tab('Черновики').click()
       await flush()
 
-      expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('draft', 20, 0)
+      expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('draft', 20, 0, NO_FILTERS)
       expect(router.currentRoute.value.query).toEqual({ scope: 'draft' })
       // Not turned around like the upcoming scope: the API's order is the order of creation.
       expect(rowTitles()).toEqual(['Черновик 3', 'Черновик 2', 'Черновик 1'])
@@ -355,7 +369,7 @@ describe('ConsolePracticesView', () => {
       pageButton(2)?.click()
       await flush()
 
-      expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('draft', 20, 20)
+      expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('draft', 20, 20, NO_FILTERS)
       expect(router.currentRoute.value.query).toEqual({ scope: 'draft', page: '2' })
       expect(rowTitles()[0]).toBe('Черновик 25')
     })
@@ -388,7 +402,7 @@ describe('ConsolePracticesView', () => {
   it('a scope or page the URL cannot mean falls back to the first page of the upcoming', async () => {
     await mount('/admin/practices?scope=archive&page=-3')
 
-    expect(adminApi.getAdminPractices).toHaveBeenCalledWith('upcoming', 20, 0)
+    expect(adminApi.getAdminPractices).toHaveBeenCalledWith('upcoming', 20, 0, NO_FILTERS)
     expect(vi.mocked(adminApi.getAdminPractices).mock.calls.map(([scope]) => scope)).not.toContain(
       'archive',
     )

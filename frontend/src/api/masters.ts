@@ -161,12 +161,19 @@ export function getMyMasterProfile(): Promise<MasterProfileResponse> {
  * new flat method set; it is stored pending admin moderation and does NOT
  * change the live methods until approved. Returns the refreshed profile so
  * the caller sees method_change_request projected. 409 if one is pending.
+ *
+ * @param proposedMethods - the whole set the master asks for
+ * @param comment - what the master tells the admin, up to 1000 characters
+ *   (BE-258); a blank one is not sent
  */
 export function submitMethodChangeRequest(
   proposedMethods: string[],
+  comment = '',
 ): Promise<MasterProfileResponse> {
+  const text = comment.trim()
   return api.post<MasterProfileResponse>('/api/v1/masters/me/method-change-request', {
     proposed_methods: proposedMethods,
+    ...(text ? { comment: text } : {}),
   })
 }
 

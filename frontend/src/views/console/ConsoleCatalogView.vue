@@ -21,9 +21,9 @@
   group therapy, training), a flat list kept by CatalogServiceKinds. The tab
   rides the URL (`?tab=directions|topics|service-kinds`).
 
-  The API has no icon, description or usage counts: a demo build has a source
-  of them (FE-271, BE-261, api/adminCatalogExtras.ts) and shows them, marked
-  "demo data"; a normal build shows what the answer carries.
+  The answer also carries each direction's description and how many practices
+  and masters use a direction and a style (BE-261). A direction has no icon to
+  choose: the backend keeps none.
 -->
 
 <template>
@@ -33,14 +33,8 @@
     :fill="!narrow && tab === 'directions'"
     testid="console-catalog"
   >
-    <template v-if="!canManage || (extras && tab === 'directions')" #title-extra>
-      <ConsoleBadge
-        v-if="extras && tab === 'directions'"
-        tone="warning"
-        data-testid="catalog-demo-badge"
-        >{{ t('console.finance.demo.badge') }}</ConsoleBadge
-      >
-      <ConsoleBadge v-if="!canManage" data-testid="catalog-view-only">{{
+    <template v-if="!canManage" #title-extra>
+      <ConsoleBadge data-testid="catalog-view-only">{{
         t('console.catalog.viewOnly')
       }}</ConsoleBadge>
     </template>
@@ -75,7 +69,6 @@
         :can-manage="canManage"
         :directions="directions"
         :selected-id="selected?.id"
-        :practice-counts="extras?.practiceCounts ?? null"
         @select="selectedId = $event"
       />
       <CatalogDirectionPanel
@@ -83,8 +76,6 @@
         :key="selected.id"
         :can-manage="canManage"
         :direction="selected"
-        v-bind="panelExtras"
-        @retry-extras="extras?.retry()"
       />
     </div>
 
@@ -94,7 +85,6 @@
           :can-manage="canManage"
           :directions="directions"
           :selected-id="selected?.id"
-          :practice-counts="extras?.practiceCounts ?? null"
           @select="selectedId = $event"
         />
       </template>
@@ -104,8 +94,6 @@
           :key="selected.id"
           :can-manage="canManage"
           :direction="selected"
-          v-bind="panelExtras"
-          @retry-extras="extras?.retry()"
         />
       </template>
     </ConsoleSplit>
@@ -126,8 +114,6 @@ import CatalogDirectionPanel from '@/components/console/content/CatalogDirection
 import CatalogServiceKinds from '@/components/console/content/CatalogServiceKinds.vue'
 import CatalogTopics from '@/components/console/content/CatalogTopics.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
-import { useCatalogExtras } from '@/components/console/content/useCatalogExtras'
-import type { DirectionExtrasPatch } from '@/api/adminCatalogExtras'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { useUrlChoice } from '@/composables/console/useUrlChoice'
@@ -172,19 +158,6 @@ const selectedId = ref<string | null>(null)
 const selected = computed(
   () => directions.value.find((d) => d.id === selectedId.value) ?? directions.value[0],
 )
-
-// Icons, descriptions and counts; null in a build with no source of them.
-const extras = useCatalogExtras()
-const panelExtras = computed(() => {
-  const id = selected.value?.id
-  if (!extras || id === undefined) return {}
-  return {
-    extras: extras.directions.get(id) ?? null,
-    extrasError: extras.error !== null,
-    styleUsage: extras.styles,
-    saveExtras: (patch: DirectionExtrasPatch) => extras.save(id, patch),
-  }
-})
 </script>
 
 <style scoped>

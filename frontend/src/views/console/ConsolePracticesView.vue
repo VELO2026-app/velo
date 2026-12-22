@@ -7,16 +7,16 @@
   found, to be deleted from its card. A row opens the practice
   (console-practices-detail).
 
-  Data: `GET /admin/practices?scope=&limit=&offset=`, one Colada entry per
-  scope and page (composables/queries/admin.ts). The scope and the page live
-  in the URL (`?scope=past&page=2`), so a reload and the back button keep
-  them. The API lists the upcoming practices nearest first and the rest newest
-  first (the drafts by their creation). A row names the practice's type and,
-  for a role that may see money, its price (BE-254). The API's search, filters
-  and counters are not used yet: a demo build (api/adminListSearch.ts, FE-271)
-  adds the search and the filters and counts every tab. It also has a
-  "calendar" view of one week instead of the table (`?view=`, FE-370,
-  api/adminPracticeExtras.ts).
+  Data: `GET /admin/practices`, one Colada entry per scope, page and filters
+  (composables/queries/admin.ts), and `GET /admin/practices/counts` for the
+  totals of the tabs under the same filters (BE-254). The scope, the page and
+  the filters (PracticeFilterBar) live in the URL (`?scope=past&page=2&q=`), so
+  a reload and the back button keep them. The API lists the upcoming practices
+  nearest first and the rest newest first (the drafts by their creation). A row
+  names the practice's type and, for a role that may see money, its price.
+
+  A demo build also has a "calendar" view of one week instead of the table
+  (`?view=`, FE-370).
 -->
 
 <template>
@@ -36,21 +36,19 @@
       />
     </template>
 
-    <component :is="search.bar" v-if="search">
-      <VSegment
-        compact
-        :model-value="calendar ? 'calendar' : 'list'"
-        :options="viewOptions"
-        :aria-label="t('console.practices.view.label')"
-        @update:model-value="setView"
-      />
-    </component>
+    <PracticeFilterBar>
+      <template v-if="CalendarView" #default>
+        <VSegment
+          compact
+          :model-value="calendar ? 'calendar' : 'list'"
+          :options="viewOptions"
+          :aria-label="t('console.practices.view.label')"
+          @update:model-value="setView"
+        />
+      </template>
+    </PracticeFilterBar>
 
-    <component
-      :is="search.calendar"
-      v-if="search && calendar"
-      @open="(id: string) => openPractice({ id })"
-    />
+    <component :is="CalendarView" v-if="calendar" @open="(id: string) => openPractice({ id })" />
     <ConsoleCard v-else flush>
       <ConsoleLoading v-if="loading" data-testid="console-practices-loading" />
       <VEmptyState
@@ -92,7 +90,7 @@
             <CapacityBar :booked="row.booked" :capacity="row.capacity" />
           </template>
           <template #empty>{{
-            search?.filtered.value
+            anyFilterSet(filters)
               ? t('adminScreens.adminReports.filterNoHits')
               : scope === 'draft'
                 ? t('console.practices.emptyDraft')
@@ -129,12 +127,11 @@ import { formatWhen } from '@/utils/console/date'
 import { useConsoleWidth } from '@/composables/useConsoleWidth'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import type { AdminPracticeScope } from '@/api/admin'
-import type { PracticeFormat } from '@/api/adminListSearch'
-import type { PracticeExtras } from '@/api/adminPracticeExtras'
 import type { AdminPracticeListItem } from '@/api/types'
 import {
   ADMIN_PRACTICES_PAGE_SIZE,
   adminPracticesPageQuery,
+  consolePracticesCountsQuery,
   onFailedRequest,
 } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
@@ -142,7 +139,9 @@ import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { formatCount, formatMoney } from '@/utils/format'
 import { useDirectionName } from '@/components/console/content/useDirectionName'
-import { usePracticeSearch } from '@/components/console/demo/usePracticeSearch'
+import PracticeFilterBar from '@/components/console/filters/PracticeFilterBar.vue'
+import { practicesCalendarView } from '@/components/console/content/practicesCalendarView'
+import { anyFilterSet, practiceFiltersOf } from '@/components/console/filters/listFilters'
 
 const route = useRoute()
 const router = useRouter()
@@ -161,13 +160,13 @@ const page = computed<number>(() => {
   return Number.isInteger(n) && n >= 1 ? n : 1
 })
 
-const search = usePracticeSearch()
+const filters = computed(() => practiceFiltersOf(route.query))
 
-/** The query with a scope and a page; where there are filters, theirs are kept. */
+/** The query with a scope and a page; the filters are kept. */
 function queryWith(nextScope: AdminPracticeScope, nextPage: number) {
-  const { page: _page, ...filters } = route.query
+  const { page: _page, ...kept } = route.query
   return {
-    ...(search ? filters : {}),
+    ...kept,
     scope: nextScope,
     ...(nextPage > 1 ? { page: String(nextPage) } : {}),
   }
@@ -184,8 +183,9 @@ function setPage(next: number): void {
   void router.replace({ query: queryWith(scope.value, next) })
 }
 
-// The calendar is a view of the same screen, only where there is a search.
-const calendar = computed(() => search !== null && route.query.view === 'calendar')
+// The calendar is a view of the same screen, in a demo build only (FE-370).
+const CalendarView = practicesCalendarView()
+const calendar = computed(() => CalendarView !== null && route.query.view === 'calendar')
 
 const viewOptions = computed<SegmentOption[]>(() =>
   (['list', 'calendar'] as const).map((value) => ({
@@ -200,13 +200,12 @@ function setView(value: string): void {
   void router.replace({ query: value === 'calendar' ? { ...rest, view: 'calendar' } : rest })
 }
 
-// One entry per scope and page: a switch shows the loader, never the rows of
-// the previous scope.
-const listQuery = useQuery(() =>
-  search
-    ? { ...search.page(scope.value, page.value), enabled: !calendar.value }
-    : adminPracticesPageQuery({ scope: scope.value, page: page.value }),
-)
+// One entry per scope, page and filters: a switch shows the loader, never the
+// rows of the previous one.
+const listQuery = useQuery(() => ({
+  ...adminPracticesPageQuery({ scope: scope.value, page: page.value, filters: filters.value }),
+  enabled: !calendar.value,
+}))
 const { loading, failed } = screenQueryState(listQuery)
 const errorText = computed(() => extractApiError(listQuery.error.value, t('common.loadError')))
 
@@ -233,24 +232,15 @@ function retry(): void {
 }
 
 // Spread: ConsoleTable rows are plain records, the API items are interfaces.
-const rows = computed(() => {
-  const items: (AdminPracticeListItem &
-    Partial<PracticeExtras> & { practice_type?: PracticeFormat })[] =
-    listQuery.data.value?.items ?? []
-  return items.map((item) => ({ ...item }))
-})
+const rows = computed(() => (listQuery.data.value?.items ?? []).map((item) => ({ ...item })))
 const total = computed(() => listQuery.data.value?.total ?? 0)
 
-// Money outside Finance: the column is there when a row carries a price.
+// Money outside Finance: the column is there for a role that may see it.
 const { maySeeMoney } = useConsoleAccess()
-const showsPrice = computed(
-  () => maySeeMoney() && rows.value.some((row) => row.price_cents !== undefined),
-)
+const showsPrice = computed(() => maySeeMoney() && rows.value.length > 0)
 
-function priceOf(row: Partial<PracticeExtras>): string {
-  return row.price_cents !== undefined && row.currency && maySeeMoney()
-    ? formatMoney(row.price_cents, row.currency)
-    : '—'
+function priceOf(row: Pick<AdminPracticeListItem, 'price_cents' | 'currency'>): string {
+  return formatMoney(row.price_cents, row.currency)
 }
 
 // Below 1200 px the master column goes: its name moves under the title.
@@ -276,32 +266,29 @@ const columns = computed<ConsoleTableColumn[]>(() => [
 ])
 
 /** The grey line under a practice title: its direction and type, and the master when the column is gone. */
-function subline(row: {
-  direction: string | null
-  master_name: string
-  practice_type?: PracticeFormat
-}): string {
+function subline(
+  row: Pick<AdminPracticeListItem, 'direction' | 'master_name' | 'practice_type'>,
+): string {
   return [
     row.direction ? directionName(row.direction) : null,
-    row.practice_type ? t(`console.search.formats.${row.practice_type}`) : null,
+    t(`console.search.formats.${row.practice_type}`),
     narrow.value ? row.master_name : null,
   ]
     .filter(Boolean)
     .join(' · ')
 }
 
-// The count of the tab on screen is the answer's total ("Upcoming · 64"); the
-// others are not known without a request of their own, which the demo build
-// makes (its totals are the scopes', filters aside).
-function scopeCount(value: AdminPracticeScope): number | undefined {
-  if (search) return search.count(value)
-  return value === scope.value ? listQuery.data.value?.total : undefined
-}
+// The totals of the scopes under the same filters ("Upcoming · 64"); the
+// calendar has no tabs to put them on.
+const counts = useQuery(() => ({
+  ...consolePracticesCountsQuery(filters.value),
+  enabled: !calendar.value,
+}))
 
 const scopeOptions = computed<SegmentOption[]>(() =>
   SCOPES.map((value) => {
     const label = t(`console.practices.scope.${value}`)
-    const count = scopeCount(value)
+    const count = counts.data.value?.[value]
     return { value, label: count === undefined ? label : `${label} · ${formatCount(count)}` }
   }),
 )

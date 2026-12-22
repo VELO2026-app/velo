@@ -9,7 +9,8 @@
 //   GET  /api/v1/admin/stats
 //   GET  /api/v1/admin/stats/overview        -- period-scoped growth + deltas (E7)
 //   GET  /api/v1/admin/masters/pending
-//   GET  /api/v1/admin/masters/list
+//   GET  /api/v1/admin/masters/list          -- search, direction, school (BE-254)
+//   GET  /api/v1/admin/masters/counts        -- its tabs under the filters
 //   GET  /api/v1/admin/masters/{id}          -- single master (W-1 fix)
 //   POST /api/v1/admin/masters/{id}/verify
 //   POST /api/v1/admin/masters/{id}/reject
@@ -21,7 +22,10 @@
 //   GET  /api/v1/admin/metrics/feedback     -- engagement metric (E9)
 //   GET  /api/v1/admin/metrics/return       -- engagement metric (E9)
 //   GET  /api/v1/admin/participants         -- global participants list (E1)
+//   GET  /api/v1/admin/users                 -- search, registration (BE-254)
+//   GET  /api/v1/admin/users/counts          -- its tabs under the filters
 //   GET  /api/v1/admin/practices            -- global practices list (E9)
+//   GET  /api/v1/admin/practices/counts      -- its tabs under the filters
 //   GET  /api/v1/admin/practices/{id}       -- practice detail + roster (E9)
 //   GET  /api/v1/admin/practices/{id}/attendance -- the meeting's attendance,
 //                                              Zoom's unmatched bucket (T21-1,
@@ -43,7 +47,21 @@
 import { api } from '@/api/client'
 import { documentForm, DOCUMENT_TIMEOUT_MS, type DocumentCaption } from '@/api/masters'
 import { buildQuery } from '@/api/utils'
+import {
+  NO_MASTER_FILTERS,
+  NO_PRACTICE_FILTERS,
+  NO_USER_FILTERS,
+  masterFilterParams,
+  practiceFilterParams,
+  userFilterParams,
+  type MasterFilters,
+  type PracticeFilters,
+  type UserFilters,
+} from '@/api/adminListFilters'
 import type {
+  AdminMasterCounts,
+  AdminPracticeCounts,
+  AdminUserCounts,
   AdminStatsResponse,
   AdminStatsOverviewResponse,
   PaginatedMastersResponse,
@@ -126,6 +144,7 @@ export type {
   PayoutDetails,
 } from '@/api/types'
 import { path } from '@/api/path'
+import type { ReportReasonCode } from '@/utils/reportReasons'
 
 // ============================================================================
 // Stats
@@ -154,14 +173,24 @@ export function getAdminStatsOverview(
 // Masters
 // ============================================================================
 
-/** List masters filtered by verification status, paginated. */
+/** List masters of one verification status that match the filters, paginated. */
 export function getMastersList(
   status?: 'pending' | 'verified' | 'rejected',
   limit = 100,
   offset = 0,
+  filters: MasterFilters = NO_MASTER_FILTERS,
 ): Promise<PaginatedMastersResponse> {
-  const query = buildQuery({ limit, offset, status })
+  const query = buildQuery({ limit, offset, status, ...masterFilterParams(filters) })
   return api.get<PaginatedMastersResponse>(`/api/v1/admin/masters/list${query}`)
+}
+
+/**
+ * How many masters match the filters, per status. `all` holds the suspended
+ * and the withdrawn too, so it is not the sum of the rest.
+ */
+export function getMastersCounts(filters: MasterFilters): Promise<AdminMasterCounts> {
+  const query = buildQuery(masterFilterParams(filters))
+  return api.get<AdminMasterCounts>(`/api/v1/admin/masters/counts${query}`)
 }
 
 // ============================================================================
@@ -169,18 +198,33 @@ export function getMastersList(
 // ============================================================================
 
 /**
- * List all users (any role), optionally only the active or only the inactive
- * ones. No server-side search — the screen filters the fetched page
- * client-side. Limit clamped to the backend cap (le=100).
+ * List all users (any role) that match the filters, optionally only the active
+ * or only the inactive ones. Limit clamped to the backend cap (le=100).
  */
 export function getUsersList(
   role?: 'user' | 'master' | 'admin',
   limit = 100,
   offset = 0,
   isActive?: boolean,
+  filters: UserFilters = NO_USER_FILTERS,
 ): Promise<PaginatedUsersResponse> {
-  const query = buildQuery({ limit, offset, role, is_active: isActive })
+  const query = buildQuery({
+    limit,
+    offset,
+    role,
+    is_active: isActive,
+    ...userFilterParams(filters),
+  })
   return api.get<PaginatedUsersResponse>(`/api/v1/admin/users${query}`)
+}
+
+/** How many users match the filters, per role. */
+export function getUsersCounts(
+  isActive: boolean | undefined,
+  filters: UserFilters,
+): Promise<AdminUserCounts> {
+  const query = buildQuery({ is_active: isActive, ...userFilterParams(filters) })
+  return api.get<AdminUserCounts>(`/api/v1/admin/users/counts${query}`)
 }
 
 /**
@@ -394,14 +438,15 @@ export function rejectMethodChange(
 // Reports
 // ============================================================================
 
-/** List moderation reports filtered by status and target type, paginated. */
+/** List moderation reports filtered by status, target type and reason, paginated. */
 export function getReports(
   status?: ReportStatusFilter,
   target_type?: ReportTargetTypeFilter,
   limit = 20,
   offset = 0,
+  category?: ReportReasonCode,
 ): Promise<PaginatedReportsResponse> {
-  const query = buildQuery({ status, target_type, limit, offset })
+  const query = buildQuery({ status, target_type, limit, offset, category })
   return api.get<PaginatedReportsResponse>(`/api/v1/admin/reports${query}`)
 }
 
@@ -514,14 +559,21 @@ export function getReturnMetric(
  */
 export type AdminPracticeScope = 'all' | 'upcoming' | 'past' | 'draft'
 
-/** Global practices oversight list, scope-filtered and paginated. */
+/** The practices of one scope that match the filters, paginated. */
 export function getAdminPractices(
   scope: AdminPracticeScope = 'all',
   limit = 20,
   offset = 0,
+  filters: PracticeFilters = NO_PRACTICE_FILTERS,
 ): Promise<PaginatedAdminPracticesResponse> {
-  const query = buildQuery({ scope, limit, offset })
+  const query = buildQuery({ scope, limit, offset, ...practiceFilterParams(filters) })
   return api.get<PaginatedAdminPracticesResponse>(`/api/v1/admin/practices${query}`)
+}
+
+/** How many practices match the filters, per scope. `all` holds no drafts. */
+export function getAdminPracticesCounts(filters: PracticeFilters): Promise<AdminPracticeCounts> {
+  const query = buildQuery(practiceFilterParams(filters))
+  return api.get<AdminPracticeCounts>(`/api/v1/admin/practices/counts${query}`)
 }
 
 /** Practice detail with its roster for the admin oversight view. */

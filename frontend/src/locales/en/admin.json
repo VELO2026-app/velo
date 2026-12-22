@@ -937,15 +937,9 @@
       "viewOnly": "View only",
       "practicesCount": "{n} practice | {n} practices",
       "extras": {
-        "icon": "Icon",
-        "iconOwn": "The direction's own",
         "description": "Description for participants",
         "practices": "Practices",
-        "masters": "Masters",
-        "loadFailed": "Could not load the icons, descriptions and counts"
-      },
-      "demo": {
-        "description": "Practices of “{name}”: how they help and whom they suit."
+        "masters": "Masters"
       },
       "tabs": {
         "label": "Catalog sections",

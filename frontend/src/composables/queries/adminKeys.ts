@@ -36,17 +36,13 @@ export const adminKeys = {
    */
   metric: (kind: 'checkin' | 'feedback' | 'return', period: string, offset: number) =>
     ['admin', 'metric', { kind, period, offset }] as const,
-  /** `GET /admin/practices?scope=&limit=&offset=` -- one page of the platform's practices (the web console). */
-  practicesPage: (scope: string, page: number) => ['admin', 'practices', { scope, page }] as const,
+  /** `GET /admin/practices` -- one page of one scope under the filters (the web console). */
+  practicesPage: (scope: string, page: number, filters: object) =>
+    ['admin', 'practices', { scope, page, filters }] as const,
   /** The practices still ahead today, every page of them (the dashboard's "Today"). Under the practices prefix. */
   practicesToday: () => ['admin', 'practices', { scope: 'upcoming', today: true }] as const,
-  /** One page of the practices that match the filters (api/adminListSearch.ts). Under the practices prefix. */
-  practicesSearch: (scope: string, page: number, filters: object) =>
-    ['admin', 'practices', { scope, page, filters }] as const,
-  /** The total of one scope of the practices table (a one-row request). Under the practices prefix. */
-  practicesCount: (scope: string) => ['admin', 'practices', { scope, count: true }] as const,
-  /** The masters the practices filter offers. Under the practices prefix. */
-  practiceMasters: () => ['admin', 'practices', { masterChoices: true }] as const,
+  /** `GET /admin/practices/counts` -- the total of every scope under the filters. Under the practices prefix. */
+  practicesCounts: (filters: object) => ['admin', 'practices', { counts: filters }] as const,
   /** One week of the practices calendar under the filters. Under the practices prefix. */
   practicesWeek: (filters: object) => ['admin', 'practices', { week: filters }] as const,
   /** Prefix of every platform practices list. */
@@ -93,8 +89,6 @@ export const adminKeys = {
     ['admin', 'charts', 'analytics', { period, offset }] as const,
   /** `GET /admin/taxonomy` -- the method catalog with its inactive items (the catalog editor). */
   taxonomy: () => ['admin', 'taxonomy'] as const,
-  /** The icon, description and usage of the catalog (api/adminCatalogExtras.ts). Under the catalog's prefix. */
-  catalogExtras: () => ['admin', 'taxonomy', 'extras'] as const,
   /** `GET /admin/service-kinds` -- the service-kind catalog with its retired kinds (FE-396). */
   serviceKinds: () => ['admin', 'serviceKinds'] as const,
   /** `GET /admin/topics` -- the list of topics with its hidden ones (FE-382). */
@@ -135,30 +129,25 @@ export const adminKeys = {
   promosPage: (filter: string, page: number) => ['admin', 'promoPages', { filter, page }] as const,
   /** `GET /admin/users` -- every user of the platform (any role), every page loaded so far. */
   users: () => ['admin', 'users'] as const,
-  /** `GET /admin/users?role=&is_active=` -- one page of one tab of the web console's users table. Under the users prefix. */
-  usersPage: (tab: string, active: string, page: number) =>
-    ['admin', 'users', { tab, active, page }] as const,
-  /** The total of one tab of the web console's users table (a one-row request). Under the users prefix. */
-  usersCount: (tab: string, active: string) =>
-    ['admin', 'users', { tab, active, count: true }] as const,
-  /** One page of the users that match the filters (api/adminListSearch.ts). Under the users prefix. */
-  usersSearch: (tab: string, active: string, page: number, filters: object) =>
+  /** `GET /admin/users` -- one page of one tab of the web console's users table under the filters. Under the users prefix. */
+  usersPage: (tab: string, active: string, page: number, filters: object) =>
     ['admin', 'users', { tab, active, page, filters }] as const,
+  /** `GET /admin/users/counts` -- the totals of that table's tabs under the filters. Under the users prefix. */
+  usersCounts: (active: string, filters: object) =>
+    ['admin', 'users', { active, counts: filters }] as const,
   /** Prefix of every person's packages. */
   userPackagesAll: () => ['admin', 'userPackages'] as const,
   /** `GET /admin/packages?user_id=` -- one person's packages of sessions (BE-307). */
   userPackages: (userId: string) => ['admin', 'userPackages', userId] as const,
   /** `GET /admin/masters/list` -- every master with its status, counts and methods. */
   masters: () => ['admin', 'masters'] as const,
-  /** `GET /admin/masters/list?status=` -- one page of one tab of the web console's masters table. Under the masters prefix. */
-  mastersPage: (tab: string, page: number) => ['admin', 'masters', { tab, page }] as const,
-  /** The total of one tab of the web console's masters table (a one-row request). Under the masters prefix. */
-  mastersCount: (tab: string) => ['admin', 'masters', { tab, count: true }] as const,
-  /** One page of the masters that match the filters (api/adminListSearch.ts). Under the masters prefix. */
-  mastersSearch: (tab: string, page: number, filters: object) =>
+  /** `GET /admin/masters/list` -- one page of one tab of the web console's masters table under the filters. Under the masters prefix. */
+  mastersPage: (tab: string, page: number, filters: object) =>
     ['admin', 'masters', { tab, page, filters }] as const,
-  /** The schools the masters filter offers. */
-  schoolChoices: () => ['admin', 'schoolChoices'] as const,
+  /** `GET /admin/masters/counts` -- the totals of that table's tabs under the filters. Under the masters prefix. */
+  mastersCounts: (filters: object) => ['admin', 'masters', { counts: filters }] as const,
+  /** The masters the practices filter offers. Under the masters prefix. */
+  masterChoices: () => ['admin', 'masters', { choices: true }] as const,
   /** Sessions of the month for some masters (api/adminMasterExtras.ts, FE-369). */
   masterSessions: (masters: string) => ['admin', 'masterSessions', { masters }] as const,
   /** The rates of some masters. Under the prices: a new price makes them stale. */
@@ -206,7 +195,7 @@ export const adminKeys = {
   reportsAll: () => ['admin', 'reports'] as const,
   /**
    * `GET /admin/reports?status=` -- one status filter of the complaints tab,
-   * every page loaded so far; one reason of it, where the tab filters by one.
+   * every page loaded so far; one reason of it (`category=`) when it is set.
    */
   reports: (status: string, category?: string) =>
     ['admin', 'reports', category ? { status, category } : { status }] as const,
