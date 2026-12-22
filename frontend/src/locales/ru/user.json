@@ -369,6 +369,11 @@
         "moodAria": "Оценка практики от 1 до 10"
       },
       "masterPublic": {
+        "bio": {
+          "translated": "Переведено автоматически",
+          "showOriginal": "Показать оригинал",
+          "showTranslation": "Показать перевод"
+        },
         "role": {
           "switchCta": "Изменить роль",
           "chooseTitle": "Выберите роль",
