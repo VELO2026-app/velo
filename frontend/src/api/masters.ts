@@ -275,7 +275,8 @@ export function deletePayout(): Promise<void> {
  *   after a lost answer passes it again, so the money is asked for once.
  *
  * @throws ApiResponseError -- 400 when payout details are not configured
- *   first.
+ *   first; 409 `idempotency_conflict` when the key asked for another amount
+ *   before.
  */
 export function createWithdrawal(
   amount_cents: number,

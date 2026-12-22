@@ -299,7 +299,8 @@ export function restoreDiaryEntry(id: string): Promise<DiaryEntryResponse> {
  *
  * Resolves with the activity: a new one (201), or the one this key recorded
  * before (200). `idempotencyKey` names the attempt (createAttemptKeys): a
- * retry after a lost answer passes it again.
+ * retry after a lost answer passes it again. The same key with another body
+ * is refused: 409 `idempotency_conflict`.
  *
  * The backend writes the activity AND its diary event in one transaction, so a
  * successful response means the NEXT GET /api/v1/diary/feed already includes

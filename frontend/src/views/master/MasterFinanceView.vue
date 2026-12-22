@@ -301,7 +301,7 @@ import { getLocale } from '@/locales'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { setMasterProfile, useMasterProfile } from '@/composables/queries/master'
 import { useQueryCache } from '@pinia/colada'
-import { createAttemptKeys } from '@/api/attemptKeys'
+import { createAttemptKeys, isRefusal } from '@/api/attemptKeys'
 import {
   getMyWithdrawals,
   createWithdrawal,
@@ -583,9 +583,12 @@ async function submitWithdrawal(): Promise<void> {
 
   submitting.value = true
   try {
-    await createWithdrawal(amountCents.value, withdrawalKeys.keyFor(String(amountCents.value)))
+    const request = await createWithdrawal(
+      amountCents.value,
+      withdrawalKeys.keyFor(String(amountCents.value)),
+    )
     withdrawalKeys.settle()
-    toast.success(t('masterScreens.masterFinance.toast.withdrawalSent'))
+    announce(request)
     amountInput.value = ''
     // Refresh profile to update available/frozen balances.
     await reloadProfile()
@@ -594,9 +597,23 @@ async function submitWithdrawal(): Promise<void> {
   } catch (e) {
     withdrawalKeys.settle(e)
     toast.error(extractApiError(e, t('masterScreens.masterFinance.toast.withdrawalFailed')))
+    // Not refused: the request may have landed (FE-255). Show the balance and
+    // the history as the server holds them before the button is free again, so
+    // the master sees that request instead of asking for another amount.
+    if (!isRefusal(e)) await Promise.all([reloadProfile(), reloadHistory()])
   } finally {
     submitting.value = false
   }
+}
+
+/** Say what became of the request: a retry can answer with one the admin has already decided. */
+function announce(request: WithdrawalResponse): void {
+  if (request.status === 'pending') {
+    toast.success(t('masterScreens.masterFinance.toast.withdrawalSent'))
+    return
+  }
+  const amount = formatMoney(request.amount_cents, INSTANCE.currency, getLocale(), true)
+  toast.info(`${amount}: ${statusLabel(request.status)}`)
 }
 
 // ---------------------------------------------------------------------------
