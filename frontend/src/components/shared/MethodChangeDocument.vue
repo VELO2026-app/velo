@@ -13,13 +13,21 @@
 
   v-model -- the id of the picked document, null for none;
   v-model:consent -- the consent is given;
-  v-model:busy -- an upload or a deletion is on its way: nothing is to be sent.
+  v-model:busy -- an upload or a deletion is on its way: nothing is to be sent;
+  disabled -- the request itself is on its way: nothing here is to be changed.
 
   The words are the brand package's (texts/ui); the core has none.
 -->
 
 <template>
-  <VButton v-if="!opened" variant="outline" block data-testid="method-document-add" @click="open">
+  <VButton
+    v-if="!opened"
+    variant="outline"
+    block
+    :disabled="disabled"
+    data-testid="method-document-add"
+    @click="open"
+  >
     {{ t('user.screens.editProfile.methods.document.add') }}
   </VButton>
 
@@ -37,7 +45,7 @@
       class="method-doc__list"
       :model-value="picked ?? NONE"
       :options="options"
-      :disabled="busy"
+      :disabled="locked"
       aria-labelledby="method-document-title"
       @update:model-value="picked = $event === NONE ? null : $event"
     />
@@ -45,7 +53,7 @@
       v-if="pickedDraft"
       size="sm"
       variant="ghost"
-      :disabled="busy"
+      :disabled="locked"
       data-testid="method-document-remove"
       @click="onRemove(pickedDraft.id)"
     >
@@ -53,16 +61,17 @@
     </VButton>
 
     <EducationDocumentForm
-      v-model:busy="busy"
       v-model:problem="problem"
+      :busy="locked"
       :send="send"
       :upload-label="t('user.screens.editProfile.methods.document.upload')"
+      @update:busy="busy = $event"
     />
     <VFieldError :message="problem" size="lg" />
 
     <template v-if="picked">
       <VCard class="method-doc__consent" padding="none">
-        <VCheckbox v-model="consent">
+        <VCheckbox v-model="consent" :disabled="locked">
           {{ t('masterScreens.masterApply.step3.docsConsent') }}
         </VCheckbox>
       </VCard>
@@ -72,28 +81,43 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useQueryCache } from '@pinia/colada'
+import { ApiResponseError } from '@/api/client'
 import { deleteMyDocument, uploadMyDocument } from '@/api/masters'
 import type { DocumentCaption } from '@/api/masters'
 import EducationDocumentForm from '@/components/shared/EducationDocumentForm.vue'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import { VButton, VCard, VCheckbox, VFieldError, VLoader, VRadioGroup } from '@/components/ui'
-import { patchMyDocuments, useMyDocuments } from '@/composables/queries/educationDocuments'
+import {
+  patchMyDocuments,
+  refetchMyDocuments,
+  useMyDocuments,
+} from '@/composables/queries/educationDocuments'
 import { t } from '@/locales'
 import { documentRefusal } from '@/utils/educationDocuments'
 
 /** The radio value of "no document"; an id is never empty. */
 const NONE = ''
 
-defineProps<{
+const { disabled } = defineProps<{
   /** The caller's own message about the consent. */
   error: string
+  /** The request is being sent. */
+  disabled: boolean
 }>()
 
 const picked = defineModel<string | null>({ required: true })
 const consent = defineModel<boolean>('consent', { required: true })
 const busy = defineModel<boolean>('busy', { required: true })
+
+const locked = computed(() => busy.value || disabled)
+
+// The profile read again can close the block over an upload, and the closed
+// form cannot say it is not busy any more: the caller's button would stay off.
+onBeforeUnmount(() => {
+  busy.value = false
+})
 
 const queryCache = useQueryCache()
 const opened = ref(false)
@@ -136,7 +160,7 @@ async function send(file: File, caption: DocumentCaption): Promise<void> {
 // before it is stopped by the component's own flag.
 let removing = false
 async function onRemove(id: string): Promise<void> {
-  if (removing) return
+  if (removing || locked.value) return
   removing = true
   busy.value = true
   problem.value = ''
@@ -145,7 +169,11 @@ async function onRemove(id: string): Promise<void> {
     patchMyDocuments(queryCache, (held) => held.filter((doc) => doc.id !== id))
     picked.value = null
   } catch (e) {
-    problem.value = documentRefusal(e)
+    // Deleted (404) or sent (409) from another device: the held list is out of
+    // date, and the same tap would be refused again.
+    const status = e instanceof ApiResponseError ? e.status : 0
+    if (status === 404 || status === 409) refetchMyDocuments(queryCache)
+    problem.value = status === 404 ? t('education.viewer.gone') : documentRefusal(e)
   } finally {
     removing = false
     busy.value = false

@@ -897,6 +897,32 @@ describe('EditProfileView', () => {
       expect(mastersApi.submitMethodChangeRequest).not.toHaveBeenCalled()
     })
 
+    it('holds the document while the request is on its way, and gives it back when refused', async () => {
+      await openDocuments()
+      radio('Diploma, KNU, 2015')?.click()
+      await flush()
+      consent()?.click()
+      await flush()
+      let refuse: (e: Error) => void = () => {}
+      vi.mocked(mastersApi.submitMethodChangeRequest).mockReturnValueOnce(
+        new Promise((_, reject) => (refuse = reject)),
+      )
+      methodsSubmitBtn()?.click()
+      await flush()
+      expect(mastersApi.submitMethodChangeRequest).toHaveBeenCalledOnce()
+      const uploadButton = host?.querySelector<HTMLButtonElement>('.edu-form__upload')
+      expect(uploadButton?.disabled).toBe(true)
+      radio(`${KEY}.none`)?.click()
+      await flush()
+      expect(consent()).not.toBeNull()
+
+      refuse(new ApiResponseError(500, 'down'))
+      await vi.waitFor(() => expect(uploadButton?.disabled).toBe(false))
+      radio(`${KEY}.none`)?.click()
+      await flush()
+      expect(consent()).toBeNull()
+    })
+
     it('asks for no consent when the master takes the document back', async () => {
       await openDocuments()
       radio('Diploma, KNU, 2015')?.click()

@@ -191,6 +191,7 @@
             v-model:consent="documentConsent"
             v-model:busy="documentBusy"
             :error="documentConsentError"
+            :disabled="submittingMethods"
           />
           <p class="edit-profile__methods-note">{{ methodChangeNote }}</p>
           <VButton

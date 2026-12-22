@@ -5,7 +5,8 @@
 // The document of a method change-request against the mocked @/api/masters and
 // a real Pinia Colada: nothing is read before it is asked for, an uploaded
 // document is the picked one, a draft can be deleted and a sent one cannot, a
-// background read keeps the pick unless the document is gone. The form's own
+// background read keeps the pick unless the document is gone, and nothing can be
+// changed while the request is on its way. The form's own
 // rules are EducationDocuments.test.ts's, the consent is EditProfileView's.
 //
 // The words are the brand package's and the core has none: the texts are keys.
@@ -55,6 +56,7 @@ function start(): void {
     attachTo: document.body,
     props: {
       error: '',
+      disabled: false,
       modelValue: null,
       'onUpdate:modelValue': (modelValue: string | null) => wrapper.setProps({ modelValue }),
       consent: false,
@@ -132,9 +134,74 @@ describe('the documents to pick from', () => {
     await flushPromises()
     expect(picked()).toBeNull()
   })
+
+  it('stay with the pick when a background read fails, which says so and can be repeated', async () => {
+    await open()
+    await pick('Diploma sent')
+    const loadError = () => wrapper.findComponent({ name: 'LoadErrorState' })
+    expect(loadError().exists()).toBe(false)
+
+    vi.mocked(mastersApi.getMyDocuments).mockRejectedValueOnce(new ApiResponseError(500, 'down'))
+    comeBack()
+    await flushPromises()
+    expect(loadError().exists()).toBe(true)
+    expect(radios()).toHaveLength(3)
+    expect(picked()).toBe('sent')
+
+    await loadError().find('button').trigger('click')
+    await flushPromises()
+    expect(loadError().exists()).toBe(false)
+    expect(picked()).toBe('sent')
+  })
+})
+
+describe('the request on its way', () => {
+  it('locks all of the open block, and lets it go afterwards', async () => {
+    await open()
+    await pick('Diploma draft')
+    await wrapper.setProps({ disabled: true })
+
+    await pick('Diploma sent')
+    await removeButton().trigger('click')
+    await wrapper.find('.v-checkbox').trigger('click')
+    await upload()
+    await flushPromises()
+    expect(picked()).toBe('draft')
+    expect(prop('consent')).toBe(false)
+    expect(mastersApi.deleteMyDocument).not.toHaveBeenCalled()
+    expect(mastersApi.uploadMyDocument).not.toHaveBeenCalled()
+    // The lock is the caller's: the block itself has nothing on its way.
+    expect(prop('busy')).toBe(false)
+
+    await wrapper.setProps({ disabled: false })
+    await wrapper.find('.v-checkbox').trigger('click')
+    expect(prop('consent')).toBe(true)
+    await pick('Diploma sent')
+    expect(picked()).toBe('sent')
+  })
+
+  it('keeps a closed block closed', async () => {
+    start()
+    await wrapper.setProps({ disabled: true })
+    await wrapper.find('[data-testid="method-document-add"]').trigger('click')
+    await flushPromises()
+    expect(mastersApi.getMyDocuments).not.toHaveBeenCalled()
+  })
 })
 
 describe('a new document', () => {
+  it('on its way when the block is closed does not leave the caller busy', async () => {
+    vi.mocked(mastersApi.uploadMyDocument).mockReturnValueOnce(new Promise(() => {}))
+    await open()
+    await upload()
+    expect(prop('busy')).toBe(true)
+
+    const said = vi.fn()
+    await wrapper.setProps({ 'onUpdate:busy': said })
+    wrapper.unmount()
+    expect(said).toHaveBeenCalledExactlyOnceWith(false)
+  })
+
   it('is the picked one, though a read begun before it answers without it', async () => {
     await open()
     let answer: (list: MasterDocumentListResponse) => void = () => {}
@@ -198,7 +265,9 @@ describe('deleting', () => {
   })
 
   it('a refused one leaves the document picked and says so', async () => {
-    vi.mocked(mastersApi.deleteMyDocument).mockRejectedValue(new ApiResponseError(500, 'down'))
+    vi.mocked(mastersApi.deleteMyDocument).mockImplementation(async () => {
+      throw new ApiResponseError(500, 'down')
+    })
     await open()
     await pick('Diploma draft')
     await removeButton().trigger('click')
@@ -210,5 +279,34 @@ describe('deleting', () => {
     await removeButton().trigger('click')
     await flushPromises()
     expect(mastersApi.deleteMyDocument).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    {
+      name: 'deleted elsewhere (404)',
+      refusal: new ApiResponseError(404, 'Document not found', 'document_not_found'),
+      now: [SENT],
+      pick: null,
+      words: 'education.viewer.gone',
+    },
+    {
+      name: 'sent elsewhere (409)',
+      refusal: new ApiResponseError(409, 'Locked', 'documents_locked'),
+      now: [SENT, doc('draft', { status: 'on_review' })],
+      pick: 'draft',
+      words: 'masterScreens.masterApply.document.failed',
+    },
+  ])('one $name is read again and offered no more', async ({ refusal, now, pick: left, words }) => {
+    await open()
+    await pick('Diploma draft')
+    vi.mocked(mastersApi.deleteMyDocument).mockRejectedValueOnce(refusal)
+    vi.mocked(mastersApi.getMyDocuments).mockResolvedValue({ documents: now })
+    await removeButton().trigger('click')
+    await flushPromises()
+    expect(mastersApi.getMyDocuments).toHaveBeenCalledTimes(2)
+    expect(removeButton().exists()).toBe(false)
+    expect(picked()).toBe(left)
+    expect(prop('busy')).toBe(false)
+    expect(wrapper.text()).toContain(words)
   })
 })
