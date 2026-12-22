@@ -19,6 +19,27 @@
     "masterScreens.masterApply.document.tooMany",
     "masterScreens.masterApply.document.failed",
     "console.settings.values.field.education_document_required.label",
-    "console.settings.values.field.education_documents_public.label"
+    "console.settings.values.field.education_documents_public.label",
+    "education.title",
+    "education.status.verified",
+    "education.status.onReview",
+    "education.mine.list",
+    "education.mine.none",
+    "education.mine.support",
+    "education.mine.hint.none",
+    "education.mine.hint.review",
+    "education.mine.hint.verified",
+    "education.mine.hint.partial",
+    "education.viewer.slides",
+    "education.viewer.gone",
+    "education.viewer.unreadable",
+    "education.admin.none",
+    "education.admin.add",
+    "education.admin.verify",
+    "education.admin.unverify",
+    "education.admin.pickFile",
+    "education.admin.replace",
+    "education.admin.replacing",
+    "education.admin.removeConfirm"
   ]
 }

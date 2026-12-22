@@ -266,6 +266,7 @@ export const SWEEP: Record<string, SweepRow> = {
   'master-security': { path: '/master/profile/security', roles: M },
   'master-notifications': { path: '/master/profile/notifications', roles: M },
   'master-timezone': { path: '/master/profile/timezone', roles: M },
+  'master-education': { path: '/master/profile/education', roles: M },
   'master-support': { path: '/master/support', roles: M },
   'master-messages': { path: '/master/messages', roles: M },
   'master-chat': { path: '/master/messages/:id', roles: M, params: { id: 'chatThreadId' } },

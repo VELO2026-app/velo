@@ -9,14 +9,14 @@
               directions and the counters the list carries (schools,
               practices, students, payout);
     right  -- the verdict card while the application is pending (approve /
-              reject with a reason), the profile as editable rows, the topics
+              reject with a reason), the education documents
+              (MasterDocumentsCard, FE-406), the profile as editable rows, the topics
               (MasterTopicsCard, FE-382), and for a verified master the rights
               and the revoke card.
 
   DATA IS REAL: GET /admin/masters/{id}, always fetched (no instant paint
   from the list). Not on the backend yet, so not here: rating and writing to the
-  master. The education documents are in the answer (BE-137) and have no screen
-  here yet (FE-406).
+  master.
 
   A verified master has the actions card (FE-451): create a practice for them
   and copy their link into their students (BE-373), for a role that manages
@@ -136,6 +136,7 @@
             }}<strong>{{ masterStatusLabel(master.master_status) }}</strong>
           </p>
         </ConsoleCard>
+        <MasterDocumentsCard :master="master" :readonly="!canManage" />
         <MasterActionsCard v-if="isVerified && canManage" :master-id="master.id" />
         <MasterProfileForm :master="master" :readonly="!canManage" />
         <MasterTopicsCard :master="master" :readonly="!canManage" />
@@ -178,6 +179,7 @@ import { VAvatar, VButton, VEmptyState, VLoader, VSegment } from '@/components/u
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import MasterActionsCard from '@/components/console/people/MasterActionsCard.vue'
+import MasterDocumentsCard from '@/components/console/people/MasterDocumentsCard.vue'
 import MasterMonthTiles from '@/components/console/people/MasterMonthTiles.vue'
 import MasterProfileForm from '@/components/console/people/MasterProfileForm.vue'
 import MasterReviewCard from '@/components/console/people/MasterReviewCard.vue'
