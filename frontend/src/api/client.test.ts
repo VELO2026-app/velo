@@ -87,6 +87,47 @@ describe('request() request id suffix (W29-trimmed)', () => {
   })
 })
 
+// FE-192: a `{detail}` body is FastAPI's shape for every status, not only a
+// 422 -- a 502 from a service that did not answer is not a typing mistake.
+describe('the code of a {detail} refusal follows its status (FE-192)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('names a 422 validation_error', async () => {
+    stubFetch(422, { detail: [{ loc: ['body', 'x'], msg: 'field required', type: 'missing' }] })
+    const err = await captureError()
+    expect(err.code).toBe('validation_error')
+    expect(err.validation).toHaveLength(1)
+  })
+
+  it.each([500, 502, 503])(
+    'names a %i with a string detail service_unavailable',
+    async (status) => {
+      stubFetch(status, { detail: 'Notification service is unavailable' })
+      const err = await captureError()
+      expect(err.code).toBe('service_unavailable')
+      expect(err.validation).toBeUndefined()
+    },
+  )
+
+  it('leaves another 4xx unknown, so the caller keeps its own text', async () => {
+    stubFetch(404, { detail: 'Not Found' })
+    const err = await captureError()
+    expect(err.code).toBe('unknown')
+  })
+
+  it('shows the service phrase for a 5xx and the typing phrase for a 422', async () => {
+    const { extractApiError } = await import('@/composables/useApiError')
+    stubFetch(502, { detail: 'Notification service is unavailable' })
+    expect(extractApiError(await captureError(), 'fallback')).toBe(
+      'Сервис временно недоступен. Попробуйте позже',
+    )
+    stubFetch(422, { detail: [{ loc: ['body', 'x'], msg: 'bad', type: 'value_error' }] })
+    expect(extractApiError(await captureError(), 'fallback')).toBe('Проверьте введённые данные')
+  })
+})
+
 // FE-282: the email doors (BE-271) put more into a refusal -- the wait of a
 // 429 in Retry-After, the tries left after a wrong code in the body.
 describe('a refusal carries its wait and its extra fields (FE-282)', () => {

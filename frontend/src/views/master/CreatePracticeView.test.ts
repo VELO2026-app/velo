@@ -1100,7 +1100,7 @@ describe('CreatePracticeView', () => {
       await fillMinimalForm()
       choose(selectByPlaceholder('Вид практики'), 'hatha')
       typeInto(inputByPlaceholder('Максимум мест'), '12')
-      typeInto(textareaByPlaceholder('Расскажите подробее о вашей практике'), 'Описание')
+      typeInto(textareaByPlaceholder('Расскажите подробнее о вашей практике'), 'Описание')
       typeInto(textareaByPlaceholder('Противопоказания'), 'Травмы спины')
       typeInto(textareaByPlaceholder('Что подготовить'), 'Коврик')
       // T-35: the CONNECTION section (a manual Zoom URL) is gone from this
@@ -2564,7 +2564,7 @@ describe('CreatePracticeView', () => {
       expect(selectByPlaceholder('Уровень сложности')?.value).toBe('medium')
       expect(selectByPlaceholder('Длительность')?.value).toBe('90')
       expect(inputByPlaceholder('Максимум мест')?.value).toBe('8')
-      expect(textareaByPlaceholder('Расскажите подробее о вашей практике')?.value).toBe(
+      expect(textareaByPlaceholder('Расскажите подробнее о вашей практике')?.value).toBe(
         'Из шаблона',
       )
       expect(textareaByPlaceholder('Противопоказания')?.value).toBe('Нет')

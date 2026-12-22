@@ -134,6 +134,11 @@
               </div>
             </div>
             <div class="mp-card__meta">
+              <!-- FE-192: a draft stays in this list after its date has passed
+                   (it sits under today); the mark tells it from a published one. -->
+              <VBadge v-if="p.status === 'draft'" variant="warning">{{
+                t('practice.status.draft')
+              }}</VBadge>
               <span class="mp-stat"><IconGroup :size="16" /> {{ participantsLabel(p) }}</span>
               <span v-if="checkinLabel(p)" class="mp-stat"
                 ><IconCheckin :size="16" /> {{ checkinLabel(p) }}</span
@@ -260,7 +265,14 @@ import { useDayStrip } from '@/composables/useDayStrip'
 import { useRoute, useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import WeekStrip from '@/components/shared/WeekStrip.vue'
-import { VButton, VLoader, VEmptyState, VSegmentTrack, VRatingBadges } from '@/components/ui'
+import {
+  VBadge,
+  VButton,
+  VLoader,
+  VEmptyState,
+  VSegmentTrack,
+  VRatingBadges,
+} from '@/components/ui'
 import {
   IconPlus,
   IconPlusFilled,
@@ -687,6 +699,7 @@ onMounted(() => {
 .mp-card__meta {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2) var(--space-4);
   margin-top: var(--space-3);
   font-size: var(--velo-fs-14);

@@ -40,6 +40,17 @@ beforeAll(() => {
 })
 
 describe('methodChipFor -- stored string -> icon + short label', () => {
+  it('a stored catalog value reads as its row, icon included (FE-192)', () => {
+    expect(methodChipFor('meditation — silence')).toEqual({
+      icon: IconMeditation,
+      label: 'Молчания',
+    })
+    expect(methodChipFor('breathwork')).toEqual({
+      icon: IconBreathwork,
+      label: 'Дыхательные практики',
+    })
+  })
+
   it('«Медитация — Медитация молчания»: direction word stripped from the style', () => {
     const chip = methodChipFor('Медитация — Медитация молчания')
     expect(chip.icon).toBe(IconMeditation)

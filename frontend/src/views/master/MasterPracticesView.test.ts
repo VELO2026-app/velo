@@ -704,6 +704,27 @@ describe('MasterPracticesView', () => {
       expect(cardTitles()).toEqual(['Старый черновик'])
     })
 
+    it('FE-192: a draft card carries the «Черновик» mark, a published one does not', async () => {
+      const staleDraft = practice('u-stale-draft', {
+        title: 'Старый черновик',
+        status: 'draft',
+        scheduled_at: '2026-07-01T09:00:00Z',
+      })
+      const published = practice('u-published', {
+        title: 'Опубликованная',
+        status: 'scheduled',
+        scheduled_at: '2026-07-20T15:00:00Z',
+      })
+      mockBucketedPractices([staleDraft, published])
+      mount()
+      await flush()
+
+      const mark = (title: string) =>
+        tidy(cardTitled(title).querySelector('.v-badge')?.textContent ?? '')
+      expect(mark('Старый черновик')).toBe('Черновик')
+      expect(mark('Опубликованная')).toBe('')
+    })
+
     it('A4 V5: the 60s clock drops a card the moment its practice ends, without a re-fetch', async () => {
       // The whole point of `now` being a REACTIVE ref on a 60s interval,
       // mirroring MasterDashboardView's nearestPractices clock test: a master

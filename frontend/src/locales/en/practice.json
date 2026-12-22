@@ -34,7 +34,8 @@
   },
   "practiceCancel": {
     "title": "Cancel the practice?",
-    "notify": "Participants will be notified. Payments are refunded automatically.",
+    "notify": "Participants will be notified.",
+    "refund": "Payments are refunded automatically.",
     "recurring": "This is a recurring practice",
     "keep": "Don't cancel",
     "cancel": "Cancel",

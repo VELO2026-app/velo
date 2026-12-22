@@ -400,10 +400,11 @@ describe('CalendarView', () => {
 
     it('error: shows the generic fallback (unmapped code), and the ordering means error wins over empty (not "Нет практик")', async () => {
       // B8 (PROMPT №747): extractApiError no longer surfaces e.detail at all
-      // -- the old comment's premise is gone. 'service_unavailable' is not a
-      // real backend code, so this lands on the call site's own fallback.
+      // -- the old comment's premise is gone. An unmapped code lands on the
+      // call site's own fallback ('service_unavailable' has a phrase since
+      // FE-192, so the fixture names a code the catalog does not carry).
       vi.mocked(practicesApi.getPractices).mockRejectedValue(
-        new ApiResponseError(503, 'Сервис недоступен', 'service_unavailable'),
+        new ApiResponseError(503, 'Сервис недоступен', 'practices_down'),
       )
       mount()
       await flush()

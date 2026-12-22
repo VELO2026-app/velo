@@ -1038,7 +1038,7 @@ describe('EditPracticeView', () => {
       )
       mountCached(practice({ audience_kind: 'public' }))
       await flush()
-      button('Все ученики')?.click()
+      button('Все мои ученики')?.click()
       choose(selectByLabel('Направление'), 'meditation')
       await flush()
       button('Сохранить')?.click()
@@ -2383,12 +2383,20 @@ describe('EditPracticeView', () => {
       expect(practicesApi.updatePractice).toHaveBeenCalledTimes(1)
     })
 
+    it('FE-192: names the students kind as Create does, «Все мои ученики»', async () => {
+      mountCached(practice({ audience_kind: 'public' }))
+      await flush()
+
+      expect(button('Все мои ученики')).toBeTruthy()
+      expect(button('Все ученики')).toBeUndefined()
+    })
+
     it('a stranded count of ZERO saves silently, no dialog', async () => {
       vi.mocked(practicesApi.previewAudienceChange).mockResolvedValue({ stranded_count: 0 })
       mountCached(practice({ audience_kind: 'public' }))
       await flush()
 
-      button('Все ученики')?.click()
+      button('Все мои ученики')?.click()
       await flush()
       button('Сохранить')?.click()
       await flush()
@@ -2406,7 +2414,7 @@ describe('EditPracticeView', () => {
       mountCached(practice({ audience_kind: 'public' }))
       await flush()
 
-      button('Все ученики')?.click()
+      button('Все мои ученики')?.click()
       await flush()
       button('Сохранить')?.click()
       await flush()
@@ -2427,7 +2435,7 @@ describe('EditPracticeView', () => {
       mountCached(practice({ audience_kind: 'public' }))
       await flush()
 
-      button('Все ученики')?.click()
+      button('Все мои ученики')?.click()
       await flush()
       button('Сохранить')?.click()
       await flush()
@@ -2444,7 +2452,7 @@ describe('EditPracticeView', () => {
       mountCached(practice({ audience_kind: 'public' }))
       await flush()
 
-      button('Все ученики')?.click()
+      button('Все мои ученики')?.click()
       await flush()
       button('Сохранить')?.click()
       await flush()
@@ -2460,7 +2468,7 @@ describe('EditPracticeView', () => {
       mountCached(practice({ audience_kind: 'public' }))
       await flush()
 
-      button('Все ученики')?.click()
+      button('Все мои ученики')?.click()
       await flush()
       button('Сохранить')?.click()
       await flush()
@@ -2477,7 +2485,7 @@ describe('EditPracticeView', () => {
       mountCached(practice({ audience_kind: 'public' }))
       await flush()
 
-      button('Все ученики')?.click()
+      button('Все мои ученики')?.click()
       await flush()
       button('Сохранить')?.click()
       await flush()

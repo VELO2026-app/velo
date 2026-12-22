@@ -167,6 +167,7 @@ import {
 import {
   flattenMethods,
   parseMethods,
+  DISPLAY_PARSE,
   directionLabel,
   resolveStyleLabel,
   customMethodLabel,
@@ -235,7 +236,10 @@ watch(
     if (parsedAtCatalogVersion.value === version && sameSet(flattenMethods(selection), incoming)) {
       return
     }
-    const parsed = parseMethods(incoming)
+    // FE-192: a readonly picker only shows, so a stored catalog value reads
+    // as its row. The editable one keeps the stored reading its caller
+    // compares against (EditProfileView: normalizedCurrent).
+    const parsed = parseMethods(incoming, props.readonly ? DISPLAY_PARSE : {})
     selection.directions = parsed.directions
     selection.styles = parsed.styles
     selection.customEnabled = parsed.customEnabled

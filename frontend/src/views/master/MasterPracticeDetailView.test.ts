@@ -1377,6 +1377,21 @@ describe('MasterPracticeDetailView', () => {
       expect(dialogText()).toContain('Оплаты вернутся автоматически')
     })
 
+    it.each([
+      ['a free practice', { is_free: true, price_cents: 0, current_participants: 4 }],
+      ['a paid practice nobody booked', { current_participants: 0 }],
+    ])('FE-192: %s has no payment to return, so no refund line', async (_name, fields) => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ status: 'scheduled', ...fields }),
+      )
+      mount()
+      await flush()
+      await openDestructive()
+
+      expect(dialogText()).toContain('Участникам будет отправлено уведомление.')
+      expect(dialogText()).not.toContain('Оплаты вернутся')
+    })
+
     it('confirming hits cancelPractice with THIS id and scope «this» for a non-series', async () => {
       routeParams.id = 'p42'
       vi.mocked(practicesApi.getPractice).mockResolvedValue(
