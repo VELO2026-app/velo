@@ -73,6 +73,12 @@ export interface AISummaryResponse {
   generated_at: string
 }
 
+/** A document of the brand's texts/legal/index.json, as it was read. */
+export interface AcceptedDocument {
+  document: string
+  version: string
+}
+
 /** One company event of a master's row (BE-342). */
 export interface AccrualEventLine {
   practice_id: string
@@ -223,6 +229,19 @@ export interface AdminHeldFactsPage {
   total: number
   limit: number
   offset: number
+}
+
+/** Who accepted it. */
+export interface AdminLegalConsentItem {
+  document: string
+  version: string
+  language: string
+  accepted_at: string
+  user_id: string
+  first_name: string | null
+  last_name: string | null
+  email: string | null
+  telegram_username: string | null
 }
 
 /** Response for verify/reject actions. */
@@ -1523,6 +1542,39 @@ export interface KindFigures {
   change_pct: number | null
 }
 
+/** One accepted version of one document. */
+export interface LegalConsentResponse {
+  document: string
+  version: string
+  language: string
+  accepted_at: string
+}
+
+/** POST /api/v1/users/me/legal-consents. */
+export interface LegalConsentsRequest {
+  language: string
+  documents: AcceptedDocument[]
+}
+
+/** Everything the person has accepted, the latest first. */
+export interface LegalConsentsResponse {
+  consents: LegalConsentResponse[]
+}
+
+/** One version of one document somebody accepted. */
+export interface LegalVersionItem {
+  document: string
+  version: string
+  people: number
+  first_accepted_at: string
+  last_accepted_at: string
+}
+
+/** GET /api/v1/admin/legal-consents/versions: by document, the newest version first. */
+export interface LegalVersionsResponse {
+  versions: LegalVersionItem[]
+}
+
 /** A practice with a low check-in rate in the period. */
 export interface LowCheckinPractice {
   id: string
@@ -1967,6 +2019,14 @@ export interface PaginatedGroupMembersResponse {
 /** GET /masters/me/groups/search -- paginated, searchable. */
 export interface PaginatedGroupSearchResponse {
   items: GroupSearchMemberItem[]
+  total: number
+  limit: number
+  offset: number
+}
+
+/** GET /api/v1/admin/legal-consents. */
+export interface PaginatedLegalConsentsResponse {
+  items: AdminLegalConsentItem[]
   total: number
   limit: number
   offset: number

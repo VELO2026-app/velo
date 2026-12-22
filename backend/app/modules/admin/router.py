@@ -24,6 +24,7 @@
 #   - finance/  -- prices and rates, each from a day on (BE-246)
 #   - service_kinds/ -- the catalog of service kinds (BE-318)
 #   - settings/ -- the instance's settings, changed on the fly (BE-360)
+#   - legal/ -- who accepted which legal document (BE-225)
 #   - finance/events_router.py -- the terms of an event for a company (BE-323)
 #   - finance/accruals_router.py -- accruals to masters (BE-249)
 #   - finance/report_router.py -- the month report (BE-250)
@@ -57,6 +58,7 @@ from app.modules.admin.finance.report_router import (  # BE-250
     router as finance_report_router,
 )
 from app.modules.admin.finance.router import router as finance_router  # BE-246
+from app.modules.admin.legal.router import router as legal_router  # BE-225
 from app.modules.admin.masters.documents_router import (  # BE-137
     router as master_documents_router,
 )
@@ -122,6 +124,7 @@ router.include_router(finance_accruals_router)  # BE-249
 router.include_router(finance_report_router)  # BE-250
 router.include_router(service_kinds_router)  # BE-318
 router.include_router(settings_router)  # BE-360
+router.include_router(legal_router)  # BE-225
 
 
 # ---------------------------------------------------------------------------
