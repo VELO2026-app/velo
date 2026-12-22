@@ -135,9 +135,10 @@
             </div>
             <div class="mp-card__meta">
               <!-- FE-192: a draft stays in this list after its date has passed
-                   (it sits under today); the mark tells it from a published one. -->
-              <VBadge v-if="p.status === 'draft'" variant="warning">{{
-                t('practice.status.draft')
+                   (it sits under today); the mark tells it from a published one.
+                   This tab holds draft/scheduled/live, so only a draft gets one. -->
+              <VBadge v-if="statusBadge(p)" :variant="statusBadge(p)!.variant">{{
+                statusBadge(p)!.label
               }}</VBadge>
               <span class="mp-stat"><IconGroup :size="16" /> {{ participantsLabel(p) }}</span>
               <span v-if="checkinLabel(p)" class="mp-stat"
@@ -292,7 +293,11 @@ import { checkinLabel, recurrenceLabel, remainingSessionsLabel } from '@/utils/p
 import { relativeDayCode, formatShortDate, formatTime, dayKeyOf } from '@/utils/format'
 import { localDateKey } from '@/stores/calendar'
 import { clampToToday, shiftDayKey } from '@/utils/dayKeys'
-import { practiceHasEnded } from '@/utils/practiceStatus'
+import {
+  masterPracticeBadge,
+  practiceHasEnded,
+  type PracticeStatusBadge,
+} from '@/utils/practiceStatus'
 import type { PracticeResponse } from '@/api/types'
 
 const route = useRoute()
@@ -340,6 +345,11 @@ const strip = useDayStrip(now, typeof route.query.day === 'string' ? route.query
 // never asked for until the master opens it.
 const upcoming = useMyPractices('upcoming', { enabled: () => activeTab.value === 'upcoming' })
 const past = useMyPractices('past', { enabled: () => activeTab.value === 'past' })
+
+/** The status mark of an upcoming card (utils/practiceStatus, the master's single source). */
+function statusBadge(p: PracticeResponse): PracticeStatusBadge | null {
+  return masterPracticeBadge(p.status)
+}
 
 const upcomingPractices = computed(() =>
   upcoming.practices.value.filter(

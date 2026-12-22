@@ -403,8 +403,8 @@ describe('CalendarView', () => {
       // -- the old comment's premise is gone. An unmapped code lands on the
       // call site's own fallback ('service_unavailable' has a phrase since
       // FE-192, so the fixture names a code the catalog does not carry).
-      vi.mocked(practicesApi.getPractices).mockRejectedValue(
-        new ApiResponseError(503, 'Сервис недоступен', 'practices_down'),
+      vi.mocked(practicesApi.getPractices).mockImplementation(() =>
+        Promise.reject(new ApiResponseError(503, 'Сервис недоступен', 'practices_down')),
       )
       mount()
       await flush()

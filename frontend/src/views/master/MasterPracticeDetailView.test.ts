@@ -1427,6 +1427,38 @@ describe('MasterPracticeDetailView', () => {
       expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p1', 'this')
     })
 
+    it('FE-192: a paid series with nobody on this date names the refund only for «Эту и будущие»', async () => {
+      // The future dates hold bookings this card does not count.
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({
+          status: 'scheduled',
+          practice_type: 'series',
+          recurrence_days: [1, 3],
+          current_participants: 0,
+        }),
+      )
+      mount()
+      await flush()
+      await openDestructive()
+
+      expect(dialogText()).not.toContain('Оплаты вернутся')
+      Array.from(
+        document.body.querySelectorAll<HTMLButtonElement>('.v-modal__overlay [role="radio"]'),
+      )
+        .find((b) => b.textContent?.includes('Эту и будущие'))
+        ?.click()
+      await flush()
+      expect(dialogText()).toContain('Оплаты вернутся автоматически.')
+
+      Array.from(
+        document.body.querySelectorAll<HTMLButtonElement>('.v-modal__overlay [role="radio"]'),
+      )
+        .find((b) => b.textContent?.includes('Только эту'))
+        ?.click()
+      await flush()
+      expect(dialogText()).not.toContain('Оплаты вернутся')
+    })
+
     it('choosing «Эту и будущие» sends scope «this_and_future»', async () => {
       vi.mocked(practicesApi.getPractice).mockResolvedValue(
         practice({ status: 'scheduled', practice_type: 'series', recurrence_days: [1, 3] }),
