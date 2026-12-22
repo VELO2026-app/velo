@@ -42,6 +42,7 @@ function check(files, base = BASE) {
   }
 }
 
+const NO_LEGAL = 'legal/: missing: the instance has no legal documents to show'
 const OK = { 'primer-package.yaml': MANIFEST, 'ui/ru.json': '{"common":{"save":"Принять"}}' }
 const ui = (body) => ({ ...OK, 'ui/ru.json': body })
 const problemsOf = (files) => check(files).problems.join('\n')
@@ -49,7 +50,8 @@ const problemsOf = (files) => check(files).problems.join('\n')
 test('a valid package passes', () => {
   const r = check(OK)
   assert.deepEqual(r.problems, [])
-  assert.deepEqual(r.warnings, [])
+  // BE-225: the one thing this package lacks is legal/, and that refuses nothing.
+  assert.deepEqual(r.warnings, [NO_LEGAL])
 })
 
 test('manifest: missing, bad schema, range instead of point, wrong major, unreadable', () => {
@@ -170,7 +172,8 @@ test('a symlink and an executable file are refused', () => {
 test('dead keys warn, never fail', () => {
   const r = check(ui('{"common":{"save":"Ок","gone":"x"},"extra":{"a":"b"}}'))
   assert.deepEqual(r.problems, [])
-  assert.equal(r.warnings.length, 2)
+  // The two keys, and the absent legal/ (BE-225).
+  assert.equal(r.warnings.length, 3)
   assert.match(r.warnings.join('\n'), /common\.gone: not in the base texts/)
 })
 
@@ -190,7 +193,7 @@ test('the real base texts: an override of every kind of message passes', () => {
     writeFileSync(join(root, 'pkg/ui/ru.json'), JSON.stringify({ dates: { shortMonths: months } }))
     const r = validateTexts(join(root, 'pkg'))
     assert.deepEqual(r.problems, [])
-    assert.deepEqual(r.warnings, [])
+    assert.deepEqual(r.warnings, [NO_LEGAL])
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -207,7 +210,7 @@ const PAYMENTS = {
 test('payments files are kept, never read -- beside ui/ and comms/', () => {
   const r = check({ ...OK, 'comms/templates/ru.yaml': 'x: y', ...PAYMENTS })
   assert.deepEqual(r.problems, [])
-  assert.deepEqual(r.warnings, [])
+  assert.deepEqual(r.warnings, [NO_LEGAL])
 })
 
 test('a package without payments/ passes too: velo does not ask for it', () => {
@@ -269,15 +272,169 @@ test('a symlink or an executable file under payments/ is refused, as under comms
   }
 })
 
-test('the contract: 1.x up to this product minor -- 1.0 and 1.1 pass, 1.2 and 2.0 do not', () => {
-  assert.equal(primer.TEXTS_CONTRACT, '1.1')
+test('the contract: 1.x up to this product minor -- 1.0 to 1.2 pass, 1.3 and 2.0 do not', () => {
+  assert.equal(primer.TEXTS_CONTRACT, '1.2')
   const m = (point) =>
     problemsOf({ ...OK, 'primer-package.yaml': `schema: 1\ncontract: "${point}"\n` })
   assert.equal(m('1.0'), '')
   assert.equal(m('1.1'), '')
+  assert.equal(m('1.2'), '')
   // a 1.0 package may carry payments/: the file list is the gate, not the minor
   assert.deepEqual(check({ ...OK, ...PAYMENTS }).problems, [])
-  assert.match(m('1.2'), /contract "1\.2": this product reads contract 1\.x up to 1\.1/)
+  assert.match(m('1.3'), /contract "1\.3": this product reads contract 1\.x up to 1\.2/)
   assert.match(m('1.10'), /contract "1\.10"/)
-  assert.match(m('2.0'), /reads contract 1\.x up to 1\.1/)
+  assert.match(m('2.0'), /reads contract 1\.x up to 1\.2/)
+})
+
+// -- legal/, contract 1.2 (BE-225) --------------------------------------------
+
+const TERMS = {
+  id: 'terms',
+  set: 'user',
+  version: '0.1',
+  effective_from: '2026-12-22',
+  title: { ru: 'Условия', en: 'Terms' },
+}
+
+/**
+ * A package with one document in two languages; `entry` replaces its fields,
+ * `files` its files (undefined removes one).
+ *
+ * @param {Record<string, unknown>} [entry]
+ * @param {Record<string, string | undefined>} [files]
+ */
+function legal(entry = {}, files = {}) {
+  const all = {
+    ...OK,
+    'primer-package.yaml': 'schema: 1\ncontract: "1.2"\n',
+    'comms/ru.yaml': 'a: b\n',
+    'comms/en.yaml': 'a: b\n',
+    'legal/index.json': JSON.stringify({ documents: [{ ...TERMS, ...entry }] }),
+    'legal/terms/0.1/ru.md': '# Условия\n\n1. **Первое.**\r\n\n- a < b\n',
+    'legal/terms/0.1/en.md': '# Terms\n\nText.\n',
+    ...files,
+  }
+  return check(
+    /** @type {Record<string, string>} */ (
+      Object.fromEntries(Object.entries(all).filter(([, body]) => body !== undefined))
+    ),
+  )
+}
+const legalProblems = (entry, files) => legal(entry, files).problems.join('\n')
+
+test('legal: a document with a text and a title in every language passes, with no warning', () => {
+  assert.deepEqual(legal(), { problems: [], warnings: [] })
+})
+
+test('legal: a package without it passes with a warning, whatever its contract', () => {
+  for (const point of ['1.0', '1.1', '1.2']) {
+    const r = check({ ...OK, 'primer-package.yaml': `schema: 1\ncontract: "${point}"\n` })
+    assert.deepEqual(r, { problems: [], warnings: [NO_LEGAL] })
+  }
+})
+
+test('legal: under a contract older than 1.2 it is refused', () => {
+  for (const point of ['1.0', '1.1'])
+    assert.match(
+      legalProblems({}, { 'primer-package.yaml': `schema: 1\ncontract: "${point}"\n` }),
+      /primer-package\.yaml: legal\/ needs contract "1\.2" or newer/,
+    )
+})
+
+test('legal: the index -- missing, broken, empty, of another shape', () => {
+  const index = (body) => legalProblems({}, { 'legal/index.json': body })
+  assert.match(index(undefined), /legal\/index\.json: missing/)
+  assert.match(index('{'), /legal\/index\.json: not valid JSON/)
+  for (const body of ['', '[]', 'null', '{}', '{"documents":[]}', '{"documents":{}}'])
+    assert.match(index(body), /legal\/index\.json: /, body)
+  assert.match(index(JSON.stringify({ documents: [TERMS], more: 1 })), /with at least one document/)
+  assert.match(index('{"documents":["terms"]}'), /documents\.0: a document is a JSON object/)
+})
+
+test('legal: every field of a document has its form', () => {
+  /** @type {[Record<string, unknown>, RegExp][]} */
+  const cases = [
+    [{ id: 'Terms' }, /documents\.0\.id/],
+    [{ id: '1terms' }, /documents\.0\.id/],
+    [{ id: 'a'.repeat(65) }, /documents\.0\.id/],
+    [{ id: undefined }, /documents\.0\.id/],
+    [{ set: 'admin' }, /documents\.0\.set: one of user, master/],
+    [{ set: undefined }, /documents\.0\.set/],
+    [{ version: '1' }, /documents\.0\.version/],
+    [{ version: '01.0' }, /documents\.0\.version/],
+    [{ version: '1.0.0' }, /documents\.0\.version/],
+    [{ version: 0.1 }, /documents\.0\.version/],
+    [{ effective_from: '2026-02-29' }, /documents\.0\.effective_from/],
+    [{ effective_from: '22.12.2026' }, /documents\.0\.effective_from/],
+    [{ effective_from: undefined }, /documents\.0\.effective_from/],
+    [{ url: 'x' }, /documents\.0: unknown field url/],
+    [{ title: 'Terms' }, /documents\.0\.title: one title per language/],
+    [{ title: { ru: 'У' } }, /documents\.0\.title\.en: missing or empty/],
+    [{ title: { ru: 'У', en: ' ' } }, /documents\.0\.title\.en: missing or empty/],
+    [{ title: { ru: 'У', en: 'T', uk: 'У' } }, /documents\.0\.title\.uk: not a language/],
+    [{ title: { ru: 'У', en: '<b>T</b>' } }, /documents\.0\.title\.en: has markup/],
+    [{ title: { ru: 'У', en: 'a\nb' } }, /documents\.0\.title\.en: a title is one line/],
+    [{ title: { ru: 'У', en: 'a'.repeat(201) } }, /documents\.0\.title\.en: longer than 200/],
+  ]
+  for (const [entry, said] of cases) assert.match(legalProblems(entry), said)
+  // the pair: the edges that pass
+  assert.equal(legalProblems({ effective_from: '2028-02-29', set: 'master' }), '')
+})
+
+test('legal: one version of a document -- the same id twice is refused', () => {
+  const body = JSON.stringify({ documents: [TERMS, { ...TERMS, version: '0.2' }] })
+  const text = legalProblems(
+    {},
+    {
+      'legal/index.json': body,
+      'legal/terms/0.2/ru.md': 'a',
+      'legal/terms/0.2/en.md': 'a',
+    },
+  )
+  assert.match(text, /documents\.1\.id: terms twice/)
+})
+
+test('legal: a text for every language of comms/, and none beside them', () => {
+  assert.match(
+    legalProblems({}, { 'legal/terms/0.1/en.md': undefined }),
+    /legal\/terms\/0\.1\/en\.md: missing/,
+  )
+  assert.match(
+    legalProblems({}, { 'comms/uk.yaml': 'a: b\n' }),
+    /title\.uk: missing or empty\n.*legal\/terms\/0\.1\/uk\.md: missing/,
+  )
+  for (const stray of ['legal/terms/0.1/uk.md', 'legal/terms/0.0/ru.md', 'legal/old/0.1/ru.md'])
+    assert.match(legalProblems({}, { [stray]: 'a' }), /not named by legal\/index\.json/)
+  assert.match(
+    legalProblems({}, { 'comms/ru.yaml': undefined, 'comms/en.yaml': undefined }),
+    /no comms\/<lang>\.yaml to name its languages/,
+  )
+})
+
+test('legal: a file of another name is not of the format', () => {
+  for (const name of [
+    'legal/readme.md',
+    'legal/terms/ru.md',
+    'legal/terms/0.1/ru.html',
+    'legal/terms/1/ru.md',
+    'legal/Terms/0.1/ru.md',
+    'legal/terms/0.1/old/ru.md',
+  ])
+    assert.match(legalProblems({}, { [name]: 'a' }), /not a file of the texts format/, name)
+})
+
+test('legal: a text is Markdown with something in it -- no HTML, no image', () => {
+  const said = (body) => legalProblems({}, { 'legal/terms/0.1/en.md': body })
+  assert.match(said(' \n\n'), /en\.md: empty/)
+  assert.match(said('a <script>x</script>'), /en\.md: has HTML/)
+  assert.match(said('<!-- note -->'), /en\.md: has HTML/)
+  assert.match(said('![logo](https://a.b/c.png)'), /en\.md: has an image/)
+  assert.match(said('a\u0000b'), /en\.md: has a control character/)
+  assert.match(said('a'.repeat(1024 * 1024 + 1)), /en\.md: larger than/)
+  assert.equal(said('\ufeff# T\r\n\r\n[a](https://a.b) ! [1]\r\n'), '')
+})
+
+test('legal: a text that is not UTF-8 is refused', () => {
+  const bad = /** @type {any} */ (Buffer.from([0xcf, 0xf0, 0xe8]))
+  assert.match(legalProblems({}, { 'legal/terms/0.1/ru.md': bad }), /ru\.md: not UTF-8/)
 })

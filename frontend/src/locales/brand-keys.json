@@ -130,6 +130,15 @@
     "user.screens.editProfile.methods.document.none",
     "user.screens.editProfile.methods.document.upload",
     "user.screens.editProfile.methods.document.remove",
-    "user.screens.editProfile.methods.document.consentRequired"
+    "user.screens.editProfile.methods.document.consentRequired",
+    "console.companies.employees.note.label",
+    "console.companies.employees.note.edit",
+    "console.companies.employees.note.editName",
+    "console.companies.employees.note.placeholder",
+    "console.companies.employees.note.erase",
+    "console.companies.employees.note.eraseConfirm",
+    "console.companies.employees.note.saved",
+    "console.companies.employees.note.erased",
+    "console.companies.employees.note.failed"
   ]
 }

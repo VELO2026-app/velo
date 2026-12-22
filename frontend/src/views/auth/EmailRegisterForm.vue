@@ -25,9 +25,9 @@
   - The password lives in this form's state only, while the code step may
     still need it to send the code again: into the request body and nowhere
     else. The code field asks the browser not to fill it in.
-  - Consents (the offer, personal data) are not here yet: the backend has no
-    field for them until BE-225. They join the details step then -- a
-    required checkbox above the submit and its field in register/start.
+  - Consents are not here: there is no account to record them on before the
+    code. They are accepted right after it, before the end of the onboarding
+    (POST /users/me/legal-consents, BE-225; the screen is FE-195).
 
   No mockup (DSGN has none for the email sign-up): kit fields and button in
   the login screen's column, as EmailLoginForm.

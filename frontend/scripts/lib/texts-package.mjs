@@ -9,9 +9,9 @@
 // CLI of the nginx image), the same shape as primer-blank's.
 //
 // THE PACKAGE (contract "1.x" of the VELO texts slot, up to TEXTS_CONTRACT;
-// 1.1 added payments/, BE-310):
+// 1.1 added payments/, BE-310; 1.2 added legal/, BE-225):
 //
-//   primer-package.yaml    block form: `schema: 1`, `contract: "1.1"` -- the
+//   primer-package.yaml    block form: `schema: 1`, `contract: "1.2"` -- the
 //                          contract is a quoted POINT "X.Y" (a range lives
 //                          only in the product's slot); a minor newer than
 //                          this product's is refused: it may carry a section
@@ -28,6 +28,20 @@
 //                          contract for products 8). NOT read here --
 //                          velpay's `validate payments` (its accepts.texts)
 //                          checks it; kept to plain files, as comms/
+//   legal/index.json       the legal documents of the instance (BE-225): for
+//                          each its id, set (user | master), version X.Y,
+//                          effective_from and a title in every language of
+//                          the package. One version of a document: the one in
+//                          force; the texts before it are the package's history
+//   legal/<id>/<version>/<lang>.md
+//                          the text: Markdown, no HTML, no images. One for
+//                          every language of the package, which are its
+//                          comms/<lang>.yaml sheets (comms wants one for each
+//                          language of the instance). The version is in the
+//                          path, so a page that read the index before a
+//                          rollout gets a 404, never the new text under the
+//                          old version. A package without legal/ passes with
+//                          a warning: the instance has no documents to show
 //   README.md, LICENSE     read past
 //
 // Nothing else: any other file, a symlink, an executable file is refused (a
@@ -53,10 +67,10 @@ import fs from 'fs'
 
 /**
  * The texts contract this product reads: its major, every minor up to this
- * one (primer.yaml's slot is `>=1,<1.2`; backend tests/test_primer_env.py
- * holds the two equal). 1.1 added payments/ (BE-310).
+ * one (primer.yaml's slot is `>=1,<1.3`; backend tests/test_primer_env.py
+ * holds the two equal). 1.1 added payments/ (BE-310), 1.2 legal/ (BE-225).
  */
-const TEXTS_CONTRACT = '1.1'
+const TEXTS_CONTRACT = '1.2'
 const CONTRACT_MAJOR = Number(TEXTS_CONTRACT.split('.')[0])
 const CONTRACT_MINOR = Number(TEXTS_CONTRACT.split('.')[1])
 const MANIFEST = 'primer-package.yaml'
@@ -74,6 +88,16 @@ const TOP_FILES = [/^primer-package\.yaml$/, /^README\.md$/, /^LICENSE$/]
 const LANGUAGE_FILE = /^ui\/([a-z]{2,3})\.json$/
 const COMMS_FILE = /^comms\/([A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/
 const PAYMENTS_FILE = /^payments\/([A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/
+const LEGAL_INDEX = 'legal/index.json'
+const LEGAL_MINOR = 2
+// The forms of an id and of a version: the backend records a consent by the
+// same two (backend/app/modules/legal/models.py; its tests hold them equal).
+const LEGAL_ID = /^[a-z][a-z0-9-]{0,63}$/
+const LEGAL_VERSION = /^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$/
+const LEGAL_SETS = ['user', 'master']
+const LEGAL_FIELDS = ['id', 'set', 'version', 'effective_from', 'title']
+const LEGAL_TITLE_MAX_CHARS = 200
+const COMMS_SHEET = /^comms\/([a-z]{2,3})\.yaml$/
 const FORBIDDEN_KEYS = ['__proto__', 'constructor', 'prototype']
 const MARKUP = /<[A-Za-z/!?]/
 // eslint-disable-next-line no-control-regex
@@ -85,6 +109,19 @@ function report(problems, file, where, text) {
 
 function isObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v)
+}
+
+/** legal/<id>/<version>/<lang>.md or the index; false for any other name. */
+function isLegalFile(file) {
+  if (file === LEGAL_INDEX) return true
+  const parts = file.split('/')
+  return (
+    parts.length === 4 &&
+    parts[0] === 'legal' &&
+    LEGAL_ID.test(parts[1]) &&
+    LEGAL_VERSION.test(parts[2]) &&
+    /^[a-z]{2,3}\.md$/.test(parts[3])
+  )
 }
 
 /** A BOM (a Windows editor) is not content. */
@@ -165,13 +202,14 @@ function checkFileNames(files, problems) {
       TOP_FILES.some((pattern) => pattern.test(file)) ||
       LANGUAGE_FILE.test(file) ||
       COMMS_FILE.test(file) ||
-      PAYMENTS_FILE.test(file)
+      PAYMENTS_FILE.test(file) ||
+      isLegalFile(file)
     if (!ok) {
       report(
         problems,
         file,
         '',
-        'not a file of the texts format (primer-package.yaml, ui/<lang>.json, comms/..., payments/...)',
+        'not a file of the texts format (primer-package.yaml, ui/<lang>.json, comms/..., payments/..., legal/index.json, legal/<id>/<version>/<lang>.md)',
       )
     }
   })
@@ -251,6 +289,180 @@ function checkManifest(dir, files, problems) {
         TEXTS_CONTRACT,
     )
   }
+}
+
+/** The minor of the package's contract; -1 when checkManifest refused it. */
+function contractMinor(dir, files) {
+  if (files.indexOf(MANIFEST) < 0) return -1
+  const fields = parseManifest(fs.readFileSync(dir + '/' + MANIFEST, 'utf8')).fields || {}
+  const point = String(fields.contract || '').match(/^"(\d+)\.(\d+)"$/)
+  return point ? Number(point[2]) : -1
+}
+
+/** A day of the calendar, written YYYY-MM-DD. */
+function isDay(value) {
+  const m = typeof value === 'string' ? value.match(/^(\d{4})-(\d{2})-(\d{2})$/) : null
+  if (!m) return false
+  const year = Number(m[1])
+  const month = Number(m[2])
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  return month >= 1 && month <= 12 && Number(m[3]) >= 1 && Number(m[3]) <= days[month - 1]
+}
+
+/** The title of one document: a plain line in every language of the package. */
+function checkLegalTitle(where, title, languages, problems) {
+  if (!isObject(title)) {
+    report(problems, LEGAL_INDEX, where + '.title', 'one title per language: {"ru": "..."}')
+    return
+  }
+  languages.forEach((language) => {
+    const at = where + '.title.' + language
+    const text = title[language]
+    if (typeof text !== 'string' || text.trim() === '') {
+      report(problems, LEGAL_INDEX, at, 'missing or empty')
+    } else if (text.length > LEGAL_TITLE_MAX_CHARS) {
+      report(problems, LEGAL_INDEX, at, 'longer than ' + LEGAL_TITLE_MAX_CHARS + ' characters')
+    } else if (/\n/.test(text)) {
+      report(problems, LEGAL_INDEX, at, 'a title is one line')
+    } else {
+      checkString(LEGAL_INDEX, at, text, problems)
+    }
+  })
+  Object.keys(title).forEach((language) => {
+    if (languages.indexOf(language) < 0) {
+      report(
+        problems,
+        LEGAL_INDEX,
+        where + '.title.' + language,
+        "not a language of the package's comms/: " + languages.join(', '),
+      )
+    }
+  })
+}
+
+/** One text of a document: Markdown with something in it, no HTML, no images. */
+function checkLegalText(dir, file, problems) {
+  if (fs.statSync(dir + '/' + file).size > UI_MAX_BYTES) {
+    report(problems, file, '', 'larger than ' + UI_MAX_BYTES + ' bytes')
+    return
+  }
+  const text = stripBom(fs.readFileSync(dir + '/' + file, 'utf8')).replace(/\r\n/g, '\n')
+  if (text.trim() === '') {
+    report(problems, file, '', 'empty')
+  } else if (text.indexOf('\ufffd') >= 0) {
+    report(problems, file, '', 'not UTF-8')
+  } else if (MARKUP.test(text)) {
+    report(problems, file, '', 'has HTML: a document is Markdown alone')
+  } else if (/!\[/.test(text)) {
+    report(problems, file, '', 'has an image: a document is text')
+  } else if (CONTROL.test(text)) {
+    report(problems, file, '', 'has a control character')
+  }
+}
+
+/** One entry of the index; the texts it names, for the check of what is left over. */
+function checkLegalDocument(entry, where, languages, files, seen, problems) {
+  if (!isObject(entry)) {
+    report(problems, LEGAL_INDEX, where, 'a document is a JSON object')
+    return []
+  }
+  Object.keys(entry).forEach((key) => {
+    if (LEGAL_FIELDS.indexOf(key) < 0) {
+      report(problems, LEGAL_INDEX, where, 'unknown field ' + key)
+    }
+  })
+  const id = entry.id
+  const version = entry.version
+  const idOk = typeof id === 'string' && LEGAL_ID.test(id)
+  const versionOk = typeof version === 'string' && LEGAL_VERSION.test(version)
+  if (!idOk) {
+    report(problems, LEGAL_INDEX, where + '.id', 'a-z, 0-9 and "-", a letter first, up to 64')
+  } else if (seen.indexOf(id) >= 0) {
+    report(
+      problems,
+      LEGAL_INDEX,
+      where + '.id',
+      id + ' twice: one version of a document is in force',
+    )
+  } else {
+    seen.push(id)
+  }
+  if (!versionOk) {
+    report(problems, LEGAL_INDEX, where + '.version', 'a string "X.Y" with no leading zeros')
+  }
+  if (LEGAL_SETS.indexOf(entry.set) < 0) {
+    report(problems, LEGAL_INDEX, where + '.set', 'one of ' + LEGAL_SETS.join(', '))
+  }
+  if (!isDay(entry.effective_from)) {
+    report(problems, LEGAL_INDEX, where + '.effective_from', 'a day YYYY-MM-DD')
+  }
+  checkLegalTitle(where, entry.title, languages, problems)
+  if (!idOk || !versionOk) return []
+  return languages.map((language) => {
+    const file = 'legal/' + id + '/' + version + '/' + language + '.md'
+    if (files.indexOf(file) < 0) {
+      report(problems, file, '', 'missing: a document has a text in every language of the package')
+    }
+    return file
+  })
+}
+
+/** The section legal/ (module header). */
+function checkLegal(dir, files, problems, warnings) {
+  const legal = files.filter((file) => file.indexOf('legal/') === 0)
+  if (legal.length === 0) {
+    warnings.push('legal/: missing: the instance has no legal documents to show')
+    return
+  }
+  const minor = contractMinor(dir, files)
+  if (minor >= 0 && minor < LEGAL_MINOR) {
+    report(
+      problems,
+      MANIFEST,
+      '',
+      'legal/ needs contract "' + CONTRACT_MAJOR + '.' + LEGAL_MINOR + '" or newer',
+    )
+  }
+  if (files.indexOf(LEGAL_INDEX) < 0) {
+    report(problems, LEGAL_INDEX, '', 'missing')
+    return
+  }
+  const languages = files
+    .filter((file) => COMMS_SHEET.test(file))
+    .map((file) => /** @type {RegExpExecArray} */ (COMMS_SHEET.exec(file))[1])
+  if (languages.length === 0) {
+    report(problems, LEGAL_INDEX, '', 'the package has no comms/<lang>.yaml to name its languages')
+    return
+  }
+  // readJson's null is a reported failure, or the document `null`, which is not.
+  const before = problems.length
+  const index = readJson(dir + '/' + LEGAL_INDEX, problems, LEGAL_INDEX)
+  if (problems.length > before) return
+  if (
+    !isObject(index) ||
+    Object.keys(index).join() !== 'documents' ||
+    !Array.isArray(index.documents) ||
+    index.documents.length === 0
+  ) {
+    report(problems, LEGAL_INDEX, '', '{"documents": [...]} with at least one document')
+    return
+  }
+  const seen = []
+  let named = [LEGAL_INDEX]
+  index.documents.forEach((entry, i) => {
+    named = named.concat(
+      checkLegalDocument(entry, 'documents.' + i, languages, files, seen, problems),
+    )
+  })
+  // A name that is not of the format is reported by checkFileNames already.
+  legal.filter(isLegalFile).forEach((file) => {
+    if (named.indexOf(file) < 0) {
+      report(problems, file, '', 'not named by ' + LEGAL_INDEX + ' in a language of the package')
+    } else if (file !== LEGAL_INDEX) {
+      checkLegalText(dir, file, problems)
+    }
+  })
 }
 
 /** The product's languages: <lang>.json files of the base directory, sorted. */
@@ -379,7 +591,7 @@ function readJson(path, problems, file) {
  * (BUILT_IN_DIR when not given).
  *
  * @returns {{ problems: string[], warnings: string[] }} problems refuse the
- *   package; warnings are dead keys
+ *   package; warnings are dead keys and a package without legal/
  */
 function checkTexts(dir, builtIn) {
   const problems = []
@@ -391,6 +603,7 @@ function checkTexts(dir, builtIn) {
     return { problems: problems, warnings: warnings }
   }
   checkManifest(dir, files, problems)
+  checkLegal(dir, files, problems, warnings)
   files
     .filter((file) => LANGUAGE_FILE.test(file))
     .forEach((file) => {

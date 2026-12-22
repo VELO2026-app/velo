@@ -276,7 +276,8 @@ packages:
   # carries payments/.
   # The contract: this frontend reads 1.x up to its own minor,
   # TEXTS_CONTRACT of frontend/scripts/lib/texts-package.mjs (1.1 added
-  # payments/); a newer minor may carry a section this frontend does not
+  # payments/, 1.2 legal/ -- the legal documents, BE-225, which nginx serves
+  # as /texts/legal/ beside the overlays); a newer minor may carry a section this frontend does not
   # know, so the machine refuses it before the rollout. The upper bound moves
   # with TEXTS_CONTRACT; tests/test_primer_env.py holds the two equal.
   # Every instance has its own texts package -- the bare VELO too carries
@@ -285,7 +286,7 @@ packages:
   # is refused before anything is built (seams_check:package-missing,
   # machine v0.1.22) -- a refusal that is right, not one to get round.
   texts:
-    contract: ">=1,<1.2"
+    contract: ">=1,<1.3"
     validate: validate-texts <dir>
     apply: runtime
     mount:
