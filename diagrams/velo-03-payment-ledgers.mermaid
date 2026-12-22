@@ -7,7 +7,7 @@ erDiagram
         uuid id PK
         uuid user_id FK
         decimal amount "positive or negative"
-        enum status "pending|done|cancelled"
+        enum status "pending|done"
         string reason "purchase:practice=456, refund:..."
         text notes
         timestamp created_at
@@ -19,7 +19,7 @@ erDiagram
         uuid practice_id FK "nullable, for frozen tracking"
         decimal amount
         boolean is_frozen "true until practice completed"
-        enum status "pending|done|cancelled"
+        enum status "pending|done"
         string reason "sale:practice=456, commission:practice=456"
         text notes
         timestamp created_at
@@ -28,8 +28,8 @@ erDiagram
     COMPANY_LEDGER {
         uuid id PK
         decimal amount
-        enum type "commission|marketing|refund|withdrawal_fee"
-        enum status "pending|done|cancelled"
+        enum type "commission|marketing|refund|withdrawal_fee|topup|package|request_hold"
+        enum status "pending|done"
         string reason
         timestamp created_at
     }
@@ -42,7 +42,7 @@ erDiagram
         int amount_cents "full price"
         int discount_cents "promo discount"
         int paid_cents "actual paid by user"
-        enum status "pending|completed|cancelled|refunded"
+        enum status "pending|completed|refunded, cancelled is never written"
         timestamp created_at
         timestamp completed_at
     }
@@ -61,7 +61,7 @@ erDiagram
     PRACTICE {
         uuid id PK
         uuid master_id FK
-        enum status "draft|scheduled|live|completed|cancelled"
+        enum status "draft|scheduled|live|completed|cancelled|deleted"
     }
 
     PROMO {

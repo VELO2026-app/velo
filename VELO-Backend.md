@@ -381,8 +381,9 @@ v1.7 каждый item, помимо `booking_id/user_id/status/joined_at/left_a
 
 ```
 POST   /api/v1/practices/{id}/waitlist      -- Встать в очередь
-DELETE /api/v1/practices/{id}/waitlist      -- Выйти из очереди
-GET    /api/v1/practices/{id}/waitlist      -- Список очереди (мастер)
+GET    /api/v1/waitlist/me                  -- Мои записи в очередях
+DELETE /api/v1/waitlist/{id}                -- Выйти из очереди / отказаться от места
+POST   /api/v1/waitlist/{id}/confirm        -- Занять предложенное место
 ```
 
 ### Payments
@@ -763,19 +764,23 @@ await session.refresh(obj)
 
 ### 3.3. State Machine — практики
 
-Переходы статусов практики — только через явные функции в `practices/service.py`.
+Переходы статусов практики — только через явные функции. Каждая блокирует строку
+практики (`FOR UPDATE`) и сама проверяет исходный статус; единой таблицы переходов
+в коде нет. `_VALID_TRANSITIONS` в `practices/service.py` — только переходы через
+PATCH, то есть из `draft`.
 Прямой `setattr(practice, "status", x)` без валидации запрещён.
 
 Допустимые переходы:
 
 ```
-draft      -> scheduled   (мастер публикует)
-scheduled  -> live        (практика началась)
-scheduled  -> cancelled   (отмена)
-live       -> completed   (finalize)
-live       -> cancelled   (отмена)
-completed  -> (финал, нет переходов)
-cancelled  -> (финал, нет переходов)
+draft      -> scheduled   (публикация: update_practice, practices/service.py)
+draft      -> deleted     (удаление черновика: delete_practice, practices/service.py)
+scheduled  -> live        (время начала: auto_start_practice, bookings/service.py)
+scheduled  -> completed   (конец прошёл раньше, чем worker перевёл в live)
+live       -> completed   (время конца: _finalize_practice_core, bookings/service.py)
+scheduled  -> cancelled   (отмена: _cancel_one, practices/cancel_service.py)
+live       -> cancelled   (отмена, там же)
+completed, cancelled, deleted -> (финал, нет переходов)
 ```
 
 ### 3.4. Pydantic PATCH — NOT NULL поля
@@ -1095,7 +1100,7 @@ Telegram-бот мастера с ответом юзеру). Строковое
 
 **И `audit_logs` никто не читает.** Пересчитать:
 `grep -rnE "select\(AuditLog|AuditLog\.__table__" backend/app/ --include=*.py`
-→ **0**, при **36** вызовах `record_audit(`. Пишущий-только стол.
+→ **0**, при десятках вызовов `record_audit(`. Пишущий-только стол.
 
 > **Грепать `select(AuditLog`, а не `AuditLog` — второе ловит докстринги.**
 > Не теория: первая попытка проверить это утверждение дала два вхождения в

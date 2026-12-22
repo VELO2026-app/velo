@@ -29,16 +29,27 @@ flowchart TB
 
     subgraph "STEP 3: Withdrawal"
         REQUEST[Master requests withdrawal<br/>$100]
-        CHECK2{available_amount<br/>>= 100 + fee?}
-        REJECT[Reject: insufficient funds]
+        CHECK2{available >= 100?<br/>the $2 fee is inside the amount}
+        REJECT[Refused: insufficient funds]
 
-        TRANS3[Withdrawal Transaction]
-        ML4[master_ledger: -100<br/>reason: withdrawal:payment=789]
+        TRANS3[Hold Transaction]
+        WD1[withdrawal: pending<br/>amount = 100, fee = 2]
+        ML4[master_ledger: -100, is_frozen = FALSE<br/>master_ledger: +100, is_frozen = TRUE<br/>reason: withdrawal_hold:789]
+        RESULT3[Master Balance:<br/>available -= $100<br/>frozen += $100]
+
+        ADMIN{Admin decides}
+
+        TRANS4[Approve Transaction]
+        ML5[master_ledger: -100, is_frozen = TRUE<br/>reason: withdrawal_approved:789]
         CL2[company_ledger: +2<br/>type: withdrawal_fee]
-        ADMIN[Admin approves:<br/>withdrawal approved, payout = $98]
+        WD2[withdrawal: approved]
         PAYOUT[Manual bank transfer $98]
+        RESULT4[Master Balance:<br/>frozen -= $100]
 
-        RESULT3[Master Balance:<br/>available -= $100]
+        TRANS5[Reject Transaction]
+        ML6[master_ledger: -100, is_frozen = TRUE<br/>reason: withdrawal_rejected:unfreeze:789<br/>master_ledger: +100, is_frozen = FALSE<br/>reason: withdrawal_rejected:restore:789]
+        WD3[withdrawal: rejected]
+        RESULT5[Master Balance:<br/>frozen -= $100<br/>available += $100]
     end
 
     %% Flow
@@ -77,14 +88,26 @@ flowchart TB
     CHECK2 -->|No| REJECT
     CHECK2 -->|Yes| TRANS3
 
+    TRANS3 --> WD1
     TRANS3 --> ML4
-    TRANS3 --> CL2
-    TRANS3 --> ADMIN
-
-    ADMIN --> PAYOUT
-
+    WD1 --> RESULT3
     ML4 --> RESULT3
-    CL2 --> RESULT3
+
+    RESULT3 --> ADMIN
+    ADMIN -->|Approve| TRANS4
+    ADMIN -->|Reject| TRANS5
+
+    TRANS4 --> ML5
+    TRANS4 --> CL2
+    TRANS4 --> WD2
+    ML5 --> RESULT4
+    CL2 --> RESULT4
+    WD2 --> PAYOUT
+
+    TRANS5 --> ML6
+    TRANS5 --> WD3
+    ML6 --> RESULT5
+    WD3 --> RESULT5
 
     %% Styling
     classDef frozen fill:#bbdefb,stroke:#1976d2,stroke-width:2px
@@ -92,12 +115,12 @@ flowchart TB
     classDef transaction fill:#fff9c4,stroke:#f57f17,stroke-width:2px
     classDef decision fill:#ffe0b2,stroke:#e65100,stroke-width:2px
 
-    class ML1,RESULT1 frozen
-    class ML2,ML3,ML4,RESULT2,RESULT3 available
-    class TRANS1,TRANS2,TRANS3 transaction
-    class CHECK,CHECK2 decision
+    class ML1,RESULT1,ML4,ML5,RESULT3,RESULT4 frozen
+    class ML2,ML3,ML6,RESULT2,RESULT5 available
+    class TRANS1,TRANS2,TRANS3,TRANS4,TRANS5 transaction
+    class CHECK,CHECK2,ADMIN decision
 
     %% Notes
-    NOTE1[Frozen: Money waiting for practice<br/>Available: Money ready to withdraw<br/>Commission: 15% charged AFTER practice]
+    NOTE1[Frozen: Money waiting for practice, or held by a pending withdrawal<br/>Available: Money ready to withdraw<br/>Commission: 15% charged AFTER practice]
 
     style NOTE1 fill:#f3e5f5,stroke:#4a148c,stroke-width:2px
