@@ -406,14 +406,20 @@ async def submit_method_change(
     A verified master proposes a new flat method set. It is stored pending
     under data.profile.method_change_request until an admin approves/rejects;
     the live data.profile.methods is NOT changed here. 409
-    method_change_pending if one is already outstanding.
+    method_change_pending if one is already outstanding. document_id -- a
+    document of mine that goes with it (BE-258): a draft is sent by this;
+    404 document_not_found.
 
     Returns the refreshed profile so the caller sees the pending request
     projected on method_change_request.
     """
     user, _profile = master_tuple
     profile = await submit_method_change_request(
-        user.id, body.proposed_methods, session, comment=body.comment,
+        user.id,
+        body.proposed_methods,
+        session,
+        comment=body.comment,
+        document_id=body.document_id,
     )
     await session.flush()
     await session.refresh(profile)

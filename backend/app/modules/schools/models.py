@@ -91,6 +91,10 @@ class SchoolMasterOfferState(enum.StrEnum):
     AWAITING_ANSWER = "awaiting_answer"
 
 
+# The longest note of an admin about a person of a company (BE-392).
+MEMBER_NOTE_LENGTH = 500
+
+
 class School(UUIDMixin, TimestampMixin, Base):
     """A school/community owned by one Master-Curator.
 
@@ -403,6 +407,40 @@ class SchoolBlock(UUIDMixin, Base):
         )
 
 
+class SchoolMemberNote(Base):
+    """What an admin wrote about a person of a company (BE-392): "a relative
+    of Ivan Petrov".
+
+    BY THE PAIR (school, person), not a column of the membership: an
+    exclusion swaps the member row for a block row and a return swaps it back
+    (SchoolBlock), and the note must outlive both. No writer of the
+    memberships touches this table.
+
+    THE ADMIN'S ALONE. It is in no answer to the curator, to the masters or
+    to the person, and it is never written to the school's journal
+    (SchoolEvent), which the curator reads.
+
+    No note is no row: an emptied note is a DELETE. Its one writer is
+    admin/schools/service.py set_employee_note.
+    """
+
+    __tablename__ = "school_member_note"
+
+    school_id: Mapped[UUID] = mapped_column(
+        ForeignKey("school.id", ondelete="CASCADE"), primary_key=True,
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True,
+    )
+    note: Mapped[str] = mapped_column(String(MEMBER_NOTE_LENGTH), nullable=False)
+    updated_by_user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False,
+    )
+
+
 class SchoolInvite(UUIDMixin, Base):
     """A school's ONE reusable join link. Everyone who opens it joins as a
     student.
@@ -421,7 +459,8 @@ class SchoolInvite(UUIDMixin, Base):
     gt27a1b2c3d4 dropped the column and the master rows with it.
 
     Raw token, not a hash: mirrors group_invite's own reasoning -- the link
-    only grants "join this school", is revocable by the curator at any time,
+    only grants "join this school", is revocable by the curator at any time
+    (and changed by an admin, for a company: BE-375),
     and must keep resolving for whoever opens it days later.
     """
 

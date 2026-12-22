@@ -59,6 +59,11 @@ from app.modules.admin.masters.schemas import (
     PaginatedMethodChangeRequestsResponse,
     RevokeMasterAdvisory,
 )
+from app.modules.masters.documents_schemas import (
+    AdminMasterDocumentResponse,
+    admin_document,
+)
+from app.modules.masters.documents_service import documents_by_id
 from app.modules.masters.groups_service import get_or_create_student_invite
 from app.modules.masters.models import MasterProfile
 from app.modules.masters.service import (
@@ -647,6 +652,20 @@ async def list_pending_method_changes(
     query = query.limit(limit).offset(offset)
     rows = (await session.execute(query)).all()
 
+    requests = {
+        profile.user_id: profile.data["profile"]["method_change_request"]
+        for _user, profile in rows
+    }
+    documents = await documents_by_id(
+        session,
+        {UUID(r["document_id"]) for r in requests.values() if r.get("document_id")},
+    )
+
+    def document_of(request: dict) -> AdminMasterDocumentResponse | None:
+        sent = request.get("document_id")
+        row = documents.get(UUID(sent)) if sent else None
+        return None if row is None else admin_document(row)
+
     items = [
         AdminMethodChangeItem(
             user_id=user.id,
@@ -655,13 +674,10 @@ async def list_pending_method_changes(
             last_name=user.last_name,
             avatar_url=user.avatar_url,
             current_methods=profile.data.get("profile", {}).get("methods", []),
-            proposed_methods=profile.data["profile"]["method_change_request"][
-                "proposed_methods"
-            ],
-            comment=profile.data["profile"]["method_change_request"].get("comment"),
-            submitted_at=profile.data["profile"]["method_change_request"][
-                "submitted_at"
-            ],
+            proposed_methods=requests[user.id]["proposed_methods"],
+            comment=requests[user.id].get("comment"),
+            document=document_of(requests[user.id]),
+            submitted_at=requests[user.id]["submitted_at"],
         )
         for user, profile in rows
     ]

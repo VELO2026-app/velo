@@ -3,11 +3,12 @@
 # =============================================================================
 #
 # WHO DOES WHAT:
-#   the person   -- uploads a draft while no application of his is open and he
-#                   is no verified master (LOCKED_STATUSES), deletes a draft,
-#                   reads his own. What is sent is not his to change any more:
-#                   a master's document is replaced by an admin, through
-#                   support (owner's decision).
+#   the person   -- uploads a draft while no application of his is open
+#                   (LOCKED_STATUSES), deletes a draft, reads his own. A
+#                   verified master as well (owner's decision, 22.12.2026):
+#                   his draft goes with a method change-request (BE-258). What
+#                   is sent is not his to change any more: an admin replaces
+#                   it, through support.
 #   the admin    -- sees what was sent, never a draft; marks verified and
 #                   takes the mark back; puts a file in, replaces one, deletes
 #                   one -- in any status of the profile, as he edits the
@@ -46,8 +47,9 @@
 #
 # KNOWN CEILING -- a draft of an application never sent stays.
 #   1. Mechanics: a draft leaves with its owner's deletion or turns into a
-#      sent document with the application. Who uploads and never applies
-#      leaves both the row and the object, MAX_DOCUMENTS of them at most.
+#      sent document with the application or with a method change-request. Who
+#      uploads and sends neither leaves both the row and the object,
+#      MAX_DOCUMENTS of them at most.
 #   2. Status: acknowledged by design.
 #   3. Task: none -- no term for a draft is decided (the terms of keeping are
 #      the lawyer's, PM-39).
@@ -62,12 +64,15 @@
 # users/service.py) -> master_documents. The application takes the users row
 # first as well, so an upload, a deletion of a draft and the application of
 # one person go one after another; the profile's row stands the upload against
-# the admin's verdict and the withdrawal, which take that row alone. A mark
-# and a deletion by an admin take the document's row alone.
+# the admin's verdict and the withdrawal, which take that row alone. A method
+# change-request takes the profile's row and then the document's
+# (submit_document). A mark and a deletion by an admin take the document's
+# row alone.
 #
 # PERSONAL DATA: neither the caption nor the file's name goes to the log or
 # the audit -- ids only. The name is not kept at all.
 # =============================================================================
+from collections.abc import Collection
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -102,9 +107,9 @@ MAX_FILE_BYTES = 10 * 1024 * 1024
 # A person's documents, drafts included.
 MAX_DOCUMENTS = 20
 
-# While the application is open or the person is a master, his documents are
-# the admin's to change.
-LOCKED_STATUSES = frozenset({"pending", "verified"})
+# While the application is open, what it was sent with is all there is: no
+# upload beside it.
+LOCKED_STATUSES = frozenset({"pending"})
 
 # What a file is, by its first bytes -- never by its name or by the type the
 # client declares.
@@ -461,6 +466,33 @@ async def submit_drafts(session: AsyncSession, user_id: UUID) -> None:
         )
         .values(submitted_at=datetime.now(UTC))
     )
+
+
+async def submit_document(
+    session: AsyncSession, user_id: UUID, document_id: UUID,
+) -> None:
+    """A method change-request takes this document of the person's along
+    (BE-258): a draft is sent; one sent before stays as it is, its mark
+    included -- after a refusal the same certificate goes again without a
+    second upload. 404 document_not_found -- no such document of his. The
+    caller holds the profile's row (masters/service.py
+    submit_method_change_request)."""
+    row = await _lock_document(session, user_id, document_id)
+    if row.submitted_at is None:
+        row.submitted_at = datetime.now(UTC)
+
+
+async def documents_by_id(
+    session: AsyncSession, ids: Collection[UUID],
+) -> dict[UUID, MasterDocument]:
+    """The documents that are still there; a deleted one is not in the
+    answer."""
+    if not ids:
+        return {}
+    rows = await session.execute(
+        select(MasterDocument).where(MasterDocument.id.in_(ids))
+    )
+    return {row.id: row for row in rows.scalars()}
 
 
 # ---------------------------------------------------------------------------

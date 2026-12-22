@@ -92,6 +92,7 @@ export type {
   SchoolInvitePreviewSchool,
   SchoolInvitePreviewResponse,
   SchoolInviteResponse,
+  SetEmployeeNoteRequest,
   SchoolLeavePreviewResponse,
   SchoolListResponse,
   SchoolMasterItem,

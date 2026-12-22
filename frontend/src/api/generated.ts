@@ -144,7 +144,7 @@ export interface AdminBookingAttendance {
   attendance_decided_via: string | null
 }
 
-/** One employee of a company, as the admin's list shows them. email -- the account's confirmed address (users.email); null for an account without one: a student who joined while the school was open, one brought back by lifting a block, a master made a student -- the paths that do not ask for an address (BE-316). telegram_username -- the one reader's form (users/helpers.py telegram_username); null when there is none. joined_at -- when the person joined the school; a block carries it over. excluded_at -- when the person was blocked; null for a member. */
+/** One employee of a company, as the admin's list shows them. email -- the account's confirmed address (users.email); null for an account without one: a student who joined while the school was open, one brought back by lifting a block, a master made a student -- the paths that do not ask for an address (BE-316). telegram_username -- the one reader's form (users/helpers.py telegram_username); null when there is none. joined_at -- when the person joined the school; a block carries it over. excluded_at -- when the person was blocked; null for a member. note -- the admins' own words about the person (BE-392), null -- none; nobody but an admin is ever shown it. */
 export interface AdminCompanyEmployee {
   user_id: string
   display_name: string
@@ -153,6 +153,7 @@ export interface AdminCompanyEmployee {
   joined_at: string
   status: AdminEmployeeStatus
   excluded_at: string | null
+  note: string | null
 }
 
 /** POST /admin/practices -- the master's own create body, the same rules (BE-373, owner 15.12: what a master may create, an admin may create for any master), and the master it is for, required. */
@@ -352,6 +353,7 @@ export interface AdminMethodChangeItem {
   current_methods?: string[]
   proposed_methods?: string[]
   comment: string | null
+  document: AdminMasterDocumentResponse | null
   submitted_at: string
 }
 
@@ -1574,7 +1576,7 @@ export interface MasterDocumentListResponse {
   documents: MasterDocumentResponse[]
 }
 
-/** An education document as its owner sees it. status: draft -- uploaded, the application not sent yet; on_review -- sent, or put in by an admin; verified. */
+/** An education document as its owner sees it. status: draft -- uploaded, neither an application nor a method change-request has taken it yet; on_review -- sent, or put in by an admin; verified. */
 export interface MasterDocumentResponse {
   id: string
   title: string
@@ -1750,11 +1752,12 @@ export interface MethodChangeActionResponse {
   status: string
 }
 
-/** Embedded method change-request, projected onto MasterProfileResponse. Stored at data.profile.method_change_request. status is one of "pending" | "rejected" (approved requests are cleared once the master's methods are updated, so the field returns to None). None on the response means the master has no outstanding or recently-rejected request. comment (BE-258): the master's own words to the admin; null -- none, or a request from before the field. */
+/** Embedded method change-request, projected onto MasterProfileResponse. Stored at data.profile.method_change_request. status is one of "pending" | "rejected" (approved requests are cleared once the master's methods are updated, so the field returns to None). None on the response means the master has no outstanding or recently-rejected request. comment (BE-258): the master's own words to the admin; null -- none, or a request from before the field. document_id (BE-258): the document sent with it, as he sent it -- an admin may have deleted it since. */
 export interface MethodChangeRequest {
   status: string
   proposed_methods?: string[]
   comment?: string | null
+  document_id?: string | null
   submitted_at: string
   decided_at?: string | null
   decided_by?: string | null
@@ -1765,6 +1768,7 @@ export interface MethodChangeRequest {
 export interface MethodChangeRequestSubmit {
   proposed_methods: string[]
   comment?: string | null
+  document_id?: string | null
 }
 
 /** One month of the series. */
@@ -2928,6 +2932,11 @@ export interface SessionsClosedResponse {
 /** PUT /admin/masters/{user_id}/documents/{document_id}/verified. */
 export interface SetDocumentVerifiedRequest {
   verified: boolean
+}
+
+/** PUT /api/v1/admin/schools/{school_id}/employees/{user_id}/note. Null, empty or blank erases the note. */
+export interface SetEmployeeNoteRequest {
+  note: string | null
 }
 
 /** Set the mark "refund made", or take it back. */

@@ -474,13 +474,12 @@ async def test_the_invite_link_of_a_school_being_deleted(
 
     On the old code the INSERT failed its FK, the failure was read as a lost
     race, and the re-read of the "winner" was scalar_one() -- NoResultFound,
-    a 500. TWO THINGS NOW STAND IN THE WAY, and this test is red only when
-    both are removed (measured): the ownership lock taken before the INSERT,
-    which makes the request wait for the delete and then find no school;
-    and scalar_one_or_none() behind it. What the second one exists for on
-    its own -- a winner whose link is revoked between its commit and the
-    re-read -- has no async call inside its window to pause at, so no test
-    here reaches it; see the delivery report.
+    a 500. ONE THING STANDS IN THE WAY NOW: the ownership lock taken before
+    the INSERT, which makes the request wait for the delete and then find no
+    school. There used to be a second, the tolerant re-read of a winner
+    behind an IntegrityError; BE-375 removed it with the lost race itself --
+    the link is looked for again under the lock, so no INSERT meets a row
+    (tests/test_be375_company_invite.py).
     """
     s = await _school(client, db_session)
 

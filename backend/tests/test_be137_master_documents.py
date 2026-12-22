@@ -506,12 +506,17 @@ async def test_a_file_lost_or_out_of_reach(
         ("cancelled_by_user", True),
         ("suspended", True),
         ("pending", False),
-        ("verified", False),
+        ("verified", True),
     ],
 )
 async def test_who_uploads_by_the_status_of_his_application(
     client: AsyncClient, bucket: FakeStorage, status: str | None, allowed: bool,
 ) -> None:
+    """A verified master was refused here: BE-137 left his documents to an
+    admin, whole, and nothing he uploaded could go anywhere. The owner's
+    decision of 22.12.2026 opened him the draft: it goes with a method
+    change-request (BE-258). What is sent stays closed to him --
+    test_a_master_sees_his_documents_and_changes_none."""
     who = await _person(client, 5, status=status)
     resp = await _upload(client, who)
     if allowed:

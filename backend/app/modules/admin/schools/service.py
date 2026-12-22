@@ -22,7 +22,12 @@
 # A COMPANY'S EMPLOYEES (BE-315): its students, members and excluded, with
 # their addresses; the exclusion and the binding by mail are writes of the
 # schools module (exclude_company_student, bind_company_student -- its
-# public door for the admin), called from here with the admin's audit.
+# public door for the admin), called from here with the admin's audit. The
+# admins' note about one (BE-392, set_employee_note) is this module's own.
+#
+# A COMPANY'S LINK (BE-375): the school's one invite, got or changed by the
+# schools module's other door for the admin (company_invite,
+# rotate_company_invite), with the audit here.
 #
 # ON THE DUPLICATED PREDICATE. _verified_profile_exists in
 # app/modules/schools/service.py answers exactly the question
@@ -41,7 +46,18 @@
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import Select, case, func, literal, null, or_, select, union_all
+from sqlalchemy import (
+    Select,
+    case,
+    delete,
+    func,
+    literal,
+    null,
+    or_,
+    select,
+    union_all,
+)
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -83,10 +99,13 @@ from app.modules.schools.models import (
     SchoolBlock,
     SchoolMember,
     SchoolMemberKind,
+    SchoolMemberNote,
 )
 from app.modules.schools.service import (
     bind_company_student,
+    company_invite,
     exclude_company_student,
+    rotate_company_invite,
 )
 from app.modules.users.helpers import display_name, telegram_username
 from app.modules.users.models import User
@@ -705,6 +724,16 @@ def _employees(school_id: UUID):
     return union_all(members, blocks).subquery("employees")
 
 
+def _noted(school_id: UUID, employees):
+    """The employees joined to the people and to the notes about them in
+    THIS company: a person may be in two, with a note in each."""
+    return employees.join(User, User.id == employees.c.user_id).outerjoin(
+        SchoolMemberNote,
+        (SchoolMemberNote.school_id == school_id)
+        & (SchoolMemberNote.user_id == employees.c.user_id),
+    )
+
+
 def _employee_query(school_id: UUID):
     employees = _employees(school_id)
     return employees, (
@@ -717,15 +746,16 @@ def _employee_query(school_id: UUID):
             User.last_name,
             User.email,
             User.credentials["telegram_username"],
+            SchoolMemberNote.note,
         )
-        .join(User, User.id == employees.c.user_id)
+        .select_from(_noted(school_id, employees))
     )
 
 
 def _employee_of(row) -> AdminCompanyEmployee:
     (
         user_id, joined_at, status, excluded_at,
-        first_name, last_name, email, username,
+        first_name, last_name, email, username, note,
     ) = row
     return AdminCompanyEmployee(
         user_id=user_id,
@@ -735,6 +765,7 @@ def _employee_of(row) -> AdminCompanyEmployee:
         joined_at=joined_at,
         status=status,
         excluded_at=excluded_at,
+        note=note,
     )
 
 
@@ -750,21 +781,22 @@ async def list_company_employees(
     """A company's employees (BE-315), newest first by the day they joined.
 
     search -- trimmed; empty or blank is no search; case-insensitive, a
-    part of the person's name or of his address, %, _ and the escape
-    character matched as themselves (the search of the schools list,
-    BE-331). status -- members or excluded; not sent, both. total counts
+    part of the person's name, of his address or of the note about him
+    (BE-392), %, _ and the escape character matched as themselves
+    (core/search.py). status -- members or excluded; not sent, both. total counts
     what the search and the status let through. 404 school_not_found, 409
     school_not_closed.
     """
     await _closed_school(session, school_id, lock=False)
     employees, query = _employee_query(school_id)
     clauses: list[ColumnElement[bool]] = []
-    needle = (search or "").strip()
-    if needle:
+    needle = search_needle(search)
+    if needle is not None:
         clauses.append(
             or_(
-                _full_name().icontains(needle, autoescape=True),
-                User.email.icontains(needle, autoescape=True),
+                contains(_full_name(), needle),
+                contains(User.email, needle),
+                contains(SchoolMemberNote.note, needle),
             )
         )
     if status is not None:
@@ -772,8 +804,7 @@ async def list_company_employees(
     total = (
         await session.execute(
             select(func.count())
-            .select_from(employees)
-            .join(User, User.id == employees.c.user_id)
+            .select_from(_noted(school_id, employees))
             .where(*clauses)
         )
     ).scalar_one()
@@ -863,3 +894,130 @@ async def exclude_company_employee(
             data={"user_id": str(user_id)},
             session=session,
         )
+
+
+# KNOWN CEILING -- the note about a person who left cannot be erased.
+#   1. Mechanics: a note is written for an employee of the list, a member or
+#      an excluded one. Who left by himself, was removed by the curator or
+#      became a master of the school is not in the list; the note about him
+#      stays in school_member_note, shown to nobody, until he comes back or
+#      the school or his account is deleted.
+#   2. Status: acknowledged by design.
+#   3. Task: none -- no term of keeping such notes is decided (the terms of
+#      personal data are the lawyer's, PM-39).
+#   4. Unfreeze when: somebody asks to erase a note about a person who is not
+#      in the company's list, or the privacy policy names a term for it.
+#   5. Agreed fix (agreed 22.12.2026): the list shows, by a status of their
+#      own, those who left with a note, and the note is erased by the same PUT.
+#   6. Rejected: letting this writer take a person who left while the list
+#      does not show him -- the admin has no row to press and no way to learn
+#      that the note is there, so it would open a door nobody finds; it comes
+#      with the list, not before it. Deleting the note when the membership
+#      ends -- who left and came back by the link would be back without it,
+#      and nobody would be told that it was lost.
+async def set_employee_note(
+    school_id: UUID,
+    user_id: UUID,
+    note: str | None,
+    admin: User,
+    session: AsyncSession,
+) -> AdminCompanyEmployee:
+    """Write, change or erase (None) the admins' note about an employee
+    (BE-392).
+
+    One statement decides whether anything changes, so of two at once the
+    second waits, stands last and is audited as well; the same note again, or
+    nothing to erase, writes nothing and no audit. The audit names the person
+    and the fact, never the text: it is about somebody's family. The school's
+    journal gets nothing: the curator reads it.
+
+    404 school_not_found, 409 school_not_closed, 404 employee_not_found.
+    """
+    await _closed_school(session, school_id, lock=False)
+    employees, query = _employee_query(school_id)
+    row = (
+        await session.execute(query.where(employees.c.user_id == user_id))
+    ).one_or_none()
+    if row is None:
+        raise NotFoundError("Employee not found", code="employee_not_found")
+    if note is None:
+        changed = await session.scalar(
+            delete(SchoolMemberNote)
+            .where(
+                SchoolMemberNote.school_id == school_id,
+                SchoolMemberNote.user_id == user_id,
+            )
+            .returning(SchoolMemberNote.user_id)
+        )
+    else:
+        written = pg_insert(SchoolMemberNote).values(
+            school_id=school_id,
+            user_id=user_id,
+            note=note,
+            updated_by_user_id=admin.id,
+        )
+        changed = await session.scalar(
+            written.on_conflict_do_update(
+                index_elements=["school_id", "user_id"],
+                set_={
+                    "note": written.excluded.note,
+                    "updated_by_user_id": written.excluded.updated_by_user_id,
+                    "updated_at": func.now(),
+                },
+                where=SchoolMemberNote.note != written.excluded.note,
+            ).returning(SchoolMemberNote.user_id)
+        )
+    if changed is not None:
+        await record_audit(
+            event=(
+                "company_employee_note_erased"
+                if note is None
+                else "company_employee_note_set"
+            ),
+            actor_id=admin.id,
+            actor_type="admin",
+            target_type="school",
+            target_id=school_id,
+            data={"user_id": str(user_id)},
+            session=session,
+        )
+    return _employee_of(row).model_copy(update={"note": note})
+
+
+# -- A company's link (BE-375) --
+
+
+async def _audit_invite(
+    event: str, school_id: UUID, admin: User, session: AsyncSession,
+) -> None:
+    """The fact alone: the token opens the company and is written nowhere."""
+    await record_audit(
+        event=event,
+        actor_id=admin.id,
+        actor_type="admin",
+        target_type="school",
+        target_id=school_id,
+        session=session,
+    )
+
+
+async def get_company_invite(
+    school_id: UUID, admin: User, session: AsyncSession,
+) -> str:
+    """The company's one link, made when there is none; the audit when it
+    was made (schools/service.py company_invite)."""
+    url, created = await company_invite(school_id, session, actor=admin)
+    if created:
+        await _audit_invite("company_invite_created", school_id, admin, session)
+    return url
+
+
+async def change_company_invite(
+    school_id: UUID, admin: User, session: AsyncSession,
+) -> str:
+    """A new link in the place of the old one, with the audit
+    (schools/service.py rotate_company_invite)."""
+    url, change = await rotate_company_invite(school_id, session, actor=admin)
+    if change is not None:
+        await _audit_invite(f"company_invite_{change}", school_id, admin, session)
+    return url

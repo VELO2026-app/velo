@@ -94,6 +94,7 @@ from app.modules.masters.documents_schemas import public_document
 from app.modules.masters.documents_service import (
     count_documents,
     list_public_documents,
+    submit_document,
     submit_drafts,
 )
 from app.modules.masters.invite_models import MasterInvite
@@ -1019,6 +1020,7 @@ async def submit_method_change_request(
     session: AsyncSession,
     *,
     comment: str | None = None,
+    document_id: UUID | None = None,
 ) -> MasterProfile:
     """Record a pending method change-request on the master's profile.
 
@@ -1031,12 +1033,18 @@ async def submit_method_change_request(
     request and gone with it on approval; not in the audit row, which holds
     what was asked for.
 
+    document_id (BE-258): the person's document that goes with it. The
+    request holds the id alone: approved, the request is gone and the document
+    stays the master's; refused, both stay. An admin may delete the document
+    while the request waits -- the request is then without one.
+
     "Already pending" is decided on the row taken under the lock
     (_lock_own_profile, BE-403): a second press waits for the first and
     finds its request.
 
     Raises:
         ConflictError (method_change_pending): a request is already pending.
+        NotFoundError (document_not_found): no such document of his.
     """
     profile = await _lock_own_profile(session, user_id)
     prof = profile.data.get("profile", {})
@@ -1047,6 +1055,9 @@ async def submit_method_change_request(
             code="method_change_pending",
         )
 
+    if document_id is not None:
+        await submit_document(session, user_id, document_id)
+
     # P-03: deepcopy + set_jsonb for safe JSONB mutation.
     new_data = copy.deepcopy(profile.data)
     new_data.setdefault("profile", {})
@@ -1054,6 +1065,7 @@ async def submit_method_change_request(
         "status": "pending",
         "proposed_methods": list(proposed_methods),
         "comment": comment,
+        "document_id": None if document_id is None else str(document_id),
         "submitted_at": datetime.now(UTC).isoformat(),
         "decided_at": None,
         "decided_by": None,
@@ -1067,7 +1079,10 @@ async def submit_method_change_request(
         actor_type="master",
         target_type="master_profile",
         target_id=profile.user_id,
-        data={"proposed_methods": list(proposed_methods)},
+        data={
+            "proposed_methods": list(proposed_methods),
+            **({} if document_id is None else {"document_id": str(document_id)}),
+        },
         session=session,
     )
 
