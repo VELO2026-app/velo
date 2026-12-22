@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      # The machine velo-dev runs: release v0.1.27 (tag at b8d1dfe2), pinned
+      # The machine velo-dev runs: release v0.1.32 (tag at f9b85aac), pinned
       # by its README's recipe -- the tag, the sha256 of its wheel (as the
       # release's SHA256SUMS has it) and of requirements.lock at the tag.
       # v0.1.12 and v0.1.13 added refusals an older pin does not know:
@@ -76,11 +76,25 @@ jobs:
       # policies.limits; v0.1.27 (DM-309) makes every check of a run a
       # switch of the passport's policies.checks. Their requirements.lock is
       # v0.1.22's, byte for byte.
+      # v0.1.28-v0.1.32 (BE-408) keep those rules too: the schemas of
+      # primer.yaml, primer.lock and a package are the same, and the NULLABLE
+      # keys pridem/contract.py adds for the Panel's forms are set by no model
+      # of theirs. v0.1.28 (DM-324, DM-325) adds `declared [<ref>]` and the
+      # passport's product_fit -- the passport against what a commit
+      # declares, before anything is built or stopped; v0.1.29 (DM-326) a
+      # service's version in a test server's passport (rule 20); v0.1.30
+      # (DM-338) a stack's warnings in /health (protocol 1.19), an optional
+      # field -- velo's /health has none; v0.1.31 (DM-325) ends an
+      # update with nothing new at nothing_new; v0.1.32 (DM-324) has declared
+      # say each service's release. The machine's three new stacks
+      # (pridem-declared, pridem-fit, pridem-same) fall under the prefix no
+      # product may take (contract 3 rule 67). Their requirements.lock is
+      # v0.1.22's, byte for byte.
       # RULE: this pin is raised by a delivery on every machine release that
       # velo-dev gets (velo-dev updates by its Panel's button, not by this
       # file), so a green CI keeps meaning "the box takes this commit".
-      PRIDEM_TAG: v0.1.27
-      PRIDEM_WHEEL_SHA256: "118de235470edfe1f570a5d191951cdaa9bc13288739675028f1aff7bd8360c5"
+      PRIDEM_TAG: v0.1.32
+      PRIDEM_WHEEL_SHA256: "2ffa3823fbb578b8060757f9d14a859881855e91b610369377ab640a10f6eac6"
       PRIDEM_LOCK_SHA256: "a58fcf190835bda62bd2bd8c2bf875a824137de2bb105c8bfefbe8bea024d7b8"
     steps:
       - uses: actions/checkout@v7
