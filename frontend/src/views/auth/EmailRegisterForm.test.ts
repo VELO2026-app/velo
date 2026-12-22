@@ -96,7 +96,7 @@ describe('EmailRegisterForm -- the details', () => {
     expect(password.attributes('autocomplete')).toBe('new-password')
     expect(fieldError(w, password)).toBe('От 10 до 256 знаков. Слишком простой пароль не подойдёт.')
     expect(document.activeElement).toBe(nameField(w).element)
-    // Consents wait for BE-225: no checkbox yet.
+    // Consents are accepted once there is an account (BE-225): no checkbox here.
     expect(w.find('input[type="checkbox"]').exists()).toBe(false)
   })
 

@@ -467,6 +467,9 @@ def test_the_texts_package_is_mounted_whole_where_nginx_serves_its_ui() -> None:
     conf = (FRONTEND / "nginx.conf").read_text(encoding="utf-8")
     aliases = re.findall(r"location /texts/ui/ \{\s*alias ([^;]+);", conf)
     assert aliases == [front[0]["path"] + "/ui/"], aliases
+    # BE-225: the legal documents, the same mount's legal/.
+    legal = re.findall(r"location /texts/legal/ \{\s*alias ([^;]+);", conf)
+    assert legal == [front[0]["path"] + "/legal/"], legal
 
 
 def test_the_texts_validate_is_a_command_of_the_frontend_image() -> None:

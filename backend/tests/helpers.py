@@ -60,6 +60,7 @@ from app.core.instance_settings import read_instance_settings
 from app.modules.auth.models import MiniAppSignatureSeen
 from app.modules.bookings.models import Booking
 from app.modules.diary.models import Checkin, DiaryEvent, Feedback, Reflection
+from app.modules.legal.models import LegalConsent
 from app.modules.masters.documents_models import MasterDocument
 from app.modules.masters.groups_models import (
     GroupInvite,
@@ -155,8 +156,8 @@ async def _settle_band_users(
         address (ck_users_password_needs_email, BE-271).
 
     The caller deletes the rows that reference users first: of the tables
-    that point at users, user_ledger, master_ledger and purchases
-    RESTRICT the delete, the rest CASCADE or SET NULL."""
+    that point at users, user_ledger, master_ledger, purchases and
+    legal_consents (BE-225) RESTRICT the delete, the rest CASCADE or SET NULL."""
     band = _band_users_clause(ranges)
     await session.execute(
         delete(User).where(band, User.telegram_id.is_(None))
@@ -645,6 +646,10 @@ async def full_cleanup_range(
     # a file that keeps its users keeps no document of theirs.
     await session.execute(
         delete(MasterDocument).where(MasterDocument.user_id.in_(user_ids_subq))
+    )
+    # legal_consents  FK -> users.id (RESTRICT). BE-225.
+    await session.execute(
+        delete(LegalConsent).where(LegalConsent.user_id.in_(user_ids_subq))
     )
 
     # -----------------------------------------------------------------------
