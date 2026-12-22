@@ -85,6 +85,11 @@ _stub_omit_join_url: bool = False
 # in a try/finally that restores `"normal"`; never set outside a test.
 _stub_recording_passcode: str = "normal"  # "normal" | "password_field" | "missing"
 
+# BE-407 (test-only knob, same shape as the two above): the meetings the
+# stub's "live meetings of the user" answers with -- empty, Zoom free, by
+# default. A test sets it to a list of meeting dicts and restores [].
+_stub_live_meetings: list[dict] = []
+
 
 class ZoomAPIError(Exception):
     """Raised on any non-2xx response or network failure from the Zoom API.
@@ -262,6 +267,10 @@ def _stub_response(method: str, path: str, json_body: dict | None) -> Any:
         return {}
     if method == "GET" and "/report/meetings/" in path:
         return {"participants": []}
+    # BE-407: the user's live meetings -- "/users/me/meetings" has no
+    # "/meetings/" in it, so the checks below would not take it anyway.
+    if method == "GET" and path == "/users/me/meetings":
+        return {"meetings": list(_stub_live_meetings)}
     # Standalone F4: the host's ZAK. "/users/{id}/token" shares no substring
     # with any /meetings path, so its place in this chain is free.
     if method == "GET" and path.startswith("/users/") and path.endswith("/token"):
@@ -368,6 +377,29 @@ async def create_meeting(
             },
         },
     )
+
+
+async def list_live_meetings() -> list[dict]:
+    """The meetings of the S2S-app's own user that are running now
+    (GET /users/me/meetings?type=live) -- BE-407's check of the one licence
+    before a session is moved to Zoom. VELO and GooDo make their meetings
+    under that one user (owner, 22.12), so a meeting of either is here.
+
+    Zoom's own caveat (its developer forum): a meeting with only its host
+    in it, and an instant meeting, may be missing from the list. The caller
+    adds its own meetings running by the database (practices/
+    meeting_handover.py zoom_licence_busy, whose KNOWN CEILING names the
+    rest). One page of up to 300: one licence runs one meeting at a time.
+    """
+    body = await _request(
+        "GET",
+        "/users/me/meetings",
+        params={"type": "live", "page_size": 300},
+    )
+    meetings = body.get("meetings") if isinstance(body, dict) else None
+    if not isinstance(meetings, list):
+        raise ZoomAPIError("Zoom's live meetings are not of the form")
+    return [m for m in meetings if isinstance(m, dict)]
 
 
 async def patch_meeting(*, zoom_meeting_id: str, start_time_iso: str) -> None:

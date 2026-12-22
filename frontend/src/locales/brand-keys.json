@@ -119,6 +119,8 @@
     "education.admin.pickFile",
     "education.admin.replace",
     "education.admin.replacing",
-    "education.admin.removeConfirm"
+    "education.admin.removeConfirm",
+    "console.settings.instance.option.meet.title",
+    "console.settings.instance.option.meet.hint"
   ]
 }

@@ -226,7 +226,10 @@ def test_every_listed_type_is_declared_and_the_acts_are_the_curators() -> None:
     list, and a cancellation revokes them through it. The admin's
     cancellation (practice.cancelled_by_admin) is held apart, beside the
     curator's, in PRACTICE_STATE_TYPES only: in the revoked list it would
-    revoke itself."""
+    revoke itself. BE-407 added the word to the people of a session moved
+    to Zoom (practice.moved_to_zoom): the set without it was right while no
+    session moved; a cancellation makes an undelivered "it goes on in Zoom"
+    stale, so the set names it."""
     declared = set(yaml.safe_load((_PROFILE / "types.yaml").read_text())["types"])
     for types in (BOOKING_STATE_TYPES, CANCELLATION_REVOKES, PRACTICE_STATE_TYPES):
         assert set(types) <= declared
@@ -268,6 +271,7 @@ def test_every_listed_type_is_declared_and_the_acts_are_the_curators() -> None:
         "practice.edited_by_admin",
         "practice.deleted_by_admin",
         "practice.one_on_one_assigned",
+        "practice.moved_to_zoom",
     }
 
 

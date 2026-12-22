@@ -817,7 +817,7 @@ async def test_booked_student_gets_their_own_personal_link(
 
     body = await _resolve(client, practice_id, student["session_token"])
 
-    assert body == {"kind": "personal", "platform": "zoom"}
+    assert body == {"kind": "personal", "platform": "zoom", "meeting_fallback": False}
     resolution = await _resolve_in_service(
         db_session, practice_id, student["user"]["id"],
     )
@@ -863,7 +863,7 @@ async def test_confirmed_booking_without_a_join_url_is_unavailable_not_guest(
 
     body = await _resolve(client, practice_id, student["session_token"])
 
-    assert body == {"kind": "unavailable", "platform": "zoom"}
+    assert body == {"kind": "unavailable", "platform": "zoom", "meeting_fallback": False}
 
 
 @pytest.mark.asyncio
@@ -913,7 +913,7 @@ async def test_cancelled_booking_gets_the_guest_link(
 
     body = await _resolve(client, practice_id, student["session_token"])
 
-    assert body == {"kind": "guest", "platform": "zoom"}
+    assert body == {"kind": "guest", "platform": "zoom", "meeting_fallback": False}
     resolution = await _resolve_in_service(
         db_session, practice_id, student["user"]["id"],
     )
@@ -938,7 +938,7 @@ async def test_user_with_no_booking_at_all_gets_the_guest_link(
 
     body = await _resolve(client, practice_id, stranger["session_token"])
 
-    assert body == {"kind": "guest", "platform": "zoom"}
+    assert body == {"kind": "guest", "platform": "zoom", "meeting_fallback": False}
     resolution = await _resolve_in_service(
         db_session, practice_id, stranger["user"]["id"],
     )
@@ -962,7 +962,7 @@ async def test_guest_without_a_minted_link_is_guest_with_null_url_not_failed(
 
     body = await _resolve(client, practice_id, stranger["session_token"])
 
-    assert body == {"kind": "guest", "platform": "zoom"}
+    assert body == {"kind": "guest", "platform": "zoom", "meeting_fallback": False}
     resolution = await _resolve_in_service(
         db_session, practice_id, stranger["user"]["id"],
     )
@@ -985,7 +985,7 @@ async def test_owner_gets_host_when_the_meeting_is_active(
 
     body = await _resolve(client, practice_id, master["session_token"])
 
-    assert body == {"kind": "host", "platform": "zoom"}
+    assert body == {"kind": "host", "platform": "zoom", "meeting_fallback": False}
 
 
 @pytest.mark.asyncio
@@ -1066,7 +1066,7 @@ async def test_owner_on_a_cancelled_practice_is_cancelled_not_host(
 
     body = await _resolve(client, practice_id, master["session_token"])
 
-    assert body == {"kind": "cancelled", "platform": "zoom"}
+    assert body == {"kind": "cancelled", "platform": "zoom", "meeting_fallback": False}
 
 
 @pytest.mark.asyncio
@@ -1090,7 +1090,7 @@ async def test_booked_student_on_a_create_failed_meeting_is_failed_not_pending(
 
     body = await _resolve(client, practice_id, student["session_token"])
 
-    assert body == {"kind": "failed", "platform": "zoom"}
+    assert body == {"kind": "failed", "platform": "zoom", "meeting_fallback": False}
 
 
 @pytest.mark.asyncio

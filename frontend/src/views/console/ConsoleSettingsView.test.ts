@@ -21,6 +21,7 @@ import * as accessApi from '@/api/adminAccess'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { __resetAdminDemoForTest } from '@/components/console/settings/adminAccessDemo'
 import { applyInstanceConfig, OPTION_NAMES } from '@/platform/instance'
+import brandKeysFile from '@/locales/brand-keys.json'
 import { CONSOLE_MODULES } from '@/utils/console/modules'
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), info: vi.fn(), success: vi.fn() }))
@@ -545,7 +546,21 @@ describe('ConsoleSettingsView', () => {
     expect(panel?.querySelector('button, input, select')).toBeNull()
   })
 
+  // BE-372: an option whose labels a brand writes (owner, 22.12: what
+  // differs between instances lives in the brands) declares both its keys in
+  // locales/brand-keys.json and has none in velo's catalogs; the list comes
+  // from that file, not from a constant of this test.
+  const OPTION_KEY = 'console.settings.instance.option'
+  const brandKeys: string[] = brandKeysFile.keys
+  const brandLabelled = (name: string): boolean =>
+    brandKeys.includes(`${OPTION_KEY}.${name}.title`) ||
+    brandKeys.includes(`${OPTION_KEY}.${name}.hint`)
+
   it('FE-393: every option row reads in words, and the login option reads as always on', async () => {
+    // Until BE-372 every row read in words from velo's catalog. The labels
+    // of an option written by the brands are not there any more: without a
+    // brand package -- this test's build -- such a row shows its keys' paths
+    // (plan decision 26), and every other row still reads in words.
     applyInstanceConfig({ options: { login: 'true' } })
 
     await mount('/admin/settings?tab=instance')
@@ -553,12 +568,19 @@ describe('ConsoleSettingsView', () => {
 
     // A raw key in a row is a label the catalog lacks (the createTestI18n
     // composer renders a missing key as the key itself).
-    for (const row of optionRows()) expect(row).not.toContain('console.settings.instance.option')
+    OPTION_NAMES.forEach((name, index) => {
+      const row = optionRows()[index]
+      if (brandLabelled(name)) expect(row).toContain(`${OPTION_KEY}.${name}.title`)
+      else expect(row).not.toContain(OPTION_KEY)
+    })
     const login = optionRows()[OPTION_NAMES.indexOf('login')]
     expect(login).toMatch(/^Вход в браузере.*всегда включён.*Включена$/)
   })
 
   it('FE-393: en, ru and uk each label every instance option with a title and a hint', () => {
+    // Until BE-372 the catalogs labelled every option. An option written by
+    // the brands (brand-keys.json) is labelled there instead and nowhere in
+    // velo's catalogs; each such option declares both its keys.
     const catalogs = import.meta.glob<{
       console: {
         settings: { instance: { option: Record<string, { title?: string; hint?: string }> } }
@@ -566,9 +588,19 @@ describe('ConsoleSettingsView', () => {
     }>('../../locales/*/admin.json', { eager: true, import: 'default' })
     const locales = Object.keys(catalogs).map((path) => path.split('/').at(-2))
     expect(locales.sort()).toEqual(['en', 'ru', 'uk'])
+    const branded = OPTION_NAMES.filter(brandLabelled)
+    expect(branded).toContain('meet')
+    for (const name of branded) {
+      expect(brandKeys).toContain(`${OPTION_KEY}.${name}.title`)
+      expect(brandKeys).toContain(`${OPTION_KEY}.${name}.hint`)
+    }
     for (const [path, catalog] of Object.entries(catalogs)) {
       const labels = catalog.console.settings.instance.option
       for (const name of OPTION_NAMES) {
+        if (branded.includes(name)) {
+          expect(labels[name], `${path}: ${name} is the brands'`).toBeUndefined()
+          continue
+        }
         expect(labels[name]?.title?.trim(), `${path}: ${name}.title`).toBeTruthy()
         expect(labels[name]?.hint?.trim(), `${path}: ${name}.hint`).toBeTruthy()
       }

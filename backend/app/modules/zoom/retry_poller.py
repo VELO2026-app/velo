@@ -47,6 +47,7 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import wakeup
 from app.core.config import settings
 from app.core.database import get_session_factory
 from app.modules.practices.models import Practice
@@ -96,27 +97,32 @@ async def run_zoom_retry_poller() -> None:
         max_retries=settings.zoom_meeting_create_max_retries,
     )
 
-    while True:
-        try:
-            work_done = await _poll_cycle()
+    # BE-372: a commit that queues work here (a session handed to Zoom, its
+    # registrants pending; a series child's meeting) cuts the sleep short in
+    # this process (core/wakeup.py) -- and the backoff starts over.
+    with wakeup.Alarm(wakeup.ZOOM) as alarm:
+        while True:
+            try:
+                work_done = await _poll_cycle()
 
-            if work_done:
-                interval = base_interval
-            else:
-                interval = min(interval * 2, max_backoff)
+                if work_done:
+                    interval = base_interval
+                else:
+                    interval = min(interval * 2, max_backoff)
 
-        except asyncio.CancelledError:
-            logger.info("zoom_retry_poller_stopped")
-            return
-        except Exception:
-            logger.exception("zoom_retry_poller_error")
-            interval = max_backoff
+            except asyncio.CancelledError:
+                logger.info("zoom_retry_poller_stopped")
+                return
+            except Exception:
+                logger.exception("zoom_retry_poller_error")
+                interval = max_backoff
 
-        try:
-            await asyncio.sleep(interval)
-        except asyncio.CancelledError:
-            logger.info("zoom_retry_poller_stopped")
-            return
+            try:
+                if await alarm.sleep(interval):
+                    interval = base_interval
+            except asyncio.CancelledError:
+                logger.info("zoom_retry_poller_stopped")
+                return
 
 
 # ===================================================================

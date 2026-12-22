@@ -35,7 +35,17 @@ function typed(over: Partial<Record<SettingName, string>>) {
 
 describe('settingGroups', () => {
   it('has a field for every value of the settings, once', () => {
-    expect(ALL.map((f) => f.name).sort()).toEqual(Object.keys(ADMIN_SETTINGS).sort())
+    // Every value had a field here until BE-372 added meeting_platform_start:
+    // the GET shows it, its change has a route of its own (PUT
+    // /admin/settings/meeting-platform, which can move the scheduled
+    // practices too), and its row is FE-448's -- not a field of this form.
+    const ownRoute = ['meeting_platform_start']
+    expect(ALL.map((f) => f.name).sort()).toEqual(
+      Object.keys(ADMIN_SETTINGS)
+        .filter((name) => !ownRoute.includes(name))
+        .sort(),
+    )
+    expect(Object.keys(ADMIN_SETTINGS)).toEqual(expect.arrayContaining(ownRoute))
   })
 
   it('leaves out the money rules of an instance without payments', () => {

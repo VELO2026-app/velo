@@ -387,6 +387,82 @@ async def ensure_host_registrant(
     log_if_link_unavailable(row)
 
 
+async def queue_registrants_for_handover(
+    zoom_meeting: ZoomMeeting,
+    practice: Practice,
+    session: AsyncSession,
+) -> int:
+    """A session handed to Zoom from meet (BE-372, BE-407): every person
+    who must enter it gets a registrant row, PENDING -- the master as the
+    host, every live booking (pending, confirmed) as a student. No HTTP
+    here, the caller's transaction holds the practice's lock: the retry
+    poller's registrant phase registers them with Zoom after the commit
+    (retry_poller.py, the row's role says which names; the poller is woken
+    by the caller, core/wakeup.py). A person who already has a live row of
+    this meeting (a practice born on Zoom and moved to meet and back --
+    its bookings kept their rows) gets none. Returns the rows queued."""
+    holders = set(
+        (
+            await session.execute(
+                select(ZoomRegistrant.user_id).where(
+                    ZoomRegistrant.zoom_meeting_id == zoom_meeting.id,
+                    ZoomRegistrant.status != ZoomRegistrantStatus.CANCELLED.value,
+                )
+            )
+        ).scalars()
+    )
+    queued = 0
+    master = await session.get(User, practice.master_id)
+    if master is not None and master.id not in holders:
+        session.add(
+            ZoomRegistrant(
+                zoom_meeting_id=zoom_meeting.id,
+                user_id=master.id,
+                booking_id=None,
+                role=ZoomRegistrantRole.HOST.value,
+                registration_email=_registration_email_for(master),
+                status=ZoomRegistrantStatus.PENDING.value,
+            )
+        )
+        holders.add(master.id)
+        queued += 1
+    bookings = (
+        await session.execute(
+            select(Booking, User)
+            .join(User, User.id == Booking.user_id)
+            .where(
+                Booking.practice_id == practice.id,
+                Booking.status.in_(
+                    [BookingStatus.PENDING.value, BookingStatus.CONFIRMED.value]
+                ),
+            )
+            .order_by(Booking.created_at.asc())
+        )
+    ).all()
+    for booking, user in bookings:
+        if user.id in holders:
+            continue
+        session.add(
+            ZoomRegistrant(
+                zoom_meeting_id=zoom_meeting.id,
+                user_id=user.id,
+                booking_id=booking.id,
+                role=ZoomRegistrantRole.STUDENT.value,
+                registration_email=_registration_email_for(user),
+                status=ZoomRegistrantStatus.PENDING.value,
+            )
+        )
+        holders.add(user.id)
+        queued += 1
+    await session.flush()
+    logger.info(
+        "zoom_registrants_queued_for_handover",
+        practice_id=str(practice.id),
+        queued=queued,
+    )
+    return queued
+
+
 def _shared_registration_email_for(zoom_meeting: ZoomMeeting) -> str:
     """The exact email sent to Zoom for the shared (no-human) registrant --
     deterministic per meeting, same shape as _registration_email_for's own
@@ -1403,9 +1479,11 @@ class GuestEntry:
     shared_url: str | None = None
 
 
-async def _lets_guests_in(practice: Practice, session: AsyncSession) -> bool:
+async def lets_guests_in(practice: Practice, session: AsyncSession) -> bool:
     """Step 2 of guest_entry (owner decision 72): a company event now, or a
-    free practice open to everyone. Called from guest_entry only."""
+    free practice open to everyone. The one rule for both platforms: Zoom's
+    guest_entry below, and meet's guest entry (meet/entry.py enter_meet_as_
+    guest, BE-410)."""
     if await company_of_event(session, practice) is not None:
         return True
     return practice.is_free and practice.audience_kind == AudienceKind.PUBLIC.value
@@ -1480,7 +1558,7 @@ async def guest_entry(
     """
     if resolution.kind != ZoomEntryKind.GUEST:
         return GuestEntry(GuestEntryKind.NONE)
-    if not await _lets_guests_in(practice, session):
+    if not await lets_guests_in(practice, session):
         return GuestEntry(GuestEntryKind.NONE)
     shared = _https_or_none(resolution.url)
     if guest_naming_open(practice):

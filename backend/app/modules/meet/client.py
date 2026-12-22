@@ -54,12 +54,27 @@ class MeetOffError(RuntimeError):
 
 class MeetUnavailableError(Exception):
     """meet did not give what was asked now: 503, no answer, or an answer
-    not of the contract's form. `reason` names which, for the log."""
+    not of the contract's form. `reason` names which, for the log; `status`
+    is meet's HTTP status where the answer's status decided the outcome
+    (None: no answer, or a 2xx answer whose body is not of the form).
+    """
 
-    def __init__(self, path: str, reason: str) -> None:
+    def __init__(self, path: str, reason: str, status: int | None = None) -> None:
         super().__init__(f"{path}: {reason}")
         self.path = path
         self.reason = reason
+        self.status = status
+
+    @property
+    def meet_is_down(self) -> bool:
+        """Whether this is meet not answering, the case a creation falls
+        back to the next platform on (plan decision 73): no answer, 503, or
+        another 5xx -- not an answer of meet's out of the contract's form
+        with a status below 500 (meet answered; it may have made the
+        meeting)."""
+        if self.reason == "unreachable":
+            return True
+        return self.status is not None and self.status >= 500
 
 
 class MeetRefusalError(Exception):
@@ -136,16 +151,16 @@ async def _request(
     if status in ok:
         if body is None:
             logger.error("meet_body_not_json", path=_route(path), status=status)
-            raise MeetUnavailableError(path, "not_json")
+            raise MeetUnavailableError(path, "not_json", status)
         return status, body
     error = body.get("error") if isinstance(body, dict) else None
     code = error.get("code") if isinstance(error, dict) else None
     if status == 503:
         logger.warning("meet_not_ready", path=_route(path))
-        raise MeetUnavailableError(path, "unavailable")
+        raise MeetUnavailableError(path, "unavailable", status)
     if not isinstance(code, str) or not code:
         logger.error("meet_error_not_of_form", path=_route(path), status=status)
-        raise MeetUnavailableError(path, "error_not_of_form")
+        raise MeetUnavailableError(path, "error_not_of_form", status)
     facts = {k: v for k, v in error.items() if k != "code"}
     raise MeetRefusalError(path, status, code, facts)
 

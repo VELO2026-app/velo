@@ -42,4 +42,5 @@ export const ADMIN_SETTINGS: AdminSettings = {
   master_sees_client_request: false,
   education_document_required: false,
   education_documents_public: false,
+  meeting_platform_start: 'meet',
 }
