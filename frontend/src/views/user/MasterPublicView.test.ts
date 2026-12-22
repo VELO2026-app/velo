@@ -600,6 +600,47 @@ describe('MasterPublicView', () => {
   })
 
   // ===========================================================================
+  describe('education documents (FE-405)', () => {
+    const DOCS = ['d1', 'd2'].map((id) => ({
+      id,
+      title: `Diploma ${id}`,
+      institution: 'KNU',
+      year: 2019,
+      content_type: 'image/jpeg' as const,
+    }))
+    async function open(documents: MasterPublicResponse['education_documents']): Promise<void> {
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(
+        masterProfile({ education_documents: documents }),
+      )
+      vi.mocked(mastersApi.getPublicDocumentFile).mockReturnValue(new Promise(() => {}))
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
+      mount()
+      await flush()
+    }
+    const rows = () => Array.from(host?.querySelectorAll<HTMLElement>('.edu-row') ?? [])
+
+    it('lists them without a status, and a tap opens the scan', async () => {
+      await open(DOCS)
+      expect(content()?.textContent).toContain('education.title')
+      expect(rows().map((row) => row.textContent)).toEqual([
+        'Diploma d1KNU · 2019',
+        'Diploma d2KNU · 2019',
+      ])
+
+      rows()[1]?.querySelector('button')?.click()
+      await flush()
+      expect(mastersApi.getPublicDocumentFile).toHaveBeenCalledExactlyOnceWith('m1', 'd2')
+      expect(document.body.querySelector('.doc-viewer__count')?.textContent).toBe('2 / 2')
+    })
+
+    it('has no section where the answer names none', async () => {
+      await open([])
+      expect(content()?.textContent).not.toContain('education.title')
+      expect(rows()).toEqual([])
+    })
+  })
+
+  // ===========================================================================
   describe('topics (BE-314)', () => {
     function accordionTitles(): string[] {
       return Array.from(content()?.querySelectorAll('.v-accordion__title') ?? []).map(

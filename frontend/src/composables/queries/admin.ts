@@ -96,6 +96,7 @@ import {
   type AdminPromoTypeFilter,
   type UserResponse,
 } from '@/api/admin'
+import type { AdminMasterDocumentResponse } from '@/api/types'
 import { getUserPackages } from '@/api/adminPackages'
 import { getAdminPracticeRecord, getMasterGroupsForAdmin } from '@/api/adminPracticeActs'
 import { getAdminSettings } from '@/api/adminSettings'
@@ -450,6 +451,13 @@ export const ADMIN_INVALIDATES = {
    * answered to the caller; nothing the console shows holds it.
    */
   masterStudentsLink: [],
+  /**
+   * `POST /admin/masters/{id}/documents`, `PUT .../{id}/verified`,
+   * `DELETE .../{id}` (FE-406): a document added, replaced, checked or
+   * deleted -- the master's card, and their public page, which shows the
+   * checked ones.
+   */
+  changeMasterDocuments: [adminKeys.masterAll(), keys.masters.publicAll()],
   /**
    * `POST /admin/masters/invite`: a one-time invite link, answered to the
    * caller; the list of the issued links (api/adminMasterExtras.ts) gains a row.
@@ -1432,6 +1440,21 @@ export function patchAdminMaster(
 ): void {
   const held = queryCache.getQueryData<AdminMasterDetail>(adminKeys.master(userId))
   if (held) queryCache.setQueryData(adminKeys.master(userId), { ...held, ...patch })
+}
+
+/** Change the documents of the held card of a master (see `patchAdminMaster`). */
+export function patchMasterDocuments(
+  queryCache: QueryCache,
+  userId: string,
+  update: (held: AdminMasterDocumentResponse[]) => AdminMasterDocumentResponse[],
+): void {
+  const held = queryCache.getQueryData<AdminMasterDetail>(adminKeys.master(userId))
+  if (held) patchAdminMaster(queryCache, userId, { documents: update(held.documents) })
+}
+
+/** Ask for a master's card again: a refusal said that what is held is out of date. */
+export function refetchAdminMaster(queryCache: QueryCache, userId: string): void {
+  void queryCache.invalidateQueries({ key: adminKeys.master(userId), exact: true })
 }
 
 /**
