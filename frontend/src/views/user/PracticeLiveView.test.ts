@@ -130,6 +130,27 @@ vi.mock('@/api/practices', () => ({
   joinZoomSdk: (...args: Parameters<typeof joinZoomSdk>) => joinZoomSdk(...args),
 }))
 
+/** The call screen of a practice on meet: what it was given, and its exit. */
+const meetCallProps: {
+  current:
+    | (Record<string, unknown> & {
+        prepare: () => Promise<void>
+        onClose: (attended: boolean) => void
+      })
+    | null
+} = { current: null }
+vi.mock('@/views/user/meetCall/MeetCall.vue', async () => {
+  const { h } = await import('vue')
+  const stub = (_: unknown, { attrs }: { attrs: Record<string, unknown> }) => {
+    const camel = Object.fromEntries(
+      Object.entries(attrs).map(([k, v]) => [k.replace(/-(.)/g, (_m, c) => c.toUpperCase()), v]),
+    )
+    meetCallProps.current = camel as unknown as typeof meetCallProps.current
+    return h('div', { 'data-testid': 'call' })
+  }
+  return { __esModule: true, default: Object.assign(stub, { inheritAttrs: false }) }
+})
+
 const openLink = vi.fn()
 const hapticFeedback = vi.fn()
 const platformFlags = { cameraBlocked: false }
@@ -639,23 +660,88 @@ describe('PracticeLiveView', () => {
       expect(enterBtn()).toBeNull()
     })
 
-    // BE-400: a practice on meet has no entry screen here yet (FE-197): the
-    // host and a booked participant both see the existing unavailable state,
-    // and the Zoom SDK is never asked.
-    it.each(['host', 'personal'] as const)(
-      'platform meet, %s: the unavailable state, no «Войти» / «Начать», no SDK',
-      async (kind) => {
+    // FE-197: a practice on meet is entered through our own call screen, never
+    // through the Zoom SDK. The screen itself is covered by e2e/meet-call.spec.ts
+    // and its composables' tests; here it is a double.
+    describe('platform meet', () => {
+      const call = (): HTMLElement | null => document.querySelector('[data-testid="call"]')
+      /** Press the way in and wait for the screen's own chunk. */
+      const openCall = async (label: string): Promise<void> => {
+        buttonByText(label)?.click()
+        await vi.waitFor(() => expect(call()).not.toBeNull())
+      }
+      beforeEach(() => (meetCallProps.current = null))
+
+      it('the button opens the call; the booking is marked only on the way in', async () => {
+        practicesState.selected = practice()
+        bookingsState.bookings = [booking()]
+        resolveEntry.mockResolvedValue({ kind: 'personal', platform: 'meet' })
+        mount()
+        await flush()
+        await openCall('Войти')
+        expect(meetCallProps.current).toMatchObject({ practiceId: 'p1', isHost: false })
+        expect(joinZoomSdk).not.toHaveBeenCalled()
+        expect(joinBooking).not.toHaveBeenCalled()
+        await meetCallProps.current?.prepare()
+        expect(joinBooking).toHaveBeenCalledTimes(1)
+      })
+
+      it('the host opens it as the host, with no booking to mark', async () => {
+        practicesState.selected = practice()
+        bookingsState.bookings = []
+        resolveEntry.mockResolvedValue({ kind: 'host', platform: 'meet' })
+        mount()
+        await flush()
+        await openCall('Начать')
+
+        expect(meetCallProps.current).toMatchObject({ isHost: true })
+        await meetCallProps.current?.prepare()
+        expect(joinBooking).not.toHaveBeenCalled()
+      })
+
+      it.each([
+        ['personal', { name: 'user-feedback', params: { practiceId: 'p1' } }],
+        ['host', { name: 'master-dashboard' }],
+      ])('after the call %s goes on to %o', async (kind, target) => {
         practicesState.selected = practice()
         bookingsState.bookings = [booking()]
         resolveEntry.mockResolvedValue({ kind, platform: 'meet' })
         mount()
         await flush()
+        await openCall(kind === 'host' ? 'Начать' : 'Войти')
+        meetCallProps.current?.onClose(true)
+        expect(push).toHaveBeenCalledWith(target)
+      })
 
-        expect(emptyState()?.textContent).toContain('Вход в Zoom недоступен')
-        expect(enterBtn()).toBeNull()
-        expect(joinZoomSdk).not.toHaveBeenCalled()
-      },
-    )
+      it('closed before the call: back here, with the entry asked anew', async () => {
+        practicesState.selected = practice()
+        bookingsState.bookings = [booking()]
+        resolveEntry.mockResolvedValue({ kind: 'personal', platform: 'meet' })
+        mount()
+        await flush()
+        await openCall('Войти')
+        meetCallProps.current?.onClose(false)
+        await flush()
+        expect(call()).toBeNull()
+        expect(push).not.toHaveBeenCalled()
+        expect(resolveEntry).toHaveBeenCalledTimes(2)
+      })
+
+      // The words of a meet practice live in the brand packages; in a unit
+      // test their keys stand in for them.
+      it.each([
+        ['guest', 'user.screens.meetCall.entry.notBookedHint'],
+        ['unavailable', 'user.screens.meetCall.entry.unavailableText'],
+      ])('%s: explained without a word about Zoom', async (kind, key) => {
+        practicesState.selected = practice()
+        bookingsState.bookings = []
+        resolveEntry.mockResolvedValue({ kind, platform: 'meet' })
+        mount()
+        await flush()
+        expect(emptyState()?.textContent).toContain(key)
+        expect(emptyState()?.textContent).not.toContain('Zoom')
+      })
+    })
 
     it('the resolve call 404s (a well-formed deep link naming a deleted practice): an honest error, NEVER an empty screen', async () => {
       practicesState.selected = practice()

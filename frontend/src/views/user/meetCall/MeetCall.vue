@@ -1,0 +1,604 @@
+<!--
+  VELO Frontend -- MeetCall: the whole screen of a meet call (FE-197)
+
+  Everything from the check of the camera to "the meeting is over", in the
+  instance's own look: the skin's page background stays, the app under it is
+  hidden and out of reach while the call is open.
+
+  What happens is decided in composables/useMeetCall.ts (the connection) and
+  composables/useMeetMedia.ts (this device); this file maps their state to one
+  of three places:
+    lobby -- the check, the entry, waiting for the host (MeetLobby)
+    stage -- the people, also while the connection is being restored (MeetStage)
+    end   -- why the call is over or did not start, and the way on
+
+  The voices are played here, not in the tiles: a change of arrangement must
+  not cut anybody's sound.
+
+  Emits `close`: `attended` says whether the person was in the call, the
+  practice screen decides where they go next.
+-->
+
+<template>
+  <Teleport to="body">
+    <div
+      ref="root"
+      class="meet"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="title"
+      tabindex="-1"
+      data-testid="meet-call"
+      :data-phase="place === 'lobby' ? step : phase"
+      :style="{ '--meet-top': contentSafeTopCss }"
+    >
+      <header class="meet__header">
+        <VBackButton v-if="!gone && step === 'check' && place === 'lobby'" @click="close" />
+        <!-- The end screen carries the logo itself, large. -->
+        <VeloLogo v-else-if="place !== 'end'" :size="56" class="meet__logo" />
+        <div class="meet__heading">
+          <p class="meet__title">{{ title }}</p>
+          <p v-if="place === 'stage'" class="meet__count">
+            {{
+              call.people.value.length > 0
+                ? t('user.screens.meetCall.inCall', { n: call.people.value.length + 1 })
+                : t('user.screens.meetCall.onlyYou')
+            }}
+          </p>
+        </div>
+      </header>
+
+      <Transition name="meet-note">
+        <div v-if="note" class="meet__note" role="status" data-testid="meet-note">
+          <VLoader v-if="note.spins" size="sm" aria-hidden="true" />
+          <IconWarning v-else class="meet__note-icon" :size="18" />
+          <span>{{ note.text }}</span>
+          <VButton v-if="note.action" size="sm" @click="note.action.run">{{
+            note.action.label
+          }}</VButton>
+        </div>
+      </Transition>
+
+      <main v-if="!gone" class="meet__place">
+        <Transition name="meet-place" mode="out-in">
+          <MeetLobby
+            v-if="place === 'lobby'"
+            :step="step"
+            :name="selfName"
+            :avatar-url="selfAvatarUrl"
+            :is-host="isHost"
+            :media="media"
+            :wide="wide"
+            :entering="preparing"
+            @enter="enter"
+          />
+          <MeetStage
+            v-else-if="place === 'stage'"
+            :class="{ 'meet__stage--away': phase === 'reconnecting' }"
+            :people="call.people.value"
+            :me="me"
+            :is-host="isHost"
+            :host-avatar-url="hostAvatarUrl"
+            :view="view"
+            :pinned="pinned"
+            :speaking="call.speaking.value"
+            :self-speaking="call.selfSpeaking.value"
+            :main-speaker="call.mainSpeaker.value"
+            @pin="pin"
+            @picture="call.setPicture"
+          />
+          <MeetEnd
+            v-else
+            :phase="phase"
+            :opens-at="call.opensAt.value"
+            :attended="call.wasInCall.value"
+            :is-host="isHost"
+            @retry="enter"
+            @close="close"
+          />
+        </Transition>
+      </main>
+
+      <footer v-if="!gone && place !== 'end'" class="meet__footer">
+        <MeetBar
+          :media="media"
+          :view="view"
+          :can-arrange="place === 'stage' && call.people.value.length > 1"
+          :can-settle="!wide || step !== 'check'"
+          :can-leave="step !== 'check'"
+          @arrange="arrange"
+          @settings="settingsOpen = true"
+          @leave="askLeave"
+        />
+      </footer>
+
+      <MeetSink
+        v-for="person in voices"
+        :key="person.id"
+        ref="sinks"
+        kind="audio"
+        :track="person.audio"
+        @blocked="soundBlocked = true"
+      />
+    </div>
+  </Teleport>
+
+  <VBottomSheet
+    :open="settingsOpen"
+    :title="t('user.screens.meetCall.devices')"
+    @close="settingsOpen = false"
+  >
+    <MeetDevices :media="media" />
+    <p v-if="!hasChoice" class="meet__only">{{ t('user.screens.meetCall.oneDevice') }}</p>
+  </VBottomSheet>
+
+  <VModal :open="leaveOpen" :show-close="false" :dismissible="!ending" @close="leaveOpen = false">
+    <div class="meet__leave" data-testid="meet-leave-dialog">
+      <h2 class="meet__leave-title">{{ t('user.screens.meetCall.leave.title') }}</h2>
+      <p class="meet__leave-text">
+        {{
+          canEnd ? t('user.screens.meetCall.leave.hostText') : t('user.screens.meetCall.leave.text')
+        }}
+      </p>
+      <p v-if="endFailed" class="meet__leave-error" role="alert">
+        {{ t('user.screens.meetCall.leave.endFailed') }}
+      </p>
+      <VButton v-if="canEnd" variant="danger" block :loading="ending" @click="endForAll">{{
+        t('user.screens.meetCall.leave.endForAll')
+      }}</VButton>
+      <VButton
+        :variant="canEnd ? 'secondary' : 'danger'"
+        block
+        :disabled="ending"
+        @click="leaveNow"
+        >{{ t('user.screens.meetCall.leave.action') }}</VButton
+      >
+      <VButton variant="ghost" block :disabled="ending" @click="leaveOpen = false">{{
+        t('user.screens.meetCall.leave.stay')
+      }}</VButton>
+    </div>
+  </VModal>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { t } from '@/locales'
+import { VBackButton, VBottomSheet, VButton, VeloLogo, VLoader, VModal } from '@/components/ui'
+import { IconWarning } from '@/components/icons'
+import { useMediaQuery } from '@/composables/useMediaQuery'
+import { useMeetCall } from '@/composables/useMeetCall'
+import { useMeetMedia } from '@/composables/useMeetMedia'
+import { useSafeArea } from '@/composables/useSafeArea'
+import { platform } from '@/platform'
+import { setAppHidden } from '@/platform/dom'
+import type { MeetTrack } from '@/platform/meet-call'
+import { MeetUnavailableError } from '@/platform/meet-lib'
+import { keepScreenAwake } from '@/platform/meet-media'
+import MeetBar from './MeetBar.vue'
+import MeetDevices from './MeetDevices.vue'
+import MeetEnd from './MeetEnd.vue'
+import MeetLobby from './MeetLobby.vue'
+import MeetSink from './MeetSink.vue'
+import MeetStage from './MeetStage.vue'
+
+const props = defineProps<{
+  practiceId: string
+  title: string
+  /** The practice's own master: starts the call and may end it for everybody. */
+  isHost: boolean
+  selfName: string
+  selfAvatarUrl: string | undefined
+  hostAvatarUrl: string | undefined
+  /** One to one: the person is here to talk, so the microphone starts on. */
+  isPrivate: boolean
+  /** What must be done before the entry (marking the booking); never rejects. */
+  prepare: () => Promise<void>
+}>()
+const emit = defineEmits<{ close: [attended: boolean] }>()
+
+const { contentSafeTopCss } = useSafeArea()
+
+/** The same width the lobby turns into two columns at. */
+const wide = useMediaQuery('(min-width: 900px)')
+
+const media = useMeetMedia((old, next) => call.swapTrack(old, next))
+const call = useMeetCall({
+  practiceId: props.practiceId,
+  name: () => props.selfName,
+  tracks: media.tracks,
+})
+const phase = call.phase
+
+const me = computed(() => ({
+  name: props.selfName,
+  avatarUrl: props.selfAvatarUrl,
+  video: media.picture.value,
+  micOn: media.mic.on.value,
+}))
+
+// -- Where the person is --
+
+const step = computed(() => {
+  if (phase.value === 'waitingForHost') return 'waiting' as const
+  return phase.value === 'idle' ? ('check' as const) : ('entering' as const)
+})
+
+const place = computed(() => {
+  switch (phase.value) {
+    case 'idle':
+    case 'connecting':
+    case 'waitingForHost':
+      return 'lobby'
+    case 'inCall':
+      return 'stage'
+    case 'reconnecting':
+      // A connection lost while waiting for the host has no stage to go back to.
+      return call.wasInCall.value ? 'stage' : 'lobby'
+    case 'tooEarly':
+    case 'ended':
+    case 'full':
+    case 'busy':
+    case 'changed':
+    case 'removed':
+    case 'unavailable':
+    case 'unsupported':
+    case 'failed':
+      return 'end'
+  }
+})
+
+// -- Entering --
+
+const preparing = ref(false)
+/** Closed: what is left on screen until the next page is only the background. */
+const gone = ref(false)
+
+async function enter(): Promise<void> {
+  if (preparing.value) return
+  preparing.value = true
+  try {
+    await props.prepare()
+  } finally {
+    preparing.value = false
+  }
+  // Closed while the booking was being marked: nothing to enter any more.
+  if (!gone.value) call.enter()
+}
+
+// -- The arrangement --
+
+/** The host looks at everybody, a participant at the host. */
+const view = ref<'grid' | 'focus'>(props.isHost ? 'grid' : 'focus')
+const pinned = ref<string | null>(null)
+
+function pin(id: string | null): void {
+  pinned.value = id
+  if (id) view.value = 'focus'
+}
+
+function arrange(): void {
+  view.value = view.value === 'grid' ? 'focus' : 'grid'
+  pinned.value = null
+}
+
+watch(call.people, (people) => {
+  // Reconnected people come back under other ids.
+  if (pinned.value && !people.some((p) => p.id === pinned.value)) pinned.value = null
+})
+
+// -- Sound --
+
+const voices = computed(() =>
+  call.people.value.filter((p): p is typeof p & { audio: MeetTrack } => p.audio !== null),
+)
+const sinks = ref<Array<InstanceType<typeof MeetSink>>>([])
+const soundBlocked = ref(false)
+
+function turnSoundOn(): void {
+  soundBlocked.value = false
+  for (const sink of sinks.value) void sink.resume()
+}
+
+// -- The one line above the stage: the most important thing right now --
+
+interface Note {
+  text: string
+  spins?: boolean
+  action?: { label: string; run: () => void }
+}
+
+const note = computed((): Note | null => {
+  if (place.value === 'end') return null
+  if (phase.value === 'reconnecting') {
+    return { text: t('user.screens.meetCall.reconnecting'), spins: true }
+  }
+  if (call.stalled.value) return { text: t('user.screens.meetCall.stalled'), spins: true }
+  if (soundBlocked.value) {
+    return {
+      text: t('user.screens.meetCall.soundBlocked'),
+      action: { label: t('user.screens.meetCall.turnSoundOn'), run: turnSoundOn },
+    }
+  }
+  const mic = media.mic.problem.value
+  const camera = media.camera.problem.value
+  if (mic === 'denied' && camera === 'denied') {
+    return { text: t('user.screens.meetCall.problem.bothDenied') }
+  }
+  if (mic) return { text: t(`user.screens.meetCall.problem.mic.${mic}`) }
+  if (camera) return { text: t(`user.screens.meetCall.problem.camera.${camera}`) }
+  return null
+})
+
+// -- Settings --
+
+const settingsOpen = ref(false)
+const hasChoice = computed(() => {
+  const { mic, camera, speaker } = media.devices.value
+  return [mic, camera, speaker].some((list) => list.length > 1)
+})
+
+// -- Leaving --
+
+const leaveOpen = ref(false)
+const canEnd = ref(false)
+const ending = ref(false)
+const endFailed = ref(false)
+
+function askLeave(): void {
+  // Nothing to think over while nobody has been met yet.
+  if (place.value !== 'stage') {
+    leaveNow()
+    return
+  }
+  canEnd.value = props.isHost && call.canEndForAll()
+  endFailed.value = false
+  leaveOpen.value = true
+}
+
+function leaveNow(): void {
+  leaveOpen.value = false
+  close()
+}
+
+async function endForAll(): Promise<void> {
+  ending.value = true
+  endFailed.value = false
+  const ended = await call.endForAll()
+  ending.value = false
+  if (ended) leaveOpen.value = false
+  else endFailed.value = true
+}
+
+function close(): void {
+  gone.value = true
+  const attended = call.wasInCall.value
+  call.leave()
+  media.close()
+  emit('close', attended)
+}
+
+// The call ended under an open dialog: it has nothing left to ask.
+watch(place, (now, before) => {
+  if (gone.value) return
+  if (before === 'end') {
+    // What does not open now is told by the entry itself.
+    void media.reopen().catch(() => undefined)
+  }
+  if (now !== 'end') return
+  leaveOpen.value = false
+  settingsOpen.value = false
+  // No controls here, so no camera light either; the next entry opens them.
+  media.close()
+})
+
+// -- The page under the call --
+
+const root = ref<HTMLElement | null>(null)
+let letSleep: (() => void) | null = null
+
+onMounted(() => {
+  setAppHidden(true)
+  root.value?.focus({ preventScroll: true })
+  letSleep = keepScreenAwake()
+  void media
+    .open({
+      mic: props.isHost || props.isPrivate,
+      camera: true,
+      // Telegram on iOS gives a black picture: not worth asking for.
+      askCamera: !platform.cameraBlockedByHost(),
+    })
+    .catch((e: unknown) => {
+      if (gone.value) return
+      const never = e instanceof MeetUnavailableError && e.reason === 'unsupported'
+      call.giveUp(never ? 'unsupported' : 'failed')
+    })
+})
+
+onBeforeUnmount(() => {
+  gone.value = true
+  // The conference first: it lets go of the tracks before they are closed.
+  call.leave()
+  media.close()
+  letSleep?.()
+  setAppHidden(false)
+})
+</script>
+
+<style scoped>
+.meet {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-sticky);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: calc(var(--meet-top, 0px) + var(--space-3))
+    calc(env(safe-area-inset-right, 0px) + var(--space-3))
+    calc(env(safe-area-inset-bottom, 0px) + var(--space-3))
+    calc(env(safe-area-inset-left, 0px) + var(--space-3));
+  color: var(--velo-text-primary);
+  font-family: var(--font-body);
+  outline: none;
+  animation: meet-arrive var(--velo-dur-page) var(--velo-ease-out);
+}
+
+@keyframes meet-arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+.meet__header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--velo-size-44);
+}
+
+.meet__heading {
+  min-width: 0;
+}
+
+.meet__title {
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--font-heading);
+  font-size: var(--velo-fs-17);
+  font-weight: var(--velo-fw-heading);
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meet__count {
+  margin: 0;
+  color: var(--velo-text-on-bg-secondary);
+  font-size: var(--velo-fs-14);
+  line-height: 1.3;
+}
+
+.meet__note {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  align-self: center;
+  gap: var(--space-2);
+  max-width: min(100%, 560px);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--velo-radius-22);
+  background: var(--velo-bg-card-solid);
+  font-size: var(--velo-fs-14);
+  line-height: 1.35;
+}
+
+.meet__note-icon {
+  flex-shrink: 0;
+}
+
+.meet__place {
+  flex: 1;
+  min-height: 0;
+  container-type: size;
+}
+
+.meet__stage--away {
+  opacity: 0.75;
+}
+
+:deep(.meet-stage) {
+  transition: opacity var(--velo-dur-calm) var(--velo-ease-out);
+}
+
+.meet__footer {
+  flex-shrink: 0;
+}
+
+.meet__only {
+  margin: 0;
+  color: var(--velo-text-secondary);
+  text-align: center;
+}
+
+.meet__leave {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.meet__leave-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--velo-fs-20);
+  font-weight: var(--velo-fw-heading);
+}
+
+.meet__leave-text,
+.meet__leave-error {
+  margin: 0;
+  font-size: var(--velo-fs-16);
+  line-height: 1.4;
+}
+
+.meet__leave-error {
+  color: var(--velo-danger-text);
+}
+
+/* A phone on its side: the controls stand in a column by the edge, the height
+   goes to the people. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .meet {
+    display: grid;
+    grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+    gap: var(--space-2) var(--space-3);
+  }
+
+  .meet__header {
+    min-height: 0;
+  }
+
+  .meet__logo {
+    display: none;
+  }
+
+  .meet__heading {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+  }
+
+  .meet__count {
+    white-space: nowrap;
+  }
+
+  .meet__note {
+    grid-row: 2;
+    justify-self: center;
+  }
+
+  .meet__place {
+    grid-row: 3;
+  }
+
+  .meet__footer {
+    grid-row: 1 / -1;
+    grid-column: 2;
+    align-self: center;
+  }
+}
+
+.meet-note-enter-active,
+.meet-note-leave-active,
+.meet-place-enter-active,
+.meet-place-leave-active {
+  transition: opacity var(--velo-dur-base) var(--velo-ease-out);
+}
+
+.meet-note-enter-from,
+.meet-note-leave-to,
+.meet-place-enter-from,
+.meet-place-leave-to {
+  opacity: 0;
+}
+</style>

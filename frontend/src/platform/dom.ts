@@ -268,3 +268,16 @@ export function selectElementText(element: Element): void {
   selection.removeAllRanges()
   selection.addRange(range)
 }
+
+/**
+ * Take the app off the screen while something that owns the whole window (a
+ * meet call) stands in its place: not seen, not focusable, not read aloud,
+ * and still mounted. `visibility` does all of it; `inert` would not last, the
+ * kit's overlays take it off when they close. The page background is outside
+ * #app and stays.
+ */
+export function setAppHidden(hidden: boolean): void {
+  const app = document.getElementById('app')
+  if (!app) return
+  app.style.visibility = hidden ? 'hidden' : ''
+}
