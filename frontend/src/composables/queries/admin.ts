@@ -144,6 +144,7 @@ import {
 import {
   getCompanyEmployees,
   getCompanyInvoiceHistory,
+  getCompanyInvite,
   getCompanyLimitUsage,
   getCompanySessionLimit,
   getConsoleSchool,
@@ -637,6 +638,11 @@ export const ADMIN_INVALIDATES = {
   setEmployeeNote: [adminKeys.schools()],
   /** A company's session limit set, changed or removed (BE-317): the limit and its use. */
   setCompanyLimit: [adminKeys.schools()],
+  /**
+   * A company's invite link changed (BE-375): the link is read again, because of
+   * two admins changing it at once only the last one's lives.
+   */
+  changeCompanyInvite: [adminKeys.schools()],
   /**
    * A support ticket closed with a status or reopened: every ticket list
    * and the tab totals (their status), the support stats (they count
@@ -1767,6 +1773,13 @@ export const consoleCompanyEmployeesQuery = defineQueryOptions(
     placeholderData: (previous: PaginatedAdminCompanyEmployees | undefined) => previous,
   }),
 )
+
+/** Query options for a company's invite link; the request makes one when there is none. */
+export const consoleCompanyInviteQuery = defineQueryOptions((id: string) => ({
+  key: adminKeys.companyInvite(id),
+  query: () => getCompanyInvite(id),
+  staleTime: 0,
+}))
 
 /** Query options for a company's session limit. */
 export const consoleCompanyLimitQuery = defineQueryOptions((id: string) => ({
