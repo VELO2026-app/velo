@@ -119,6 +119,7 @@
                 v-if="!token.revoked_at"
                 size="sm"
                 variant="danger"
+                class="ai-conn__item-revoke"
                 data-test="revoke"
                 @click="askRevoke(token)"
               >
@@ -426,8 +427,12 @@ onMounted(load)
   list-style: none;
 }
 
+/* The revoke button stands beside the text while the badge fits there, and takes
+   a line of its own when it does not (320 px): the text column asks for its
+   widest unbreakable piece and grows into the rest (FE-513). */
 .ai-conn__item {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
   align-items: flex-start;
   justify-content: space-between;
@@ -444,14 +449,24 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  flex-grow: 1;
+  width: min-content;
   min-width: 0;
 }
 
+.ai-conn__item-revoke {
+  margin-inline-start: auto;
+}
+
+/* The badge never breaks its line, so it moves under a name that leaves it no
+   room; a name of one long word breaks instead of pushing the row wide. */
 .ai-conn__item-name {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
   font-weight: var(--velo-fw-medium);
+  overflow-wrap: anywhere;
 }
 
 /* The "connected" badge keeps the weight of the name it sits next to. VBadge sets its own
