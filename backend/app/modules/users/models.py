@@ -103,10 +103,14 @@ class User(JSONBMixin, UUIDMixin, TimestampMixin, Base):
     #       -- every sign-in, auth/service.py upsert_user_on_login (merged
     #          into the stored dict, `||`);
     #   onboarding_completed, master_onboarding_completed, phone, bio,
-    #       birth_date, goals, goals_custom -- the profile edit and the
-    #       welcome onboarding answers, users/service.py update_user
+    #       birth_date -- the profile edit and the welcome onboarding
+    #       answers, users/service.py update_user
     #       (_JSONB_CREDENTIAL_FIELDS); account deletion resets
     #       onboarding_completed to False;
+    #   request_topic_ids, request_text -- the client's request (BE-390),
+    #       update_user's own branch (_apply_request); absent when empty;
+    #       read by users/schemas.py request_topic_ids_of / request_text_of
+    #       only;
     #   role_switch.home_role -- server-written by users/service.py
     #       switch_user_role; dropped by credentials_without_admin_home
     #       (admin/users, admin/masters services).

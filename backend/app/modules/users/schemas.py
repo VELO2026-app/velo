@@ -48,24 +48,48 @@ from pydantic import BaseModel, Field, computed_field, field_validator
 
 from app.core.config import settings
 from app.core.timezones import UnknownTimezoneError, canonical_timezone
+from app.modules.masters.schemas import TOPICS_PER_SAVE
 from app.modules.users.models import UserRole
 
-# FE-101: the onboarding goal catalog. Canonical SLUGS, never display labels
-# -- labels live in the frontend catalogs (auth.onboarding.goals.options.*).
-# The frontend keeps its own ordered copy (the order is UI copy); this set is
-# only the membership check, so the two cannot drift into an invalid payload.
-# "custom" marks the «Свой вариант» free-text answer, carried by goals_custom.
-USER_GOAL_OPTIONS = frozenset(
-    {
-        "less_anxiety",
-        "better_sleep",
-        "more_energy",
-        "calm_mind",
-        "self_understanding",
-        "curious_to_try",
-        "custom",
-    }
-)
+# BE-390: the client's request -- what he comes with (owner's ruling 77).
+# Topics of the instance's list (topics/*), by id, and his own text; kept in
+# the credentials JSONB under these two keys, written by PATCH /users/me
+# (users/service.py, its own branch). No request is no key: an empty answer
+# removes the key, so "nothing" has one form in the blob.
+REQUEST_TOPIC_IDS_KEY = "request_topic_ids"
+REQUEST_TEXT_KEY = "request_text"
+# The own text's bound, counted after the trim (UserUpdate below).
+REQUEST_TEXT_MAX = 1000
+
+
+def request_topic_ids_of(value: object) -> list[UUID]:
+    """The topic ids of a stored request, read tolerantly.
+
+    THE ONE READER of the stored value: the person's own UserResponse and
+    the master's view (bookings/client_contacts.py) both go through here.
+    Like every answer of the profile in UserResponse (phone, bio,
+    birth_date), a value of the wrong shape -- a blob edited by hand -- is
+    skipped rather than 500 the GET: not a list -> [], an item that is not
+    a UUID string -> dropped. A repeated id counts once.
+    """
+    if not isinstance(value, list):
+        return []
+    ids: dict[UUID, None] = {}
+    for item in value:
+        if not isinstance(item, str):
+            continue
+        try:
+            ids.setdefault(UUID(item))
+        except ValueError:
+            continue
+    return list(ids)
+
+
+def request_text_of(value: object) -> str | None:
+    """The own text of a stored request, read tolerantly (as above): not a
+    string, or an empty one, is no text."""
+    return value if isinstance(value, str) and value else None
+
 
 _BIRTH_DATE_SHAPE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -336,30 +360,21 @@ class UserResponse(BaseModel):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def goals(self) -> list[str]:
-        """Onboarding goal picks (FE-101), canonical slugs from
-        USER_GOAL_OPTIONS.
+    def request_topic_ids(self) -> list[UUID]:
+        """The topics of the person's request (BE-390), by id.
 
-        Schema-on-read (key "goals"). Missing key / wrong shape -> [] (a
-        plain default, never an error: GET must not 500 on a hand-edited
-        blob). Duplicates are removed by the write path, not here.
+        Read without the database: hidden topics he still holds are here
+        too -- the screens show the ids that GET /topics lists and pass over
+        the rest; the writer carries them over (topics/service.py
+        resolve_topic_ids). Tolerant reading: request_topic_ids_of.
         """
-        value = self.credentials_in.get("goals")
-        if not isinstance(value, list):
-            return []
-        return [g for g in value if isinstance(g, str)]
+        return request_topic_ids_of(self.credentials_in.get(REQUEST_TOPIC_IDS_KEY))
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def goals_custom(self) -> str | None:
-        """Free-text answer behind the «Свой вариант» goal pick (FE-101).
-
-        Schema-on-read (key "goals_custom"), same semantics as phone/bio
-        ("" reads as ""): meaningful only together with the "custom" slug
-        in `goals`.
-        """
-        value = self.credentials_in.get("goals_custom")
-        return value if isinstance(value, str) else None
+    def request_text(self) -> str | None:
+        """The person's own words of his request (BE-390), or null."""
+        return request_text_of(self.credentials_in.get(REQUEST_TEXT_KEY))
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -431,13 +446,17 @@ class UserUpdate(BaseModel):
     # credentials JSONB. Same "" clears / null untouched semantics as
     # phone/bio; hard-validated below (a date is either right or garbage).
     birth_date: str | None = Field(default=None, max_length=10)
-    # Goal picks (FE-101 onboarding): canonical slugs from USER_GOAL_OPTIONS.
-    # An empty list is a real value ("nothing selected in the end") and IS
-    # written; null / not sent leave the stored list untouched.
-    goals: list[str] | None = Field(default=None)
-    # Free text behind the "custom" goal slug. Same "" clears / null
-    # untouched semantics as phone/bio.
-    goals_custom: str | None = Field(default=None, max_length=200)
+    # The client's request (BE-390), written by its own branch of
+    # update_user, not the flat path above (users/service.py):
+    #   request_topic_ids -- the SHOWN topics he picks; a hidden topic he
+    #     already holds is carried over, so [] takes off every shown one;
+    #     a hidden or unknown id -> 422 topic_unavailable, nothing written.
+    #   request_text -- his own words, trimmed; "" or blanks remove it.
+    # null / not sent leave either untouched. An empty result removes the key.
+    request_topic_ids: list[UUID] | None = Field(
+        default=None, max_length=TOPICS_PER_SAVE,
+    )
+    request_text: str | None = Field(default=None)
     # NOTE: `email` is deliberately ABSENT from this model (BE-265). The
     # account's address is a confirmed one in its own column (User.email),
     # never a free profile field; no PATCH writes it. Like the notification
@@ -514,26 +533,26 @@ class UserUpdate(BaseModel):
             raise ValueError("birth_date cannot be in the future")
         return parsed.isoformat()
 
-    @field_validator("goals")
+    @field_validator("request_text")
     @classmethod
-    def validate_goals(cls, v: list[str] | None) -> list[str] | None:
-        """FE-101: every goal must be a canonical slug; duplicates collapse.
+    def validate_request_text(cls, v: str | None) -> str | None:
+        """BE-390: the own text, trimmed; its bound counts AFTER the trim.
 
-        Membership is checked against USER_GOAL_OPTIONS -- the same set the
-        frontend picker offers -- so a stale/hand-built client cannot store
-        arbitrary strings that no reader (analytics, profile) would ever
-        recognise. Order is preserved (first pick first); duplicates are
-        removed here rather than trusted from the client.
+        Field(max_length) would count the blanks around it, so the bound
+        is checked here. "" after the trim stays "" -- the service reads it
+        as "remove". A NUL is refused: the credentials column is JSONB, and
+        Postgres refuses \\u0000 in it (a 500 otherwise).
         """
         if v is None:
             return v
-        unknown = [g for g in v if g not in USER_GOAL_OPTIONS]
-        if unknown:
+        text = v.strip()
+        if len(text) > REQUEST_TEXT_MAX:
             raise ValueError(
-                f"Unknown goal(s): {', '.join(unknown)}. "
-                f"Allowed: {', '.join(sorted(USER_GOAL_OPTIONS))}"
+                f"request_text must be at most {REQUEST_TEXT_MAX} characters"
             )
-        return list(dict.fromkeys(v))
+        if "\x00" in text:
+            raise ValueError("request_text must not contain a NUL character")
+        return text
 
     @field_validator("timezone", "language", mode="before")
     @classmethod

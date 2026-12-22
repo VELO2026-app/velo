@@ -30,6 +30,7 @@ export const APP_SETTINGS_START: Readonly<AppSettings> = {
   master_sees_client_email: false,
   master_topics_enabled: false,
   master_gender_enabled: false,
+  master_sees_client_request: false,
 }
 
 const current = shallowRef<Readonly<AppSettings>>(APP_SETTINGS_START)

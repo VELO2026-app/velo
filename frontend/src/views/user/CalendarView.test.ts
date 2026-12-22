@@ -190,8 +190,8 @@ function user(overrides: Partial<UserResponse> = {}): UserResponse {
     has_password: false,
     role_switch: null,
     birth_date: null,
-    goals: [],
-    goals_custom: null,
+    request_topic_ids: [],
+    request_text: null,
     ...overrides,
   }
 }

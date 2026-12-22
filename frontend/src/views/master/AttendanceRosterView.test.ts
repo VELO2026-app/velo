@@ -110,6 +110,7 @@ function attendanceItem(overrides: Partial<AttendanceItemResponse> = {}): Attend
     checkin: null,
     email: null,
     companies: [],
+    request: null,
     ...overrides,
   }
 }

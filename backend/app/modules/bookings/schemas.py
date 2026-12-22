@@ -42,6 +42,7 @@ from pydantic import BaseModel, Field
 
 from app.modules.bookings.models import BookingStatus
 from app.modules.practices.schemas import PracticeSummary, PracticeResponse
+from app.modules.topics.schemas import TopicRef
 
 
 class CreateBookingRequest(BaseModel):
@@ -226,6 +227,17 @@ class AttendanceCheckinResponse(BaseModel):
     comment: str | None
 
 
+class ClientRequest(BaseModel):
+    """What a client comes with (BE-390, ruling 77), as his master sees it:
+    the shown topics of his request, {id, label} in the list's order, and
+    his own words (or null). Built only by bookings/client_contacts.py; the
+    participant of a session and the client's card carry it the same way.
+    """
+
+    topics: list[TopicRef]
+    text: str | None
+
+
 class AttendanceItemResponse(BaseModel):
     """Single booking in attendance list.
 
@@ -238,6 +250,11 @@ class AttendanceItemResponse(BaseModel):
         null) and the names of his companies -- the closed, active schools
         he is a student of -- by name (or []); off, null and [].
         Always present, one shape either way (bookings/client_contacts.py).
+      - request (BE-390): with the instance's setting
+        master_sees_client_request on -- its own switch, apart from the
+        email -- the participant's request (ClientRequest); null when it is
+        off, when he never booked with this master, or when he has no
+        request a master can see (no shown topic and no own words).
     """
 
     booking_id: UUID
@@ -250,6 +267,7 @@ class AttendanceItemResponse(BaseModel):
     checkin: AttendanceCheckinResponse | None
     email: str | None
     companies: list[str]
+    request: ClientRequest | None
 
     model_config = {"from_attributes": True}
 

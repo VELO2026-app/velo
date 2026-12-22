@@ -128,6 +128,7 @@ function detail(over: Partial<StudentDetailResponse> = {}): StudentDetailRespons
     can_add_to_group: true,
     email: null,
     companies: [],
+    request: null,
     ...over,
   }
 }

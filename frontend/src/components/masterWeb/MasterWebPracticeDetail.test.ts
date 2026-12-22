@@ -65,6 +65,7 @@ function member(
     checkin: null,
     email: null,
     companies: [],
+    request: null,
     ...overrides,
   }
 }

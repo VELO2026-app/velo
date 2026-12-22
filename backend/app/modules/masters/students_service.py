@@ -331,7 +331,8 @@ async def get_master_student_detail(
         )
     ).all()
 
-    # BE-397: the email and companies, under the setting, for one who booked.
+    # BE-397: the email and companies, under the setting, for one who booked;
+    # BE-390: his request, under its own setting, by the same rule.
     contacts = (await client_contacts(session, master_id, [student_id]))[
         student_id
     ]
@@ -368,4 +369,5 @@ async def get_master_student_detail(
         "can_add_to_group": can_add_to_group,
         "email": contacts.email,
         "companies": contacts.companies,
+        "request": contacts.request,
     }

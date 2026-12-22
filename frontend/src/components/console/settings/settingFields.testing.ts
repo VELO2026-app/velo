@@ -37,4 +37,5 @@ export const ADMIN_SETTINGS: AdminSettings = {
   master_sees_client_email: false,
   master_topics_enabled: false,
   master_gender_enabled: false,
+  master_sees_client_request: false,
 }

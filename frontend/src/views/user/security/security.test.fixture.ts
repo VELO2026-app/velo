@@ -32,8 +32,8 @@ export function accountUser(overrides: Partial<UserResponse> = {}): UserResponse
     phone: null,
     bio: null,
     birth_date: null,
-    goals: [],
-    goals_custom: null,
+    request_topic_ids: [],
+    request_text: null,
     role_switch: null,
     ...overrides,
   }

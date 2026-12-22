@@ -153,12 +153,13 @@ STARTS: dict[str, object] = {
 # be360a1b2c3d revision's, whose row STARTS is: package_max_sessions
 # (be307a1b2c3d, BE-307), master_sees_client_email (be397a1b2c3d, BE-397),
 # master_topics_enabled and master_gender_enabled (be314a1b2c3d, BE-314,
-# BE-393).
+# BE-393), master_sees_client_request (be390a1b2c3d, BE-390).
 LATER_STARTS: dict[str, object] = {
     "package_max_sessions": 20,
     "master_sees_client_email": False,
     "master_topics_enabled": False,
     "master_gender_enabled": False,
+    "master_sees_client_request": False,
 }
 
 APP_NAMES = {
@@ -175,6 +176,8 @@ APP_NAMES = {
     # BE-314, BE-393: the application's topics and gender, the gender shown.
     "master_topics_enabled",
     "master_gender_enabled",
+    # BE-390: whether a master sees his clients' request.
+    "master_sees_client_request",
 }
 
 
@@ -408,12 +411,14 @@ async def test_the_store_holds_the_starting_values(
     migration be397a1b2c3d, start false, ruling 76): the row held 29, and
     LATER_STARTS names its start the same way. 29 was right until BE-314
     and BE-393 added master_topics_enabled and master_gender_enabled
-    (be314a1b2c3d, both starting false, rulings 77, 78): 31."""
+    (be314a1b2c3d, both starting false, rulings 77, 78): 31. 31 was right
+    until BE-390 added master_sees_client_request (be390a1b2c3d, start
+    false, ruling 77): 32."""
     resp = await client.get(ADMIN_SETTINGS, headers=admin["h"])
     assert resp.status_code == 200, resp.text
     got = resp.json()
     assert set(got) == set(NAMES)
-    assert len(NAMES) == 31
+    assert len(NAMES) == 32
     assert {k: v for k, v in got.items() if k != "support_language"} == (
         STARTS | LATER_STARTS
     )
@@ -1065,8 +1070,9 @@ async def test_the_app_reads_its_values_and_the_next_request_sees_a_change(
     decides by it whether to show the client's email) -- APP_NAMES held
     nine, and nine was right until BE-314 and BE-393 gave the app
     master_topics_enabled and master_gender_enabled (the application form
-    and the catalog's filter read them): eleven, and the exact comparison
-    stays."""
+    and the catalog's filter read them): eleven, and eleven was right until
+    BE-390 added master_sees_client_request (the request's own switch,
+    ruling 77): twelve, and the exact comparison stays."""
     user = await _person(client, 1)
     assert (await client.get(APP_SETTINGS)).status_code == 401
     resp = await client.get(APP_SETTINGS, headers=user["h"])

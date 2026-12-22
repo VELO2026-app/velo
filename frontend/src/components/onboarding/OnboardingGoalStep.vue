@@ -1,16 +1,22 @@
 <!--
-  VELO Frontend -- OnboardingGoalStep (FE-101, onboarding step 5 of 5)
+  VELO Frontend -- OnboardingGoalStep (FE-101, BE-390, onboarding step 5 of 5)
 
-  The goals body of the user onboarding (i18n:auth.onboarding.goals.title): a
-  multi-select checkbox list from USER_GOAL_OPTIONS plus the custom-answer
-  reveal (i18n:auth.onboarding.goals.options.custom, GOAL_CUSTOM) with a
-  free-text input. The shell (dots, back arrow,
-  i18n:auth.onboarding.done) belongs to OnboardingView; this component only owns the picks.
+  The request body of the user onboarding (i18n:auth.onboarding.goals.title):
+  a multi-select checkbox list of the instance's SHOWN topics (GET /topics,
+  in their order, passed in by the parent) and, last, the own-variant pick
+  (i18n:auth.onboarding.goals.options.custom) that reveals a free-text input.
+  The shell (dots, back arrow, i18n:auth.onboarding.done) belongs to
+  OnboardingView; this component only owns the picks.
+
+  The step looks as it did with the sewn goals (FE-483, DSGN-74): only the
+  list changed -- the topics come from the instance's list (ruling 77). An
+  empty list leaves the own-variant pick alone. The own-variant pick is a
+  state of the screen, not an answer: the wire carries the topic ids and the
+  text (the parent sends the text only while the pick is on).
 
   Nothing is REQUIRED: the done button (i18n:auth.onboarding.done) stays
-  enabled with zero picks -- the flow
-  never traps a user who would rather not say (the same optionality the
-  Skip on every earlier step gives). The parent decides what to send.
+  enabled with zero picks -- the flow never traps a user who would rather
+  not say. The parent decides what to send.
 -->
 
 <template>
@@ -19,12 +25,18 @@
 
     <div class="ob-goals__list velo-kbd-scroll">
       <VCheckbox
-        v-for="slug in USER_GOAL_OPTIONS"
-        :key="slug"
-        :model-value="selected.includes(slug)"
-        :label="t(`auth.onboarding.goals.options.${slug}`)"
+        v-for="topic in topics"
+        :key="topic.id"
+        :model-value="selected.includes(topic.id)"
+        :label="topic.label"
         class="ob-goals__option"
-        @update:model-value="toggle(slug)"
+        @update:model-value="toggle(topic.id)"
+      />
+
+      <VCheckbox
+        v-model="customOn"
+        :label="t('auth.onboarding.goals.options.custom')"
+        class="ob-goals__option ob-goals__option--custom"
       />
 
       <!-- Custom-answer reveal (i18n:auth.onboarding.goals.options.custom):
@@ -34,11 +46,11 @@
            attrs (a class included) onto its INNER input, so a class placed
            on the component would land on the wrong element for every
            caller trying to target it. -->
-      <div v-if="selected.includes(GOAL_CUSTOM)" class="ob-goals__custom">
+      <div v-if="customOn" class="ob-goals__custom">
         <VInput
           v-model="customText"
           :placeholder="t('auth.onboarding.goals.customPlaceholder')"
-          :maxlength="200"
+          :maxlength="REQUEST_TEXT_MAX"
         />
       </div>
     </div>
@@ -48,18 +60,28 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { VCheckbox, VInput } from '@/components/ui'
-import { GOAL_CUSTOM, USER_GOAL_OPTIONS } from '@/utils/userGoals'
+import type { TopicRef } from '@/api/types'
 
-// v-model:selected -- the picked slugs, in the catalog's order.
-// v-model:custom -- the free text behind GOAL_CUSTOM.
+/** The own words' bound -- the backend's, counted after the trim (BE-390). */
+const REQUEST_TEXT_MAX = 1000
+
+defineProps<{
+  /** The shown topics, in the admin's order. */
+  topics: readonly TopicRef[]
+}>()
+
+// v-model:selected -- the picked topic ids.
+// v-model:custom-on -- the own-variant pick (a state of the screen).
+// v-model:custom -- the free text behind it.
 const selected = defineModel<string[]>('selected', { required: true })
+const customOn = defineModel<boolean>('customOn', { required: true })
 const customText = defineModel<string>('custom', { required: true })
 
-function toggle(slug: string): void {
-  if (selected.value.includes(slug)) {
-    selected.value = selected.value.filter((s) => s !== slug)
+function toggle(id: string): void {
+  if (selected.value.includes(id)) {
+    selected.value = selected.value.filter((s) => s !== id)
   } else {
-    selected.value = [...selected.value, slug]
+    selected.value = [...selected.value, id]
   }
 }
 </script>

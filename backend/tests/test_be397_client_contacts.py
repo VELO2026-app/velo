@@ -418,7 +418,13 @@ async def test_on_the_participants_show_their_email_and_companies(
 ) -> None:
     """The email or null; the companies by name (Alpha before Beta, made
     the other way round -- M6) or []; two of one name, both. Every item has
-    both fields and no phone."""
+    both fields and no phone.
+
+    The item's keys were exactly these ten until BE-390 added `request` --
+    the client's request under its OWN setting, master_sees_client_request
+    (ruling 77): eleven now, the exact comparison stays, and with only this
+    setting on the request is null for everyone (the email's setting opens
+    nothing of it)."""
     await instance_values(**{FLAG: True})
     p = world["people"]
     items = await _attendance(client, world, world["session"])
@@ -438,7 +444,9 @@ async def test_on_the_participants_show_their_email_and_companies(
             "checkin",
             "email",
             "companies",
+            "request",
         }
+        assert item["request"] is None
 
 
 async def test_a_company_is_only_a_closed_active_school_he_is_a_student_of(

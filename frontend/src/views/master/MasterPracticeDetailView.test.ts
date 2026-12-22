@@ -219,6 +219,7 @@ function rosterItem(
     checkin: null,
     email: null,
     companies: [],
+    request: null,
     ...overrides,
   }
 }

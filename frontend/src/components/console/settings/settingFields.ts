@@ -68,6 +68,7 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
       { name: 'master_sees_client_email', kind: 'flag', hint: true },
       { name: 'master_topics_enabled', kind: 'flag', hint: true },
       { name: 'master_gender_enabled', kind: 'flag', hint: true },
+      { name: 'master_sees_client_request', kind: 'flag', hint: true },
     ],
   },
   {

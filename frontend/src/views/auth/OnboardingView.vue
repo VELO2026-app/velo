@@ -12,7 +12,7 @@
     1  i18n:auth.onboarding.diary.title   (intro)
     2  i18n:auth.onboarding.map.title     (intro)
     3  i18n:auth.onboarding.birth.title   (FE-101, form)
-    4  i18n:auth.onboarding.goals.title   (FE-101, form, finish)
+    4  i18n:auth.onboarding.goals.title   (FE-101, BE-390: the request; form, finish)
 
   FE-101 reloaded the earlier screens' progress indicator for the new total:
   the dots (VPaginationDots) count every step of the flow, so the three intro
@@ -37,11 +37,19 @@
       one screen; the collected answers stay in memory -- nothing persists
       until the finish.
     - Done on the last step persists { timezone, onboarding_completed:
-      true, birth_date, goals?, goals_custom? } via authStore.updateProfile,
-      then emits `done`. The FE-101 answers ride the SAME single PATCH --
-      there is no per-step save, so an abandoned flow never leaves half an
-      answer behind. Unchosen goals are simply not sent (the backend's
-      "not sent leaves untouched" semantics).
+      true, birth_date, request_topic_ids, request_text } via
+      authStore.updateProfile, then emits `done`. The answers ride the SAME
+      single PATCH -- there is no per-step save, so an abandoned flow never
+      leaves half an answer behind.
+    - The request (BE-390, ruling 77) is ALWAYS sent, an empty one too
+      ([] and ""): the step's answer is the whole answer. A reset account
+      ("delete" keeps the profile, users/service.py) goes through this flow
+      again, and its old request must be replaced, not left standing because
+      a key was not sent. (The sewn goals were sent only when picked.) The
+      topics come from GET /topics, asked when the flow mounts so the step
+      has them; a topic hidden meanwhile is refused (422 topic_unavailable):
+      the list is asked again, the picks it no longer names drop out, and
+      the generic toast asks to try again.
 
   Single outward event: `done`. App.vue switches to the dashboard on it.
   Persistence happens here so App.vue stays a simple state machine.
@@ -93,7 +101,12 @@
 
     <!-- ================= GOALS STEP (4, FE-101, finish) ================= -->
     <div v-else class="onboarding__body velo-kbd-scroll">
-      <OnboardingGoalStep v-model:selected="selectedGoals" v-model:custom="customGoal" />
+      <OnboardingGoalStep
+        v-model:selected="selectedTopics"
+        v-model:custom-on="customOn"
+        v-model:custom="customText"
+        :topics="topics"
+      />
     </div>
 
     <!-- ================= FOOTER: dots + action ================= -->
@@ -128,7 +141,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed, nextTick, watch } from 'vue'
 import { VBackButton, VPaginationDots } from '@/components/ui'
 import { useHorizontalSwipe, type SwipeDirection } from '@/composables/useHorizontalSwipe'
 import OnboardingDateStep from '@/components/onboarding/OnboardingDateStep.vue'
@@ -136,7 +149,9 @@ import OnboardingGoalStep from '@/components/onboarding/OnboardingGoalStep.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
-import { GOAL_CUSTOM } from '@/utils/userGoals'
+import { useQuery } from '@pinia/colada'
+import { shownTopicsQuery } from '@/composables/queries/topics'
+import { ApiResponseError } from '@/api/client'
 import { SKIN_IMAGE } from '@/utils/skinAssets'
 import { detectDeviceTimezone } from '@/utils/deviceTimezone'
 import type { UserUpdate } from '@/api/types'
@@ -219,8 +234,23 @@ const currentSlide = computed(() => SLIDES[step.value] ?? SLIDES[0])
 
 // -- FE-101 answers: kept in memory until the single finish PATCH. ---------
 const birthDate = ref('')
-const selectedGoals = ref<string[]>([])
-const customGoal = ref('')
+// The request (BE-390): the picked topic ids, the own-variant pick, its text.
+const selectedTopics = ref<string[]>([])
+const customOn = ref(false)
+const customText = ref('')
+
+// The shown topics, asked as the flow mounts (the step is four screens on).
+// The query itself, not useTopics(): that one follows the masters' setting
+// (master_topics_enabled), and the client's request does not depend on it.
+// A failed or empty answer leaves the own-variant pick alone. A pick the list
+// no longer names (hidden meanwhile) drops out.
+const topicsQuery = useQuery(shownTopicsQuery)
+const topics = computed(() => topicsQuery.data.value ?? [])
+const reloadTopics = (): Promise<unknown> => topicsQuery.refetch()
+watch(topics, (list) => {
+  const shown = new Set(list.map((topic) => topic.id))
+  selectedTopics.value = selectedTopics.value.filter((id) => shown.has(id))
+})
 
 // -- Timezone: taken from the DEVICE, there is no manual step. ---------------
 // We do NOT clamp to a curated list of zones and do NOT prefer the
@@ -299,28 +329,24 @@ async function onPrimaryAction(): Promise<void> {
   }
 }
 
-// -- Finish: persist device timezone + FE-101 answers + the onboarding flag,
-//    then emit done. Unchosen goals are not sent at all -- the backend treats
-//    an absent key as "leave untouched", and a first-run profile has nothing
-//    older to protect. The birth date is always chosen by now. --
+// -- Finish: persist device timezone + the answers + the onboarding flag,
+//    then emit done. The birth date is always chosen by now; the request is
+//    always sent, an empty one too (header). --
 
 function finishPayload(): UserUpdate {
-  const payload: UserUpdate = {
+  return {
     timezone: deviceTimezone,
     onboarding_completed: true,
     birth_date: birthDate.value,
+    // In the list's order, and only what it shows.
+    request_topic_ids: topics.value
+      .filter((topic) => selectedTopics.value.includes(topic.id))
+      .map((topic) => topic.id),
+    // The text travels only with its pick: an unchecked own-variant option
+    // (i18n:auth.onboarding.goals.options.custom) sends "" -- no stale
+    // answer typed before the toggle went off.
+    request_text: customOn.value ? customText.value.trim() : '',
   }
-  if (selectedGoals.value.length > 0) {
-    payload.goals = selectedGoals.value
-    // The free text travels only with its pick: an unchecked own-variant
-    // option (i18n:auth.onboarding.goals.options.custom) must not save a
-    // stale answer typed before the toggle went off.
-    if (selectedGoals.value.includes(GOAL_CUSTOM)) {
-      const custom = customGoal.value.trim()
-      if (custom) payload.goals_custom = custom
-    }
-  }
-  return payload
 }
 
 async function finish(): Promise<void> {
@@ -330,6 +356,11 @@ async function finish(): Promise<void> {
     await authStore.updateProfile(finishPayload())
     emit('done')
   } catch (error) {
+    // A topic hidden since the list was read: ask the list again (the watch
+    // above drops the picks it no longer names) and let the user retry.
+    if (error instanceof ApiResponseError && error.code === 'topic_unavailable') {
+      void reloadTopics()
+    }
     toast.error(extractApiError(error, t('auth.onboarding.saveFailed')))
   } finally {
     submitting.value = false

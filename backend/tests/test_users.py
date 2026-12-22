@@ -886,12 +886,20 @@ async def test_update_me_email_beside_other_fields_saves_the_rest(
 
 
 # ---------------------------------------------------------------------------
-# FE-101: onboarding birth date + goals (schema-on-read, same JSONB path)
+# FE-101: onboarding birth date (schema-on-read, same JSONB path)
+#
+# These tests checked the onboarding's goals too (goals / goals_custom) until
+# BE-390: owner's ruling 77 replaced the sewn goals with the client's request
+# from the instance's list of topics, and the goals went whole -- field, key,
+# stored data (migration be390a1b2c3d). The request is checked by
+# tests/test_be390_client_request.py; here the birth date keeps every check
+# it had, and the goals' checks become the one fact left of them: no goal is
+# a field any more.
 # ---------------------------------------------------------------------------
 
 
-async def test_birth_date_goals_default_for_new_user(client: AsyncClient) -> None:
-    """A fresh user reports birth_date=None, goals=[], goals_custom=None."""
+async def test_birth_date_default_for_new_user(client: AsyncClient) -> None:
+    """A fresh user reports birth_date=None, and no goals at all (BE-390)."""
     data = await login_user(client, telegram_id=89477, first_name="Fresh")
     token = data["session_token"]
 
@@ -900,42 +908,33 @@ async def test_birth_date_goals_default_for_new_user(client: AsyncClient) -> Non
     assert response.status_code == 200
     body = response.json()
     assert body["birth_date"] is None
-    assert body["goals"] == []
-    assert body["goals_custom"] is None
+    assert "goals" not in body and "goals_custom" not in body
+    assert body["request_topic_ids"] == []
+    assert body["request_text"] is None
 
 
-async def test_update_birth_date_and_goals(client: AsyncClient) -> None:
-    """The FE-101 onboarding payload is persisted and survives re-login."""
+async def test_update_birth_date(client: AsyncClient) -> None:
+    """The FE-101 birth date is persisted and survives re-login."""
     data = await login_user(client, telegram_id=89478, first_name="Onboard")
     token = data["session_token"]
 
     response = await client.patch(
         "/api/v1/users/me",
         headers=auth_headers(token),
-        json={
-            "birth_date": "2001-10-14",
-            "goals": ["less_anxiety", "better_sleep", "custom"],
-            "goals_custom": "Подготовиться к ретриту",
-        },
+        json={"birth_date": "2001-10-14"},
     )
     assert response.status_code == 200
-    body = response.json()
-    assert body["birth_date"] == "2001-10-14"
-    assert body["goals"] == ["less_anxiety", "better_sleep", "custom"]
-    assert body["goals_custom"] == "Подготовиться к ретриту"
+    assert response.json()["birth_date"] == "2001-10-14"
 
     # Survives re-login (credentials are merged, not reset, on sign-in).
     again = await login_user(client, telegram_id=89478, first_name="Onboard")
     me = await client.get(
         "/api/v1/users/me", headers=auth_headers(again["session_token"])
     )
-    me_body = me.json()
-    assert me_body["birth_date"] == "2001-10-14"
-    assert me_body["goals"] == ["less_anxiety", "better_sleep", "custom"]
-    assert me_body["goals_custom"] == "Подготовиться к ретриту"
+    assert me.json()["birth_date"] == "2001-10-14"
 
 
-async def test_birth_date_goals_coexist_with_onboarding_flag(client: AsyncClient) -> None:
+async def test_birth_date_coexists_with_onboarding_flag(client: AsyncClient) -> None:
     """The finish PATCH sends everything at once -- one write, all keys kept."""
     data = await login_user(client, telegram_id=89479, first_name="AllAtOnce")
     token = data["session_token"]
@@ -947,7 +946,7 @@ async def test_birth_date_goals_coexist_with_onboarding_flag(client: AsyncClient
             "timezone": "Europe/Moscow",
             "onboarding_completed": True,
             "birth_date": "1990-01-01",
-            "goals": ["calm_mind"],
+            "request_text": "Готовлюсь к ретриту",
         },
     )
     assert response.status_code == 200
@@ -955,7 +954,7 @@ async def test_birth_date_goals_coexist_with_onboarding_flag(client: AsyncClient
     assert body["onboarding_completed"] is True
     assert body["timezone"] == "Europe/Moscow"
     assert body["birth_date"] == "1990-01-01"
-    assert body["goals"] == ["calm_mind"]
+    assert body["request_text"] == "Готовлюсь к ретриту"
 
 
 async def test_birth_date_invalid_values_rejected(client: AsyncClient) -> None:
@@ -972,69 +971,69 @@ async def test_birth_date_invalid_values_rejected(client: AsyncClient) -> None:
         assert response.status_code == 422, bad
 
 
-async def test_goals_unknown_slug_rejected_and_deduped(client: AsyncClient) -> None:
-    """Unknown slugs -> 422; duplicates collapse on the write path."""
+async def test_goals_are_no_field_any_more(client: AsyncClient) -> None:
+    """BE-390: a stale client (a Mini App bundle cached on the device) still
+    sending goals / goals_custom -- an unknown slug once 422 here, a known one
+    stored -- is answered 200 for the rest of its PATCH, and nothing of the
+    goals is stored or served: UserUpdate has no such field and sets no
+    extra="forbid", so the onboarding's finish of an old bundle does not get
+    stuck. The unknown-slug 422 was right while the goals were a field."""
+    from sqlalchemy import select
+
+    from app.core.database import get_session_factory
+    from app.modules.users.models import User
+
     data = await login_user(client, telegram_id=89478, first_name="Goals")
     token = data["session_token"]
 
-    bad = await client.patch(
+    response = await client.patch(
         "/api/v1/users/me",
         headers=auth_headers(token),
-        json={"goals": ["world_peace"]},
+        json={
+            "goals": ["world_peace"],
+            "goals_custom": "x" * 201,
+            "birth_date": "2002-02-02",
+        },
     )
-    assert bad.status_code == 422
+    assert response.status_code == 200
+    body = response.json()
+    assert body["birth_date"] == "2002-02-02"
+    assert "goals" not in body and "goals_custom" not in body
+    async with get_session_factory()() as s:
+        stored = (
+            await s.execute(
+                select(User.credentials).where(User.telegram_id == 89478)
+            )
+        ).scalar_one()
+    assert "goals" not in stored and "goals_custom" not in stored
+    assert stored["birth_date"] == "2002-02-02"
 
-    dupes = await client.patch(
-        "/api/v1/users/me",
-        headers=auth_headers(token),
-        json={"goals": ["better_sleep", "better_sleep"]},
-    )
-    assert dupes.status_code == 200
-    assert dupes.json()["goals"] == ["better_sleep"]
 
-
-async def test_birth_date_goals_null_untouched_empty_writes(client: AsyncClient) -> None:
-    """null leaves the stored values; "" clears them; [] is a real value."""
+async def test_birth_date_null_untouched_empty_writes(client: AsyncClient) -> None:
+    """null leaves the stored value; "" clears it."""
     data = await login_user(client, telegram_id=89479, first_name="NullSem")
     token = data["session_token"]
 
     await client.patch(
         "/api/v1/users/me",
         headers=auth_headers(token),
-        json={"birth_date": "2000-06-15", "goals": ["more_energy"], "goals_custom": "текст"},
+        json={"birth_date": "2000-06-15"},
     )
 
     # null / absent: untouched.
     nulled = await client.patch(
         "/api/v1/users/me",
         headers=auth_headers(token),
-        json={"birth_date": None, "goals": None, "goals_custom": None},
+        json={"birth_date": None},
     )
     assert nulled.status_code == 200
     assert nulled.json()["birth_date"] == "2000-06-15"
-    assert nulled.json()["goals"] == ["more_energy"]
-    assert nulled.json()["goals_custom"] == "текст"
 
-    # "" clears the string fields; an empty goals list overwrites to [].
+    # "" clears the string field.
     cleared = await client.patch(
         "/api/v1/users/me",
         headers=auth_headers(token),
-        json={"birth_date": "", "goals": [], "goals_custom": ""},
+        json={"birth_date": ""},
     )
     assert cleared.status_code == 200
     assert cleared.json()["birth_date"] == ""
-    assert cleared.json()["goals"] == []
-    assert cleared.json()["goals_custom"] == ""
-
-
-async def test_goals_custom_too_long_rejected(client: AsyncClient) -> None:
-    """goals_custom is capped at 200 chars."""
-    data = await login_user(client, telegram_id=89477, first_name="LongText")
-    token = data["session_token"]
-
-    response = await client.patch(
-        "/api/v1/users/me",
-        headers=auth_headers(token),
-        json={"goals_custom": "x" * 201},
-    )
-    assert response.status_code == 422

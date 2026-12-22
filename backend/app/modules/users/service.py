@@ -148,11 +148,15 @@ from app.core.events import emit_user_upserted  # Phase 6 / T0
 from app.core.exceptions import ConflictError, ForbiddenError
 from app.modules.auth.service import delete_sessions_except
 from app.modules.masters.models import MasterProfile
+from app.modules.topics.service import resolve_topic_ids
 from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import (
+    REQUEST_TEXT_KEY,
+    REQUEST_TOPIC_IDS_KEY,
     UserUpdate,
     derive_allowed_roles,
     has_admin_home,
+    request_topic_ids_of,
 )
 
 
@@ -257,11 +261,8 @@ logger = structlog.get_logger()
 #   exact same write path as onboarding_completed -- no special-casing.
 #   (The account's address is not here: it is the confirmed users.email
 #   column since BE-265, and no PATCH writes it.)
-# birth_date / goals / goals_custom (FE-101 onboarding answers): same flat
-#   schema-on-read path. birth_date is an ISO "YYYY-MM-DD" string, goals a
-#   list of canonical slugs, goals_custom the free text behind the "custom"
-#   slug. An EMPTY goals list is a real value and is stored ("picked, then
-#   unpicked everything"); None is dropped like everywhere here.
+# birth_date (FE-101 onboarding answer): same flat schema-on-read path, an
+#   ISO "YYYY-MM-DD" string.
 _JSONB_CREDENTIAL_FIELDS = frozenset(
     {
         "onboarding_completed",
@@ -269,10 +270,43 @@ _JSONB_CREDENTIAL_FIELDS = frozenset(
         "phone",
         "bio",
         "birth_date",
-        "goals",
-        "goals_custom",
     }
 )
+
+# The client's request (BE-390): NOT the flat path. Its topics go through
+# the one rule of topics (topics/service.py resolve_topic_ids, which needs
+# what the person already holds -- read under the row lock), and an empty
+# answer REMOVES its key rather than storing "" or [] (UserUpdate). null /
+# not sent leave either untouched, as everywhere here.
+_REQUEST_FIELDS = frozenset({REQUEST_TOPIC_IDS_KEY, REQUEST_TEXT_KEY})
+
+
+async def _apply_request(
+    session: AsyncSession,
+    credentials: dict,
+    sent: dict,
+) -> None:
+    """Write the sent parts of the request into `credentials` (a copy the
+    caller hands to set_jsonb). Raises 422 topic_unavailable before the
+    caller has written anything (update_user resolves the request first)."""
+    topic_ids = sent.get(REQUEST_TOPIC_IDS_KEY)
+    if topic_ids is not None:
+        stored = await resolve_topic_ids(
+            session,
+            sent=topic_ids,
+            held=request_topic_ids_of(credentials.get(REQUEST_TOPIC_IDS_KEY)),
+            required=False,
+        )
+        if stored:
+            credentials[REQUEST_TOPIC_IDS_KEY] = stored
+        else:
+            credentials.pop(REQUEST_TOPIC_IDS_KEY, None)
+    text = sent.get(REQUEST_TEXT_KEY)
+    if text is not None:
+        if text:
+            credentials[REQUEST_TEXT_KEY] = text
+        else:
+            credentials.pop(REQUEST_TEXT_KEY, None)
 
 
 async def update_user(
@@ -326,11 +360,22 @@ async def update_user(
         for field, value in updates.items()
         if field in _JSONB_CREDENTIAL_FIELDS and value is not None
     }
+    request_updates = {
+        field: value
+        for field, value in updates.items()
+        if field in _REQUEST_FIELDS and value is not None
+    }
     column_updates = {
         field: value
         for field, value in updates.items()
-        if field not in _JSONB_CREDENTIAL_FIELDS
+        if field not in _JSONB_CREDENTIAL_FIELDS and field not in _REQUEST_FIELDS
     }
+
+    # BE-390: the request first -- its refusal (422 topic_unavailable) comes
+    # before anything of this PATCH is applied to the row.
+    new_credentials = dict(user.credentials or {})
+    if request_updates:
+        await _apply_request(session, new_credentials, request_updates)
 
     # Apply plain column fields.
     for field, value in column_updates.items():
@@ -347,8 +392,7 @@ async def update_user(
     # this path neither reads nor writes them, so old data is inert rather than
     # a second source of truth. That leaves only flat fields here, which is why
     # the nested-merge machinery went with them.
-    if jsonb_updates:
-        new_credentials = dict(user.credentials or {})
+    if jsonb_updates or request_updates:
         new_credentials.update(jsonb_updates)
         user.set_jsonb("credentials", new_credentials)
 

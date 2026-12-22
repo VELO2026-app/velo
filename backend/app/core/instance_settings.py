@@ -154,6 +154,14 @@ class InstanceSettings(Base):
     # practices/listing_service.py).
     master_gender_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
+    # -- What a master sees of his client's request (BE-390, ruling 77) --
+    # A master sees the request (topics and own words) of a person who has
+    # booked with him at least once -- its own switch, apart from the email
+    # (bookings/client_contacts.py). Starts false on every server.
+    master_sees_client_request: Mapped[bool] = mapped_column(
+        Boolean, nullable=False,
+    )
+
 
 async def read_instance_settings(
     session: AsyncSession,

@@ -21,12 +21,16 @@
 # instance's setting master_sees_client_email is on and he has booked with
 # this master at least once (bookings/client_contacts.py) -- null and []
 # otherwise, a card opened by a chat or a block included. Never the phone.
+# BE-390: and his request (bookings/schemas.py ClientRequest) under its own
+# setting, master_sees_client_request, by the same rule -- null otherwise.
 # =============================================================================
 
 from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.modules.bookings.schemas import ClientRequest
 
 
 class StudentListItem(BaseModel):
@@ -116,6 +120,11 @@ class StudentDetailResponse(BaseModel):
                        whatever opened the card (a chat, a block, a group,
                        the master's link). One rule with the participants
                        of a session: bookings/client_contacts.py.
+    request         -- BE-390: with the instance's setting
+                       master_sees_client_request on (its own switch) and
+                       the same booking behind the person, his request --
+                       the shown topics and his own words (ClientRequest);
+                       otherwise null, as for the email.
     """
 
     name: str
@@ -129,6 +138,7 @@ class StudentDetailResponse(BaseModel):
     can_add_to_group: bool
     email: str | None
     companies: list[str]
+    request: ClientRequest | None
 
 
 class StudentInviteResponse(BaseModel):

@@ -65,8 +65,8 @@ function person(role: UserRole, allowed: UserRole[]): UserResponse {
     email: null,
     has_password: false,
     birth_date: null,
-    goals: [],
-    goals_custom: null,
+    request_topic_ids: [],
+    request_text: null,
     role_switch: { allowed_roles: allowed },
   }
 }

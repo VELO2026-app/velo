@@ -523,7 +523,8 @@ async def get_attendance_endpoint(
     check-in (mood + comment), if any. The service layer batch-loads users
     and check-ins; this endpoint only maps them onto the response schema.
     BE-397: and the participant's email and companies under the instance's
-    setting (bookings/client_contacts.py).
+    setting (bookings/client_contacts.py); BE-390: his request, under its
+    own setting, by the same rule.
     """
     user, _profile = master_tuple
     practice, bookings, users, checkins, unmatched_count = await get_attendance(
@@ -531,6 +532,7 @@ async def get_attendance_endpoint(
     )
     # BE-397: email and companies of the participants, under the instance's
     # setting -- one rule with the client's card, one call for the page.
+    # BE-390: their request too, under its own setting, in the same call.
     contacts = await client_contacts(
         session, user.id, [b.user_id for b in bookings],
     )
@@ -560,6 +562,7 @@ async def get_attendance_endpoint(
                 ),
                 email=contacts[b.user_id].email,
                 companies=contacts[b.user_id].companies,
+                request=contacts[b.user_id].request,
             )
         )
 

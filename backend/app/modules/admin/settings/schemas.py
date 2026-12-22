@@ -68,6 +68,8 @@ FLAGS: tuple[str, ...] = (
     "master_topics_enabled",
     # BE-393: a master states his gender, shown to clients (ruling 78).
     "master_gender_enabled",
+    # BE-390: a master sees his client's request (ruling 77).
+    "master_sees_client_request",
 )
 
 # Values bound to each other: (lower, higher), the lower strictly below the
@@ -144,7 +146,10 @@ class AppSettings(BaseModel):
     master_topics_enabled, master_gender_enabled (BE-314, BE-393): whether
     the application asks for topics and for gender, and whether a master's
     gender is shown -- the application form and the catalog's filter read
-    them."""
+    them.
+
+    master_sees_client_request (BE-390): whether a master sees his clients'
+    request, apart from the email; off, the answers carry null."""
 
     checkin_window_hours: int
     feedback_window_hours: int
@@ -157,3 +162,4 @@ class AppSettings(BaseModel):
     master_sees_client_email: bool
     master_topics_enabled: bool
     master_gender_enabled: bool
+    master_sees_client_request: bool

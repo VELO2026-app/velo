@@ -42,8 +42,15 @@
 // screen (the reloaded progress indicator), the back arrow works on the two
 // form steps and keeps the collected answers in memory, the date step does
 // not let go without a date (FE-449: no Skip either), and the finish PATCH
-// carries birth_date always and goals / goals_custom exactly when they were
-// chosen -- absent otherwise.
+// carries birth_date always.
+//
+// BE-390 (ruling 77): the last step asks for the request -- the instance's
+// shown topics (GET /topics, mocked at @/api/topics getTopics, read through
+// the front's shownTopicsQuery on Pinia Colada as in the app) and the own-variant text. Until BE-390 the finish
+// PATCH carried the sewn goals only when picked (goals / goals_custom); it
+// now carries request_topic_ids and request_text ALWAYS, empty ones too,
+// so a reset account's second onboarding replaces its old request -- the
+// payloads below say so. The goals are no key of the PATCH any more.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -54,10 +61,18 @@ import OnboardingView from '@/views/auth/OnboardingView.vue'
 import { dotsSlider, pressOnDots, swipe } from '@/views/carousel.test.fixture'
 import { useAuthStore } from '@/stores/auth'
 import * as usersApi from '@/api/users'
+import * as topicsApi from '@/api/topics'
+import { PiniaColada } from '@pinia/colada'
+import { coladaOptions } from '@/composables/queries/setup'
 import { ApiResponseError } from '@/api/client'
 import type { UserResponse } from '@/api/types'
 
 vi.mock('@/api/users')
+vi.mock('@/api/topics')
+
+// The instance's shown topics, in the admin's order (ids are opaque strings).
+const SLEEP = { id: '00000000-0000-4000-8000-000000000001', label: 'Сон' }
+const ANXIETY = { id: '00000000-0000-4000-8000-000000000002', label: 'Тревога' }
 
 const toastError = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -84,8 +99,8 @@ function user(overrides: Partial<UserResponse> & Record<string, unknown> = {}): 
     bio: null,
     email: null,
     birth_date: null,
-    goals: [],
-    goals_custom: null,
+    request_topic_ids: [],
+    request_text: null,
     role_switch: null,
     ...overrides,
   } as UserResponse
@@ -116,6 +131,7 @@ function mount(onDone: () => void = () => {}): HTMLElement {
   document.body.appendChild(host)
   app = createApp(OnboardingView, { onDone }).use(createTestI18n())
   app.use(pinia)
+  app.use(PiniaColada, coladaOptions)
   app.mount(host)
   return host
 }
@@ -187,7 +203,7 @@ async function pickDefaultBirthDate(): Promise<void> {
   await flush()
 }
 
-/** Toggles a goal checkbox by its visible label. */
+/** Toggles a checkbox of the request step by its visible label. */
 async function toggleGoal(label: string): Promise<void> {
   const box = Array.from(host?.querySelectorAll('.ob-goals__option') ?? []).find(
     (el) => el.textContent?.trim() === label,
@@ -214,6 +230,9 @@ beforeEach(() => {
           : {}),
       }),
     )
+  vi.mocked(topicsApi.getTopics)
+    .mockReset()
+    .mockResolvedValue({ topics: [SLEEP, ANXIETY] })
   toastError.mockReset()
 })
 
@@ -421,25 +440,18 @@ describe('OnboardingView -- FE-101 form steps', () => {
     })
   })
 
-  describe('the goals step (4, finish)', () => {
-    it('shows the goal list, hides Skip, and reveals the custom input only for «Свой вариант»', async () => {
+  describe('the request step (4, finish; BE-390)', () => {
+    it('lists the shown topics in their order, then «Свой вариант»; the input only behind it', async () => {
       mount()
       await flush()
 
       await gotoFinalStep()
 
       expect(text()).toContain('К чему бы вы хотели прийти?')
-      for (const label of [
-        'Меньше тревоги и стресса',
-        'Лучше спать',
-        'Больше энергии',
-        'Спокойный, ясный ум',
-        'Лучше понимать и принимать себя',
-        'Просто попробовать, любопытно',
-        'Свой вариант',
-      ]) {
-        expect(text()).toContain(label)
-      }
+      const labels = Array.from(host?.querySelectorAll('.ob-goals__option') ?? []).map((el) =>
+        el.textContent?.trim(),
+      )
+      expect(labels).toEqual(['Сон', 'Тревога', 'Свой вариант'])
       expect(skipButton()).toBeNull() // hidden on the final step
       expect(backButton()).not.toBeNull()
       expect(host?.querySelector('.ob-goals__custom')).toBeNull()
@@ -448,7 +460,40 @@ describe('OnboardingView -- FE-101 form steps', () => {
       expect(host?.querySelector('.ob-goals__custom')).not.toBeNull()
     })
 
-    it('«Готово» persists the date, the goals, and the custom text in ONE PATCH', async () => {
+    it('an empty list leaves «Свой вариант» alone, and it still opens its input', async () => {
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [] })
+      mount()
+      await flush()
+
+      await gotoFinalStep()
+
+      const labels = Array.from(host?.querySelectorAll('.ob-goals__option') ?? []).map((el) =>
+        el.textContent?.trim(),
+      )
+      expect(labels).toEqual(['Свой вариант'])
+      await toggleGoal('Свой вариант')
+      expect(host?.querySelector('.ob-goals__custom')).not.toBeNull()
+    })
+
+    it('a failed read of the list leaves «Свой вариант» alone too: the flow still finishes', async () => {
+      vi.mocked(topicsApi.getTopics).mockRejectedValue(new Error('offline'))
+      mockDetectedTimezone('Europe/London')
+      const onDone = vi.fn()
+      mount(onDone)
+      await flush()
+
+      await gotoFinalStep()
+      const labels = Array.from(host?.querySelectorAll('.ob-goals__option') ?? []).map((el) =>
+        el.textContent?.trim(),
+      )
+      expect(labels).toEqual(['Свой вариант'])
+      primaryButton().click()
+      await flush()
+
+      expect(onDone).toHaveBeenCalledTimes(1)
+    })
+
+    it("«Готово» persists the date, the topics in the list's order and the trimmed text in ONE PATCH", async () => {
       mockDetectedTimezone('Europe/London')
       const onDone = vi.fn()
       mount(onDone)
@@ -459,11 +504,12 @@ describe('OnboardingView -- FE-101 form steps', () => {
       primaryButton().click()
       await flush()
 
-      await toggleGoal('Лучше спать')
+      await toggleGoal('Тревога')
+      await toggleGoal('Сон')
       await toggleGoal('Свой вариант')
       const custom = host?.querySelector<HTMLInputElement>('.ob-goals__custom input')
       if (!custom) throw new Error('the custom input did not render')
-      custom.value = 'Готовиться к ретриту'
+      custom.value = '  Готовиться к ретриту  '
       custom.dispatchEvent(new Event('input'))
       await flush()
 
@@ -472,22 +518,27 @@ describe('OnboardingView -- FE-101 form steps', () => {
       await flush()
 
       expect(usersApi.updateMe).toHaveBeenCalledTimes(1)
-      expect(usersApi.updateMe).toHaveBeenCalledWith({
+      const sent = vi.mocked(usersApi.updateMe).mock.calls[0]?.[0]
+      expect(sent).toEqual({
         timezone: 'Europe/London',
         onboarding_completed: true,
         birth_date: '2000-01-01',
-        goals: ['better_sleep', 'custom'],
-        goals_custom: 'Готовиться к ретриту',
+        request_topic_ids: [SLEEP.id, ANXIETY.id],
+        request_text: 'Готовиться к ретриту',
       })
+      // The sewn goals are no key of the PATCH (BE-390, M12).
+      expect(sent).not.toHaveProperty('goals')
+      expect(sent).not.toHaveProperty('goals_custom')
       expect(onDone).toHaveBeenCalledTimes(1)
     })
 
-    it('unchecking «Свой вариант» drops the typed text from the payload', async () => {
+    it('unchecking «Свой вариант» sends "" -- the typed text does not travel', async () => {
       mockDetectedTimezone('Europe/London')
       mount()
       await flush()
 
       await gotoFinalStep()
+      await toggleGoal('Сон')
       await toggleGoal('Свой вариант')
       const custom = host?.querySelector<HTMLInputElement>('.ob-goals__custom input')
       if (!custom) throw new Error('the custom input did not render')
@@ -499,12 +550,43 @@ describe('OnboardingView -- FE-101 form steps', () => {
       primaryButton().click()
       await flush()
 
-      // 'custom' left the selection too, so neither key is sent.
       expect(usersApi.updateMe).toHaveBeenCalledWith({
         timezone: 'Europe/London',
         onboarding_completed: true,
         birth_date: '2000-01-01',
+        request_topic_ids: [SLEEP.id],
+        request_text: '',
       })
+    })
+
+    it('a topic hidden meanwhile: 422 topic_unavailable asks the list again and drops the pick', async () => {
+      mockDetectedTimezone('Europe/London')
+      vi.mocked(usersApi.updateMe).mockRejectedValueOnce(
+        new ApiResponseError(422, 'Only shown topics can be chosen', 'topic_unavailable'),
+      )
+      const onDone = vi.fn()
+      mount(onDone)
+      await flush()
+
+      await gotoFinalStep()
+      await toggleGoal('Сон')
+      await toggleGoal('Тревога')
+      // The admin hides the second topic before Done is tapped.
+      vi.mocked(topicsApi.getTopics).mockResolvedValue({ topics: [SLEEP] })
+      primaryButton().click()
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalled())
+      await flush()
+
+      expect(toastError).toHaveBeenCalledWith('Не удалось сохранить. Попробуйте ещё раз.')
+      expect(onDone).not.toHaveBeenCalled()
+      await vi.waitFor(() => expect(text()).not.toContain('Тревога'))
+
+      primaryButton().click()
+      await flush()
+      expect(vi.mocked(usersApi.updateMe).mock.calls[1]?.[0]).toMatchObject({
+        request_topic_ids: [SLEEP.id],
+      })
+      expect(onDone).toHaveBeenCalledTimes(1)
     })
   })
 })
@@ -525,6 +607,8 @@ describe('OnboardingView', () => {
         timezone: 'Europe/London',
         onboarding_completed: true,
         birth_date: '2000-01-01',
+        request_topic_ids: [],
+        request_text: '',
       })
       expect(onDone).toHaveBeenCalledTimes(1)
     })
@@ -545,6 +629,8 @@ describe('OnboardingView', () => {
         timezone: 'UTC',
         onboarding_completed: true,
         birth_date: '2000-01-01',
+        request_topic_ids: [],
+        request_text: '',
       })
       expect(onDone).toHaveBeenCalledTimes(1)
     })

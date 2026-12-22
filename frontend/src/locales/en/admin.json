@@ -546,6 +546,10 @@
             "label": "Masters state their gender",
             "hint": "Clients see it in the master's profile and in the session filter"
           },
+          "master_sees_client_request": {
+            "label": "Masters see a client's request",
+            "hint": "Only for clients who have booked with that master at least once"
+          },
           "practice_time_night_start_hour": {
             "label": "Night starts at hour"
           },
