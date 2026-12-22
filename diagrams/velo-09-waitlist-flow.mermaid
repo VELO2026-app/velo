@@ -87,7 +87,7 @@ sequenceDiagram
         Note over DB: Practice has 1 spot open
 
     else User confirms after the 30 min window
-        Note over API,DB: No timer: the entry stays notified<br/>until a late confirm finds expires_at in the past
+        Note over API,DB: No timer: only a late confirm sets expired<br/>until then the entry stays notified, unless the user declines,<br/>the practice is cancelled or the user is blocked
         U3->>API: POST /waitlist/{id}/confirm
         API->>DB: UPDATE waitlist (status=expired)
         API->>DB: SELECT next from waitlist

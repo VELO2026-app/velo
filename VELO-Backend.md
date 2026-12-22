@@ -262,7 +262,6 @@ GET    /api/v1/practices/{id}                   -- Детали практики
 PATCH  /api/v1/practices/{id}                   -- Обновить практику (владелец)
 DELETE /api/v1/practices/{id}                   -- Удалить черновик (владелец)
 POST   /api/v1/practices/{id}/cancel            -- Отменить практику + возврат всем (+scope для серий, E3)
-POST   /api/v1/practices/{id}/finalize          -- Завершить практику (мастер)
 GET    /api/v1/practices/{id}/attendance        -- Список посещаемости (мастер)
 POST   /api/v1/practices/{id}/checkin           -- Создать check-in (юзер; один раз, неизменяемо)
 POST   /api/v1/practices/{id}/feedback          -- Создать feedback (юзер; один раз, неизменяемо)
@@ -764,10 +763,11 @@ await session.refresh(obj)
 
 ### 3.3. State Machine — практики
 
-Переходы статусов практики — только через явные функции. Каждая блокирует строку
-практики (`FOR UPDATE`) и сама проверяет исходный статус; единой таблицы переходов
-в коде нет. `_VALID_TRANSITIONS` в `practices/service.py` — только переходы через
-PATCH, то есть из `draft`.
+Переходы статусов практики — только через явные функции. Строка практики
+заблокирована (`FOR UPDATE`), и исходный статус проверен до записи нового: это делает
+сама функция, а для `_finalize_practice_core` и `_cancel_one` — вызывающий код. Единой
+таблицы переходов в коде нет. `_VALID_TRANSITIONS` в `practices/service.py` — только
+переходы через PATCH, то есть из `draft`.
 Прямой `setattr(practice, "status", x)` без валидации запрещён.
 
 Допустимые переходы:
@@ -775,9 +775,9 @@ PATCH, то есть из `draft`.
 ```
 draft      -> scheduled   (публикация: update_practice, practices/service.py)
 draft      -> deleted     (удаление черновика: delete_practice, practices/service.py)
-scheduled  -> live        (время начала: auto_start_practice, bookings/service.py)
-scheduled  -> completed   (конец прошёл раньше, чем worker перевёл в live)
-live       -> completed   (время конца: _finalize_practice_core, bookings/service.py)
+scheduled  -> live        (начало, worker: auto_start_practice, bookings/service.py)
+live       -> completed   (конец + буфер, worker: _finalize_practice_core, bookings/service.py)
+scheduled  -> completed   (то же, если worker не успел перевести в live)
 scheduled  -> cancelled   (отмена: _cancel_one, practices/cancel_service.py)
 live       -> cancelled   (отмена, там же)
 completed, cancelled, deleted -> (финал, нет переходов)
