@@ -288,6 +288,24 @@ describe('a new file', () => {
   })
 })
 
+describe('a return to the app', () => {
+  it('shows what another admin did and keeps the form being filled in', async () => {
+    const w = await open()
+    await press(w, 'replace', 1)
+    await w.findAll('.v-input__field')[0]?.setValue('Typed')
+    server = [doc('1', { status: 'verified' }), doc('2')]
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() =>
+      expect(list(w)).toEqual([
+        ['Diploma 1', 'verified'],
+        ['Diploma 2', 'onReview'],
+      ]),
+    )
+    const typed = w.findAll('.v-input__field')[0]?.element as HTMLInputElement
+    expect(typed.value).toBe('Typed')
+  })
+})
+
 describe('deleting', () => {
   it('asks first, then takes the document off the card', async () => {
     const w = await open()
