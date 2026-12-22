@@ -56,7 +56,7 @@
 #      bounds it, and the trigger says when it is not rare.
 #   4. Trigger: `bio_translation_stale_rewritten` records in the app log
 #      appearing regularly -- jobs are lost not one at a time.
-#   5. Fix form (proposed in the BE-409 report, to be agreed): tell a job
+#   5. Fix form (agreed by the owner 22.12, BE-409): tell a job
 #      that is lost from one that runs -- the sweep rewrites at once a row
 #      whose llm event velo's relay dead-lettered, and read_llm_job tells a
 #      key comms does not know (404) from a job in progress, so a row
@@ -176,7 +176,7 @@ MAX_ATTEMPTS = 2
 #      nothing on the instance comes near; the trigger tells when it does.
 #   4. Trigger: `bio_translation_batch_full` records in the app log (a
 #      pass met exactly _BATCH candidates -- the count, no ids, no text).
-#   5. Fix form (proposed in the BE-409 report, to be agreed): the batch
+#   5. Fix form (agreed by the owner 22.12, BE-409): the batch
 #      taken by masters, not by rows -- LIMIT over masters, every language
 #      of a master in the same pass -- so no version is ever cut.
 #   6. Rejected: dropping "a text a row carries was counted" -- every cut
