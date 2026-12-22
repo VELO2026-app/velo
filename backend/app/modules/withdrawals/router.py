@@ -57,10 +57,9 @@ async def create_withdrawal_endpoint(
     Freezes the requested amount from available balance.
     Requires payout details to be configured first.
     """
-    user, profile = master_tuple
+    user, _profile = master_tuple
     withdrawal = await create_withdrawal(
         user=user,
-        profile=profile,
         amount_cents=body.amount_cents,
         session=session,
     )
