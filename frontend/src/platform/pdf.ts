@@ -17,8 +17,15 @@
 // name. Office scanners write JBIG2 and JPEG 2000, and without them such a
 // scan is a blank page. The build hashes the files' names, so WasmFiles maps
 // the name asked for to the built address.
+//
+// A LOST CHUNK is the viewer's to say, with its Retry: the page is not
+// reloaded under the person for it (chunk-reload.ts). The Retry asks the server
+// for the build's files first, or WebKit repeats the failure it remembers. A
+// chunk lost again is not taken: a deploy removed it, and only the reload brings
+// the build that has it.
 // =============================================================================
 
+import { buildFiles, refreshBuildFiles, takeChunkError } from './chunk-reload'
 import { host } from './host'
 
 /** The file is not a PDF pdf.js can read: broken, or closed with a password. */
@@ -50,15 +57,30 @@ export interface PdfFile {
 /** Sharper than this a page only costs memory. */
 const MAX_PIXEL_RATIO = 2
 
+/** A chunk of the library did not load the last time it was asked for. */
+let chunkLost = false
+
 /** The library with its worker and the decoders' addresses, loaded on the first PDF. */
 async function loadLibrary() {
+  const retry = chunkLost
+  if (retry) {
+    await refreshBuildFiles(buildFiles(host.document, host.location.origin))
+  }
+  // Each of them: Vite reports every lost chunk, and one left untaken reloads the page.
+  const chunk = <T>(loading: Promise<T>): Promise<T> =>
+    loading.catch((e: unknown) => {
+      chunkLost = true
+      if (!retry) takeChunkError(e)
+      throw e
+    })
   const [pdfjs, { default: PdfWorker }, jbig2, openjpeg, qcms] = await Promise.all([
-    import('pdfjs-dist/legacy/build/pdf.mjs'),
-    import('pdfjs-dist/legacy/build/pdf.worker.mjs?worker'),
-    import('pdfjs-dist/wasm/jbig2.wasm?url'),
-    import('pdfjs-dist/wasm/openjpeg.wasm?url'),
-    import('pdfjs-dist/wasm/qcms_bg.wasm?url'),
+    chunk(import('pdfjs-dist/legacy/build/pdf.mjs')),
+    chunk(import('pdfjs-dist/legacy/build/pdf.worker.mjs?worker')),
+    chunk(import('pdfjs-dist/wasm/jbig2.wasm?url')),
+    chunk(import('pdfjs-dist/wasm/openjpeg.wasm?url')),
+    chunk(import('pdfjs-dist/wasm/qcms_bg.wasm?url')),
   ])
+  chunkLost = false
   const files: Record<string, string> = {
     'jbig2.wasm': jbig2.default,
     'openjpeg.wasm': openjpeg.default,
@@ -83,7 +105,7 @@ async function loadLibrary() {
  *
  * @param blob - the file's bytes
  * @throws PdfUnreadableError -- the file itself is at fault, a retry cannot help;
- *   any other error is a failed load of the library
+ *   any other error is a failed load of the library or its worker
  */
 export async function openPdf(blob: Blob): Promise<PdfFile> {
   const [{ pdfjs, PdfWorker, WasmFiles }, bytes] = await Promise.all([
@@ -91,6 +113,16 @@ export async function openPdf(blob: Blob): Promise<PdfFile> {
     blob.arrayBuffer(),
   ])
   const port = new PdfWorker()
+  // pdf.js waits for its worker for ever: a script that did not load only says
+  // so here.
+  let workerFailed = false
+  const failure = new Promise<never>((_resolve, reject) => {
+    port.addEventListener('error', () => {
+      workerFailed = true
+      reject(new Error('pdf: the worker did not start'))
+    })
+  })
+  failure.catch(() => {})
   const worker = pdfjs.PDFWorker.create({ port })
   const task = pdfjs.getDocument({
     data: new Uint8Array(bytes),
@@ -105,7 +137,7 @@ export async function openPdf(blob: Blob): Promise<PdfFile> {
     })
   }
   try {
-    const document = await task.promise
+    const document = await Promise.race([task.promise, failure])
     const first = (await document.getPage(1)).getViewport({ scale: 1 })
     return {
       pages: document.numPages,
@@ -125,6 +157,6 @@ export async function openPdf(blob: Blob): Promise<PdfFile> {
     }
   } catch (e) {
     close()
-    throw new PdfUnreadableError(e)
+    throw workerFailed ? e : new PdfUnreadableError(e)
   }
 }

@@ -413,6 +413,42 @@ describe('api.request options: timeoutMs and signal (FE-157)', () => {
     })
   })
 
+  /** Headers at once, a body that never ends and breaks off once the request is aborted. */
+  function hangingBody(): void {
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const body = new Promise<Blob>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () =>
+          reject(new DOMException('aborted', 'AbortError')),
+        )
+      })
+      return { ok: true, status: 200, headers: new Headers(), blob: () => body }
+    })
+  }
+
+  it('blob: the timeout holds while the file is on its way, not only until the headers', async () => {
+    vi.useFakeTimers()
+    hangingBody()
+    const pending = api.request('GET', '/file', { blob: true, timeoutMs: 30_000 })
+    const assertion = expect(pending).rejects.toBeInstanceOf(ApiTimeoutError)
+    await vi.advanceTimersByTimeAsync(30_000)
+    await assertion
+  })
+
+  it('blob: the caller can cancel a file on its way; a file that came leaves no timer', async () => {
+    vi.useFakeTimers()
+    hangingBody()
+    const controller = new AbortController()
+    const pending = api.request('GET', '/file', { blob: true, signal: controller.signal })
+    const assertion = expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    await vi.advanceTimersByTimeAsync(0)
+    controller.abort()
+    await assertion
+
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('%PDF-')))
+    await api.request('GET', '/file', { blob: true })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('timeoutMs replaces the default 15 seconds', async () => {
     vi.useFakeTimers()
     hangingFetch()

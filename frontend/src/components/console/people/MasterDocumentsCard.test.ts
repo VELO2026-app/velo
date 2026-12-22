@@ -162,6 +162,19 @@ describe('when the card is there', () => {
     expect(settingsApi.getAdminSettings).not.toHaveBeenCalled()
   })
 
+  it('settings that could not be read say so with a retry, not with an absent card', async () => {
+    server = []
+    vi.mocked(settingsApi.getAdminSettings).mockRejectedValueOnce(new Error('offline'))
+    settings(false, false)
+    const w = await open()
+    expect(w.find('[data-testid="screen-error"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('education.admin.none')
+
+    await w.find('[data-testid="screen-error"] button').trigger('click')
+    await flushPromises()
+    expect(card(w)).toBe(false)
+  })
+
   it('a reader sees and opens the documents and changes nothing', async () => {
     const w = await open(true)
     expect(w.findAll('[data-testid^="document-"]')).toHaveLength(0)
@@ -274,6 +287,40 @@ describe('a new file', () => {
     expect(w.find('.master-documents__form').text()).toContain(`${KEY}.wrongFile`)
     expect(list(w)).toHaveLength(2)
     expect(toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it('for a document that is gone: said, the card is read again and the form closes', async () => {
+    vi.mocked(adminApi.uploadMasterDocument).mockRejectedValue(
+      new ApiResponseError(404, 'x', 'document_not_found'),
+    )
+    const w = await open()
+    await press(w, 'replace', 0)
+    server = [doc('2')]
+    await pick(w)
+    expect(toastError).toHaveBeenCalledExactlyOnceWith(`${KEY}.failed`)
+    expect(list(w)).toEqual([['Diploma 2', 'onReview']])
+    expect(w.find('.edu-form').exists()).toBe(false)
+  })
+
+  it('on its way while another admin deletes the last document: the card stays and is usable after', async () => {
+    server = [doc('1')]
+    let answer!: (doc: AdminMasterDocumentResponse) => void
+    vi.mocked(adminApi.uploadMasterDocument).mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    )
+    const w = await open()
+    await press(w, 'replace', 0)
+    await pick(w)
+    server = []
+    document.dispatchEvent(new Event('visibilitychange'))
+    await vi.waitFor(() => expect(list(w)).toEqual([]))
+    expect(w.find('.edu-form').exists()).toBe(true)
+
+    server = [doc('3')]
+    answer(doc('3'))
+    await flushPromises()
+    expect(list(w)).toEqual([['Diploma 3', 'onReview']])
+    expect(w.find('[data-testid="document-verify"]').attributes('disabled')).toBeUndefined()
   })
 
   it('the form of a document that left the list closes', async () => {

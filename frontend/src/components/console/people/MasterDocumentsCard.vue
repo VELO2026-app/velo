@@ -12,7 +12,9 @@
 
   An instance with both settings off and a master with no documents have
   nothing to show here: the card is absent, as before the documents. A master
-  who has some keeps the card whatever the settings say.
+  who has some keeps the card whatever the settings say, and so does an open
+  form. Settings that could not be read say so in the card: an absent one would
+  read as "off".
 -->
 
 <template>
@@ -28,7 +30,14 @@
       >
     </template>
 
-    <p v-if="!documents.length" class="master-documents__none">{{ t('education.admin.none') }}</p>
+    <LoadErrorState
+      v-if="!documents.length && settings.error.value"
+      :title="settings.error.value"
+      @retry="settings.retry"
+    />
+    <p v-else-if="!documents.length" class="master-documents__none">
+      {{ t('education.admin.none') }}
+    </p>
 
     <EducationDocumentRow
       v-for="doc in documents"
@@ -120,8 +129,10 @@ import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import DocumentViewer from '@/components/shared/DocumentViewer.vue'
 import EducationDocumentForm from '@/components/shared/EducationDocumentForm.vue'
 import EducationDocumentRow from '@/components/shared/EducationDocumentRow.vue'
+import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import { VButton, VConfirmDialog, VFieldError } from '@/components/ui'
 import {
+  adminFigures,
   adminSettingsQuery,
   patchMasterDocuments,
   refetchAdminMaster,
@@ -144,16 +155,22 @@ const queryCache = useQueryCache()
 const documents = computed(() => props.master.documents)
 
 // The settings decide only about a card with nothing on it yet.
-const settings = useQuery(() => ({
-  ...adminSettingsQuery(),
-  enabled: !props.readonly && !documents.value.length,
-}))
+const settings = adminFigures(
+  useQuery(() => ({
+    ...adminSettingsQuery(),
+    enabled: !props.readonly && !documents.value.length,
+  })),
+)
 const present = computed(() => {
-  if (documents.value.length) return true
+  // An open form stays: another admin may delete the last document while its
+  // file is on the way, and a form that is gone never says it is done.
+  if (documents.value.length || editing.value !== null) return true
+  if (props.readonly) return false
   const values = settings.data.value
-  return (
-    !props.readonly &&
-    Boolean(values?.education_document_required || values?.education_documents_public)
+  return Boolean(
+    settings.error.value ||
+    values?.education_document_required ||
+    values?.education_documents_public,
   )
 })
 
@@ -208,6 +225,11 @@ const change = useAdminMutation(
   },
 )
 
+/** The document or its master is gone: the card is out of date. */
+function readAgainIfGone(e: unknown, userId: string): void {
+  if (isGoneError(e)) refetchAdminMaster(queryCache, userId)
+}
+
 /** Run a change of one document; a refusal is a toast, and the card asks for what is there now. */
 async function act(
   target: string,
@@ -221,7 +243,7 @@ async function act(
     toast.success(t('ui.saved'))
   } catch (e) {
     toast.error(documentRefusal(e))
-    if (isGoneError(e)) refetchAdminMaster(queryCache, userId)
+    readAgainIfGone(e, userId)
   } finally {
     busy.value = false
   }
@@ -243,11 +265,18 @@ async function remove(): Promise<void> {
 async function send(file: File, caption: DocumentCaption): Promise<void> {
   const userId = props.master.id
   const target = replaced.value?.id
-  await change.mutateAsync({
-    userId,
-    target: target ?? null,
-    run: () => uploadMasterDocument(userId, file, caption, target),
-  })
+  try {
+    await change.mutateAsync({
+      userId,
+      target: target ?? null,
+      run: () => uploadMasterDocument(userId, file, caption, target),
+    })
+  } catch (e) {
+    // The form words the refusal, but it closes with the document it replaces.
+    if (isGoneError(e)) toast.error(documentRefusal(e))
+    readAgainIfGone(e, userId)
+    throw e
+  }
   toast.success(t('ui.saved'))
 }
 </script>

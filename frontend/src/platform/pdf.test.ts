@@ -16,14 +16,24 @@ const pdfjs = vi.hoisted(() => ({
   destroyTask: vi.fn(async () => {}),
   destroyWorker: vi.fn(),
   terminate: vi.fn(),
+  workers: [] as EventTarget[],
 }))
+const chunks = vi.hoisted(() => ({
+  takeChunkError: vi.fn(),
+  refreshBuildFiles: vi.fn(async () => {}),
+}))
+vi.mock('@/platform/chunk-reload', () => ({ ...chunks, buildFiles: () => ['/assets/pdf-1.js'] }))
 vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
   PDFWorker: { create: () => ({ destroy: pdfjs.destroyWorker }) },
   getDocument: pdfjs.getDocument,
 }))
 vi.mock('pdfjs-dist/legacy/build/pdf.worker.mjs?worker', () => ({
-  default: class {
+  default: class extends EventTarget {
     terminate = pdfjs.terminate
+    constructor() {
+      super()
+      pdfjs.workers.push(this)
+    }
   },
 }))
 vi.mock('pdfjs-dist/wasm/jbig2.wasm?url', () => ({ default: '/assets/jbig2-1.wasm' }))
@@ -50,6 +60,7 @@ const freed = () => [
 
 beforeEach(() => {
   vi.clearAllMocks()
+  pdfjs.workers.length = 0
   answer(Promise.resolve({ numPages: 2, getPage: async () => page }))
 })
 
@@ -78,6 +89,17 @@ it('a file pdf.js refuses is unreadable, and nothing of it stays', async () => {
   await vi.waitFor(() => expect(freed()).toEqual([1, 1, 1]))
 })
 
+it('a worker that did not start is not the fault of the file, and nothing of it stays', async () => {
+  answer(new Promise(() => {}))
+  const opening = openPdf(new Blob(['%PDF-']))
+  opening.catch(() => {})
+  await vi.waitFor(() => expect(pdfjs.workers).toHaveLength(1))
+  pdfjs.workers[0]?.dispatchEvent(new Event('error'))
+  await expect(opening).rejects.toThrow('worker did not start')
+  await expect(opening).rejects.not.toBeInstanceOf(PdfUnreadableError)
+  await vi.waitFor(() => expect(freed()).toEqual([1, 1, 1]))
+})
+
 it('pdf.js gets a decoder by its name from the built address, and a refusal for the rest', async () => {
   const fetchMock = vi.fn(async () => new Response(new Uint8Array([1, 2])))
   vi.stubGlobal('fetch', fetchMock)
@@ -93,4 +115,30 @@ it('pdf.js gets a decoder by its name from the built address, and a refusal for 
   fetchMock.mockResolvedValue(new Response('', { status: 404 }))
   await expect(files.fetch({ filename: 'openjpeg.wasm' })).rejects.toThrow('404')
   vi.unstubAllGlobals()
+})
+
+// Last: it leaves its own modules in the place of the decoders.
+it('every lost chunk is taken for the Retry; lost again, it is left to the reload', async () => {
+  vi.resetModules()
+  vi.doMock('pdfjs-dist/wasm/jbig2.wasm?url', () => {
+    throw new Error('lost jbig2')
+  })
+  vi.doMock('pdfjs-dist/wasm/openjpeg.wasm?url', () => {
+    throw new Error('lost openjpeg')
+  })
+  const fresh = await import('@/platform/pdf')
+
+  await expect(fresh.openPdf(new Blob(['x']))).rejects.not.toBeInstanceOf(fresh.PdfUnreadableError)
+  await vi.waitFor(() => expect(chunks.takeChunkError).toHaveBeenCalledTimes(2))
+  expect(chunks.refreshBuildFiles).not.toHaveBeenCalled()
+
+  await expect(fresh.openPdf(new Blob(['x']))).rejects.toThrow()
+  expect(chunks.refreshBuildFiles).toHaveBeenCalledExactlyOnceWith(['/assets/pdf-1.js'])
+  expect(chunks.takeChunkError).toHaveBeenCalledTimes(2)
+
+  vi.doMock('pdfjs-dist/wasm/jbig2.wasm?url', () => ({ default: '/j.wasm' }))
+  vi.doMock('pdfjs-dist/wasm/openjpeg.wasm?url', () => ({ default: '/o.wasm' }))
+  await fresh.openPdf(new Blob(['%PDF-']))
+  await fresh.openPdf(new Blob(['%PDF-']))
+  expect(chunks.refreshBuildFiles).toHaveBeenCalledTimes(2)
 })

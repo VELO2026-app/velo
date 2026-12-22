@@ -204,7 +204,13 @@ onBeforeUnmount(() => {
     calc(var(--velo-safe-bottom) + var(--space-5));
   background: var(--velo-primary);
   color: var(--velo-white);
-  /* The browser keeps the vertical scroll, a sideways move turns the documents. */
+}
+
+/* The browser keeps the vertical scroll, a sideways move turns the documents.
+   Said on the sheet too: it scrolls, and what a finger may do on a scroll
+   container is not taken from the elements around it. */
+.doc-viewer,
+.doc-viewer__sheet {
   touch-action: pan-y;
 }
 
