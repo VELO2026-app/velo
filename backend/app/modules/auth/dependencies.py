@@ -261,8 +261,11 @@ async def get_current_master(
       3. MasterProfile status is "verified"
 
     The profile is loaded in its own short session, closed before this
-    returns (BE-146): detached, columns loaded. An endpoint that writes the
-    profile re-reads it in its write session (masters/router.py does).
+    returns (BE-146): detached, columns loaded, read before the endpoint's
+    transaction. Nothing that writes or decides on the master's profile
+    takes it from here: the writer takes the row under its lock and checks
+    the status again on it (masters/service.py _lock_own_profile,
+    withdrawals/service.py create_withdrawal, BE-403).
 
     Use as:
         master_tuple: tuple[User, MasterProfile] = Depends(get_current_master)

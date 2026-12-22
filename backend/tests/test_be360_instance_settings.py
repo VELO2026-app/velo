@@ -1165,8 +1165,7 @@ async def _master_with_balance(client: AsyncClient, n: int, cents: int) -> dict:
 async def _withdraw(master: dict, amount: int):
     async with get_session_factory()() as s:
         user = await s.get(User, master["id"])
-        profile = await s.get(MasterProfile, master["id"])
-        withdrawal = await create_withdrawal(user, profile, amount, s)
+        withdrawal = await create_withdrawal(user, amount, s)
         await s.commit()
         return withdrawal
 

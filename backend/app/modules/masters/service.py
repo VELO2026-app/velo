@@ -48,8 +48,19 @@
 #   - «О себе» (data.profile.bio) -- one rule of the schema (BioText).
 #   The application checks them ONCE, in apply_for_master before its three
 #   paths part (first application, self-provision, reapplication), so none
-#   of them passes by. The master's own PATCHes take the profile row FOR
-#   UPDATE, as the admin's writers do (_lock_own_profile).
+#   of them passes by.
+#
+# THE MASTER'S OWN WRITERS (BE-403): languages, payout details (set and
+#   clear), the method change-request, topics, gender, «О себе» -- each
+#   takes its profile row FOR UPDATE, as the admin's writers do, and writes
+#   the copy of `data` read under that lock (_lock_own_profile). A copy read
+#   before the lock wrote an admin's edit over -- a revocation included:
+#   the suspended master came back verified. Under the lock the status is
+#   checked again (refuse_unverified_profile): get_current_master read it in
+#   its own session, before this one, and a master revoked in between
+#   writes nothing. The master takes no users row: the order users ->
+#   master_profiles (users/service.py) is the admin's, and one row taken
+#   alone cannot close a cycle.
 # =============================================================================
 
 import copy
@@ -821,24 +832,21 @@ async def get_public_master_profile(
 
 
 async def update_master_languages(
-    profile: MasterProfile,
+    user_id: UUID,
     languages: list[str],
     session: AsyncSession,
 ) -> MasterProfile:
     """Replace the master's language set (E16, Q2=A -- no moderation).
 
-    Writes data.profile.languages wholesale. The profile must be bound to the
-    caller's write session (the router re-loads it via session.get, mirroring
-    update_payout_details). Caller does flush + refresh.
+    Writes data.profile.languages wholesale, on the row taken under the
+    lock (_lock_own_profile, BE-403). Caller does flush + refresh.
     """
-    new_data = copy.deepcopy(profile.data)
-    new_data.setdefault("profile", {})
-    new_data["profile"]["languages"] = list(languages)
-    profile.set_jsonb("data", new_data)
+    profile = await _lock_own_profile(session, user_id)
+    _write_profile_key(profile, "languages", list(languages))
 
     logger.info(
         "master_languages_updated",
-        user_id=str(profile.user_id),
+        user_id=str(user_id),
         count=len(languages),
     )
 
@@ -850,16 +858,42 @@ async def update_master_languages(
 # ---------------------------------------------------------------------------
 
 
+def refuse_unverified_profile(profile: MasterProfile) -> None:
+    """403 master_profile_not_verified unless the profile, read under its
+    row lock, is verified -- the answer get_current_master gives for the
+    status (BE-403).
+
+    The dependency reads the status in its own session, before the
+    writer's: an admin who revokes the master in between (revoke_master
+    writes the role and the status in one transaction) leaves a request
+    that passed it. The master's own writers (_lock_own_profile) and his
+    withdrawal (withdrawals/service.py create_withdrawal) call this on the
+    row they hold, so the revoked master writes nothing. The status alone
+    decides: the role is the users row, which the master's writers do not
+    take, and a suspended status under the lock means the revocation -- and
+    its role change -- committed."""
+    status = (profile.data or {}).get("account", {}).get("status")
+    if status != "verified":
+        raise ForbiddenError(
+            "Master profile not verified",
+            code="master_profile_not_verified",
+        )
+
+
 async def _lock_own_profile(
     session: AsyncSession, user_id: UUID,
 ) -> MasterProfile:
     """The master's own profile row, FOR UPDATE -- the strength the admin's
     writers take (admin/masters/service.py): the copy of `data` written
-    below is the one read under the lock. populate_existing: a locking
-    SELECT does not refresh an instance the session already holds.
+    by every writer of the master's own (module header) is the one read
+    under the lock, and the status is checked on it
+    (refuse_unverified_profile). populate_existing: a locking SELECT does
+    not refresh an instance the session already holds -- none does today
+    (the dependency reads in its own session, the router reads nothing),
+    and the read does not depend on that.
 
-    The master's older writers (languages, payout, method change) still read
-    without a lock and can write over this one: BE-403."""
+    No profile under the lock -> 404: only a deletion of the user outside
+    the app removes the row (ON DELETE CASCADE), the app deletes no user."""
     profile = (
         await session.execute(
             select(MasterProfile)
@@ -870,6 +904,7 @@ async def _lock_own_profile(
     ).scalar_one_or_none()
     if profile is None:
         raise NotFoundError("Master profile not found")
+    refuse_unverified_profile(profile)
     return profile
 
 
@@ -921,12 +956,48 @@ async def update_master_bio(
 
 
 # ---------------------------------------------------------------------------
+# Phase 6.6 / M3: the master's payout details (BE-403: here, under the lock)
+# ---------------------------------------------------------------------------
+
+
+async def set_master_payout(
+    user_id: UUID,
+    method: str,
+    details: dict,
+    session: AsyncSession,
+) -> dict:
+    """Set the master's payout details (data.payout), snapshotted into each
+    Withdrawal at its creation. Returns the stored payout. Caller flushes."""
+    profile = await _lock_own_profile(session, user_id)
+    payout = {"method": method, "details": details}
+    new_data = copy.deepcopy(profile.data)
+    new_data["payout"] = payout
+    profile.set_jsonb("data", new_data)
+    logger.info("payout_details_updated", user_id=str(user_id), method=method)
+    return payout
+
+
+async def clear_master_payout(user_id: UUID, session: AsyncSession) -> None:
+    """Clear the master's payout details (remove data["payout"]).
+
+    Without payout details the answer is the same -- nothing to clear, no
+    payout after -- but the row is still written: the copy of `data`, equal
+    to the stored one, goes through set_jsonb, which flags the column.
+    Past withdrawals keep their own snapshot. Caller flushes."""
+    profile = await _lock_own_profile(session, user_id)
+    new_data = copy.deepcopy(profile.data)
+    new_data.pop("payout", None)
+    profile.set_jsonb("data", new_data)
+    logger.info("payout_details_deleted", user_id=str(user_id))
+
+
+# ---------------------------------------------------------------------------
 # M3 (E19-FLAT): master submits a method change-request
 # ---------------------------------------------------------------------------
 
 
 async def submit_method_change_request(
-    profile: MasterProfile,
+    user_id: UUID,
     proposed_methods: list[str],
     session: AsyncSession,
 ) -> MasterProfile:
@@ -937,12 +1008,14 @@ async def submit_method_change_request(
     data.profile.methods -- the live method set only changes when an admin
     approves (admin/masters/service.approve_method_change).
 
-    The profile must be bound to the caller's write session (the router
-    re-loads it via session.get, mirroring update_payout_details).
+    "Already pending" is decided on the row taken under the lock
+    (_lock_own_profile, BE-403): a second press waits for the first and
+    finds its request.
 
     Raises:
         ConflictError (method_change_pending): a request is already pending.
     """
+    profile = await _lock_own_profile(session, user_id)
     prof = profile.data.get("profile", {})
     existing = prof.get("method_change_request")
     if isinstance(existing, dict) and existing.get("status") == "pending":

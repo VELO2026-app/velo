@@ -792,12 +792,10 @@ async def test_a_correction_and_a_withdrawal_do_not_spend_twice(
     everything = await _available(m)
 
     async def withdraw(session: AsyncSession):
-        # As the route has it: the profile of get_current_master, read in
-        # its own short session (auth/dependencies.py), not this one.
-        async with get_session_factory()() as own:
-            profile = await own.get(MasterProfile, m["id"])
+        # As the route has it: the profile is read under its lock inside
+        # (BE-403), nothing is handed in.
         user = await session.get(User, m["id"])
-        return await create_withdrawal(user, profile, everything, session)
+        return await create_withdrawal(user, everything, session)
 
     correction = _correction(world, booking, SessionOutcome.NOT_BILLABLE)
     if first == "correction":
