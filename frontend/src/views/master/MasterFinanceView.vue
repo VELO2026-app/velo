@@ -301,6 +301,7 @@ import { getLocale } from '@/locales'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { setMasterProfile, useMasterProfile } from '@/composables/queries/master'
 import { useQueryCache } from '@pinia/colada'
+import { createAttemptKeys } from '@/api/attemptKeys'
 import {
   getMyWithdrawals,
   createWithdrawal,
@@ -537,6 +538,9 @@ async function removePayout(): Promise<void> {
 
 const amountInput = ref<string>('')
 const submitting = ref(false)
+// One asked amount, one key (FE-255): a retry after a lost answer is the same
+// request, not a second payout.
+const withdrawalKeys = createAttemptKeys()
 
 /** Fill amount input with the full available balance, in major units.
  * W-2: centsToAmountString() uses integer division + toFixed(2) -- no float issues.
@@ -579,7 +583,8 @@ async function submitWithdrawal(): Promise<void> {
 
   submitting.value = true
   try {
-    await createWithdrawal(amountCents.value)
+    await createWithdrawal(amountCents.value, withdrawalKeys.keyFor(String(amountCents.value)))
+    withdrawalKeys.settle()
     toast.success(t('masterScreens.masterFinance.toast.withdrawalSent'))
     amountInput.value = ''
     // Refresh profile to update available/frozen balances.
@@ -587,6 +592,7 @@ async function submitWithdrawal(): Promise<void> {
     // Reload withdrawal history from start.
     await reloadHistory()
   } catch (e) {
+    withdrawalKeys.settle(e)
     toast.error(extractApiError(e, t('masterScreens.masterFinance.toast.withdrawalFailed')))
   } finally {
     submitting.value = false

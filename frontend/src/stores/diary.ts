@@ -26,6 +26,7 @@ import { diaryFeedChanged, type DiaryJumpTarget } from '@/composables/queries/di
 import { refreshAppSettings } from '@/composables/queries/appSettings'
 import { keys } from '@/composables/queries/keys'
 import { ref, reactive } from 'vue'
+import { createAttemptKeys } from '@/api/attemptKeys'
 import { newIdempotencyKey } from '@/api/chats'
 import { ApiResponseError } from '@/api/client'
 import { extractApiError } from '@/composables/useApiError'
@@ -209,6 +210,9 @@ export const useDiaryStore = defineStore('diary', () => {
   // ===========================================================================
 
   const externalActivitySubmitting = ref(false)
+  // One form's content, one key (FE-255): a retry after a lost answer is the
+  // same activity, a changed field is another one.
+  const externalActivityKeys = createAttemptKeys()
 
   /**
    * Record a hand-entered activity that happened outside velo, then refresh
@@ -227,10 +231,12 @@ export const useDiaryStore = defineStore('diary', () => {
     externalActivitySubmitting.value = true
     const gen = generation
     try {
-      await createExternalActivity(body)
+      await createExternalActivity(body, externalActivityKeys.keyFor(JSON.stringify(body)))
+      if (gen === generation) externalActivityKeys.settle()
       if (gen === generation) await diaryFeedChanged(queryCache, feedFilters)
       return { ok: true, error: '' }
     } catch (e) {
+      if (gen === generation) externalActivityKeys.settle(e)
       const message = extractApiError(e, t('storeErrors.diary.saveEvent'))
       const code = e instanceof ApiResponseError ? e.code : undefined
       const fieldErrors: ExternalActivityFieldErrors = {}
@@ -491,6 +497,7 @@ export const useDiaryStore = defineStore('diary', () => {
     feedbackSubmitting.value = false
     reflectionSubmitting.value = false
     externalActivitySubmitting.value = false
+    externalActivityKeys.settle()
     exitJump()
     feedFilters.categories = []
     feedFilters.date_from = undefined

@@ -671,6 +671,7 @@ describe('ExternalActivityCreateView', () => {
 
       expect(diaryApi.createExternalActivity).toHaveBeenCalledWith(
         expect.objectContaining({ mood: 10 }),
+        expect.any(String),
       )
     })
 
@@ -686,6 +687,7 @@ describe('ExternalActivityCreateView', () => {
 
       expect(diaryApi.createExternalActivity).toHaveBeenCalledWith(
         expect.objectContaining({ mood: 7 }),
+        expect.any(String),
       )
     })
   })
@@ -752,16 +754,19 @@ describe('ExternalActivityCreateView', () => {
       await flush()
 
       expect(diaryApi.createExternalActivity).toHaveBeenCalledTimes(1)
-      expect(diaryApi.createExternalActivity).toHaveBeenCalledWith({
-        // 2026-07-19 12:00 America/New_York (EDT -04:00), built via Luxon.
-        occurred_at: '2026-07-19T12:00:00.000-04:00',
-        activity_type: 'meditation',
-        custom_activity_name: null,
-        // The untouched mood scale travels as its visible default (5) -- the
-        // same untouched-form canon as Check-in/Feedback.
-        mood: 5,
-        thoughts: null, // whitespace-only -> null, per the contract
-      })
+      expect(diaryApi.createExternalActivity).toHaveBeenCalledWith(
+        {
+          // 2026-07-19 12:00 America/New_York (EDT -04:00), built via Luxon.
+          occurred_at: '2026-07-19T12:00:00.000-04:00',
+          activity_type: 'meditation',
+          custom_activity_name: null,
+          // The untouched mood scale travels as its visible default (5) -- the
+          // same untouched-form canon as Check-in/Feedback.
+          mood: 5,
+          thoughts: null, // whitespace-only -> null, per the contract
+        },
+        expect.any(String),
+      )
     })
 
     it('custom activity carries its trimmed name; thoughts travel verbatim-trimmed', async () => {
@@ -776,13 +781,16 @@ describe('ExternalActivityCreateView', () => {
       saveBtn().click()
       await flush()
 
-      expect(diaryApi.createExternalActivity).toHaveBeenCalledWith({
-        occurred_at: '2026-07-19T12:00:00.000-04:00',
-        activity_type: 'custom',
-        custom_activity_name: 'Бальные танцы',
-        mood: 5,
-        thoughts: 'Прекрасный вечер',
-      })
+      expect(diaryApi.createExternalActivity).toHaveBeenCalledWith(
+        {
+          occurred_at: '2026-07-19T12:00:00.000-04:00',
+          activity_type: 'custom',
+          custom_activity_name: 'Бальные танцы',
+          mood: 5,
+          thoughts: 'Прекрасный вечер',
+        },
+        expect.any(String),
+      )
     })
 
     it('refreshes the feed, toasts «Событие добавлено» and goes to the diary', async () => {
@@ -843,6 +851,39 @@ describe('ExternalActivityCreateView', () => {
       expect(thoughtTextarea().value).toBe('очень спокойно')
       expect(saveBtn().disabled).toBe(false)
       expect(host?.querySelector('.ea__save-spinner')).toBeNull()
+    })
+
+    it('a retry after a lost answer sends the SAME Idempotency-Key -- one activity (FE-255)', async () => {
+      vi.mocked(diaryApi.createExternalActivity).mockRejectedValueOnce(new TypeError('lost'))
+      mount()
+      await fillValidForm()
+
+      saveBtn().click()
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      const [first, second] = vi.mocked(diaryApi.createExternalActivity).mock.calls
+      expect(first?.[1]).toEqual(expect.any(String))
+      expect(second).toEqual(first)
+      expect(push).toHaveBeenCalledWith({ name: 'user-diary' })
+    })
+
+    it('a changed form after a lost answer is another activity: a NEW key (FE-255)', async () => {
+      vi.mocked(diaryApi.createExternalActivity).mockRejectedValueOnce(new TypeError('lost'))
+      mount()
+      await fillValidForm()
+
+      saveBtn().click()
+      await flush()
+      typeThoughts('очень спокойно')
+      await nextTick()
+      saveBtn().click()
+      await flush()
+
+      const [first, second] = vi.mocked(diaryApi.createExternalActivity).mock.calls
+      expect(second?.[0]).toEqual({ ...first?.[0], thoughts: 'очень спокойно' })
+      expect(second?.[1]).not.toBe(first?.[1])
     })
 
     it('field-level 422s land on their controls (several at once), with no toast', async () => {

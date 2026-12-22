@@ -430,7 +430,7 @@ describe('MasterFinanceView', () => {
       button('Запросить вывод')?.click()
       await flush()
 
-      expect(mastersApi.createWithdrawal).toHaveBeenCalledWith(9999)
+      expect(mastersApi.createWithdrawal).toHaveBeenCalledWith(9999, expect.any(String))
     })
   })
 
@@ -491,7 +491,7 @@ describe('MasterFinanceView', () => {
       button('Запросить вывод')?.click()
       await flush()
 
-      expect(mastersApi.createWithdrawal).toHaveBeenCalledWith(10000)
+      expect(mastersApi.createWithdrawal).toHaveBeenCalledWith(10000, expect.any(String))
       expect(toastSuccess).toHaveBeenCalledWith(
         'Запрос на вывод отправлен. Ожидайте решения администратора.',
       )
@@ -560,6 +560,74 @@ describe('MasterFinanceView', () => {
 
       resolve(withdrawal('w1'))
       await flush()
+    })
+
+    describe('one attempt, one Idempotency-Key (FE-255)', () => {
+      const LOST = new TypeError('Failed to fetch')
+
+      /** The [amount, key] pairs the screen sent, in order. */
+      function sent(): [number, string][] {
+        return vi.mocked(mastersApi.createWithdrawal).mock.calls
+      }
+
+      async function request(amount?: string): Promise<void> {
+        if (amount !== undefined) typeAmount(amount)
+        await flush()
+        button('Запросить вывод')?.click()
+        await flush()
+      }
+
+      it('a retry after a lost answer sends the SAME key -- never a second payout', async () => {
+        vi.mocked(mastersApi.createWithdrawal).mockRejectedValueOnce(LOST)
+        mount()
+        await flush()
+
+        await request('100')
+        await request()
+
+        expect(sent()).toEqual([
+          [10000, expect.any(String)],
+          [10000, sent()[0]?.[1]],
+        ])
+        expect(toastSuccess).toHaveBeenCalledTimes(1)
+      })
+
+      it('a changed amount after a lost answer is a new request: a NEW key', async () => {
+        vi.mocked(mastersApi.createWithdrawal).mockRejectedValueOnce(LOST)
+        mount()
+        await flush()
+
+        await request('100')
+        await request('120')
+
+        expect(sent().map(([amount]) => amount)).toEqual([10000, 12000])
+        expect(sent()[1]?.[1]).not.toBe(sent()[0]?.[1])
+      })
+
+      it('the same amount after a success is a new request: a NEW key', async () => {
+        mount()
+        await flush()
+
+        await request('100')
+        await request('100')
+
+        expect(sent().map(([amount]) => amount)).toEqual([10000, 10000])
+        expect(sent()[1]?.[1]).not.toBe(sent()[0]?.[1])
+      })
+
+      it('the same amount after a refusal of the backend gets a NEW key', async () => {
+        vi.mocked(mastersApi.createWithdrawal).mockRejectedValueOnce(
+          new ApiResponseError(400, 'Insufficient available balance', 'bad_request'),
+        )
+        mount()
+        await flush()
+
+        await request('100')
+        await request()
+
+        expect(sent()).toHaveLength(2)
+        expect(sent()[1]?.[1]).not.toBe(sent()[0]?.[1])
+      })
     })
   })
 
