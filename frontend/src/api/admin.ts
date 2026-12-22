@@ -41,12 +41,7 @@
 // =============================================================================
 
 import { api } from '@/api/client'
-import {
-  DOCUMENT_FILE,
-  DOCUMENT_TIMEOUT_MS,
-  documentForm,
-  type DocumentCaption,
-} from '@/api/masters'
+import { documentForm, DOCUMENT_TIMEOUT_MS, type DocumentCaption } from '@/api/masters'
 import { buildQuery } from '@/api/utils'
 import type {
   AdminStatsResponse,
@@ -608,7 +603,7 @@ export function getMasterDocumentFile(userId: string, documentId: string): Promi
   return api.request<Blob>(
     'GET',
     path`/api/v1/admin/masters/${userId}/documents/${documentId}/file`,
-    DOCUMENT_FILE,
+    { blob: true, timeoutMs: DOCUMENT_TIMEOUT_MS },
   )
 }
 

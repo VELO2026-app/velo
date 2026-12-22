@@ -72,9 +72,6 @@ export interface DocumentCaption {
 /** A 10 MB scan over a phone's link does not fit the default 15 seconds. */
 export const DOCUMENT_TIMEOUT_MS = 120_000
 
-/** How the file of a document is asked for, by whoever may open it. */
-export const DOCUMENT_FILE = { blob: true, timeoutMs: DOCUMENT_TIMEOUT_MS }
-
 /** The multipart form of an upload: the caption's fields and the file. */
 export function documentForm(file: File, caption: DocumentCaption): FormData {
   const body = new FormData()
@@ -107,11 +104,10 @@ export function uploadMyDocument(
 
 /** The file of a document of mine, whatever its status (BE-137). */
 export function getMyDocumentFile(documentId: string): Promise<Blob> {
-  return api.request<Blob>(
-    'GET',
-    path`/api/v1/masters/me/documents/${documentId}/file`,
-    DOCUMENT_FILE,
-  )
+  return api.request<Blob>('GET', path`/api/v1/masters/me/documents/${documentId}/file`, {
+    blob: true,
+    timeoutMs: DOCUMENT_TIMEOUT_MS,
+  })
 }
 
 /**
@@ -121,11 +117,10 @@ export function getMyDocumentFile(documentId: string): Promise<Blob> {
  *   client may not see: not verified, taken back, the setting off.
  */
 export function getPublicDocumentFile(masterId: string, documentId: string): Promise<Blob> {
-  return api.request<Blob>(
-    'GET',
-    path`/api/v1/masters/${masterId}/documents/${documentId}/file`,
-    DOCUMENT_FILE,
-  )
+  return api.request<Blob>('GET', path`/api/v1/masters/${masterId}/documents/${documentId}/file`, {
+    blob: true,
+    timeoutMs: DOCUMENT_TIMEOUT_MS,
+  })
 }
 
 /** Delete a draft of mine; what was sent is changed through support (409). */
