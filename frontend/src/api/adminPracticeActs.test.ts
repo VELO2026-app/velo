@@ -4,11 +4,15 @@
 //
 // The record is one read on the admin's route (BE-404): no failure, a 404
 // included, turns it into a write request. Also the students page a personal
-// practice picks from.
+// practice picks from and the groups of the master (BE-404).
 // =============================================================================
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getAdminPracticeRecord, getMasterStudentsForAdmin } from '@/api/adminPracticeActs'
+import {
+  getAdminPracticeRecord,
+  getMasterGroupsForAdmin,
+  getMasterStudentsForAdmin,
+} from '@/api/adminPracticeActs'
 import { api, ApiResponseError } from '@/api/client'
 
 afterEach(() => {
@@ -48,5 +52,21 @@ describe('getMasterStudentsForAdmin', () => {
       '/api/v1/admin/masters/m_1/students?limit=100&offset=0',
       { signal },
     )
+  })
+})
+
+describe('getMasterGroupsForAdmin', () => {
+  it('reads the groups of that master on the admin’s route, not the caller’s own', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue({ items: [] })
+
+    await expect(getMasterGroupsForAdmin('m_1')).resolves.toEqual({ items: [] })
+
+    expect(get).toHaveBeenCalledWith('/api/v1/admin/masters/m_1/groups')
+  })
+
+  it('a person who is no verified master (404) stays a failure', async () => {
+    vi.spyOn(api, 'get').mockRejectedValue(new ApiResponseError(404, 'Master not found'))
+
+    await expect(getMasterGroupsForAdmin('m_1')).rejects.toMatchObject({ status: 404 })
   })
 })

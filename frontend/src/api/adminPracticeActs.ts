@@ -5,9 +5,10 @@
 // The admin's routes of a master's practice (backend
 // admin/practices/router.py): the read of its whole record (BE-404), edit, the
 // preview of a narrower audience, cancel, delete a draft, the price (BE-346),
-// and the master's students a personal practice picks from. Only the web
-// console calls them: the module stays out of api/admin.ts, which other chunks
-// of the app import.
+// the master's students a personal practice picks from, and the master's
+// groups an audience of groups picks from (BE-404). Only the web console calls
+// them: the module stays out of api/admin.ts, which other chunks of the app
+// import.
 //
 // Every act refuses the admin's own practice (400 admin_own_practice): he acts
 // on it in his master mode, on the master's path. The read answers it.
@@ -20,6 +21,7 @@ import type {
   AdminUpdatePracticeRequest,
   AudiencePreviewRequest,
   AudiencePreviewResponse,
+  GroupListResponse,
   PaginatedStudentsResponse,
   PracticePriceResponse,
   PracticeResponse,
@@ -95,6 +97,19 @@ export function setPracticePriceForMaster(
   body: SetPracticePriceRequest,
 ): Promise<PracticePriceResponse> {
   return api.patch<PracticePriceResponse>(path`/api/v1/admin/practices/${practiceId}/price`, body)
+}
+
+/**
+ * `GET /admin/masters/{id}/groups` (BE-404): the master's groups, the list the
+ * master sees (`GET /masters/me/groups`) -- the students, the master's own
+ * groups, the deleted ones last. The practice names its groups by name only
+ * (`audience_group_names`), and a master's own group may be called like a
+ * virtual one: match a name against the `kind === 'custom'` items alone.
+ *
+ * @throws ApiResponseError 404 `master_not_found` (not a verified master)
+ */
+export function getMasterGroupsForAdmin(masterId: string): Promise<GroupListResponse> {
+  return api.get<GroupListResponse>(path`/api/v1/admin/masters/${masterId}/groups`)
 }
 
 /**

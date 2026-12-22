@@ -97,7 +97,7 @@ import {
   type UserResponse,
 } from '@/api/admin'
 import { getUserPackages } from '@/api/adminPackages'
-import { getAdminPracticeRecord } from '@/api/adminPracticeActs'
+import { getAdminPracticeRecord, getMasterGroupsForAdmin } from '@/api/adminPracticeActs'
 import { getAdminSettings } from '@/api/adminSettings'
 import {
   getFinanceAccruals,
@@ -1341,6 +1341,17 @@ export const adminPracticeQuery = defineQueryOptions((practiceId: string) => ({
 export const adminPracticeRecordQuery = defineQueryOptions((practiceId: string) => ({
   key: adminKeys.practiceRecord(practiceId),
   query: () => getAdminPracticeRecord(practiceId),
+  staleTime: 0,
+}))
+
+/**
+ * Query options for a master's groups (`GET /admin/masters/{id}/groups`,
+ * BE-404): the list the master's own audience picker offers, read for the
+ * edit form of the master's practice. Fresh on every open of the form.
+ */
+export const adminMasterGroupsQuery = defineQueryOptions((masterId: string) => ({
+  key: adminKeys.masterGroups(masterId),
+  query: async () => (await getMasterGroupsForAdmin(masterId)).items,
   staleTime: 0,
 }))
 

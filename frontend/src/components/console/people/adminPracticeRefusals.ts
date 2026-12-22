@@ -44,6 +44,9 @@ export function adminPracticeRefusalText(e: unknown, fallback?: string): string 
       return t('console.masters.newPractice.refusal.addresseeNotStudent')
     case 'addressee_is_master':
       return t('console.masters.newPractice.refusal.addresseeIsMaster')
+    // The price of a practice somebody has booked (BE-404): the words of the locked field.
+    case 'active_bookings':
+      return t('practice.price.locked')
     default:
       return extractApiError(e, otherwise)
   }
