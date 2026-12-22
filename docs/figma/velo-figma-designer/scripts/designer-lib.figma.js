@@ -21,7 +21,7 @@
  * First run: in a copy of the file.
  */
 /** The skill version (yyyymmddnn): the agent names it when asked; pack.sh puts it in the archive name. */
-const DESIGNER_LIB_VERSION = 2026112601;
+const DESIGNER_LIB_VERSION = 2026122202;
 const DESIGNER = (() => {
   const OWN = /^(Эксперименты · .+|К разработке|Архив|Icons|User App|Master App|Admin Panel|Веб-версия · концепт|Админка · цель \(ждёт бэкенд\))$/;
   const STATUSES = ['эксперимент', 'на согласовании', 'к разработке', 'в работе', 'в коде', 'отменено'];
@@ -155,7 +155,8 @@ const DESIGNER = (() => {
       for (const op of ops) {                                   // validate everything before the first write
         const n = await node(op.id); own(n);
         if (op.textStyle && n.type !== 'TEXT') fail(op.id + ' is not a text layer');
-        if (op.textStyle && !/^velo\/fs-/.test(op.textStyle)) fail('only velo/fs-* text styles: ' + op.textStyle);
+        // the styles H-05 accepts (handoff-check.figma.js, PRODUCT_TEXT)
+        if (op.textStyle && !/^(velo\/fs-|(gold|goodo)\/app\/text\/)/.test(op.textStyle)) fail('only the text styles of H-05 (velo/fs-*, gold/app/text/*, goodo/app/text/*): ' + op.textStyle);
         nodes.push(n);
       }
       const styles = Object.fromEntries((await figma.getLocalTextStylesAsync()).map((s) => [s.name, s]));
