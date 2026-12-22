@@ -1,8 +1,8 @@
 // The one write that carries an Idempotency-Key (FE-232). The header name is
-// written HERE and nowhere else: chats, diary and support all send through
-// this function. It is a literal, not a constant: the CORS guard of the
-// backend (backend/tests/test_cors_frontend_headers.py) reads literal header
-// names in src/api/ and refuses a computed key.
+// written HERE and nowhere else: every keyed write (messages, diary, money)
+// sends through this function. It is a literal, not a constant: the CORS guard
+// of the backend (backend/tests/test_cors_frontend_headers.py) reads literal
+// header names in src/api/ and refuses a computed key.
 import { api } from '@/api/client'
 
 /**

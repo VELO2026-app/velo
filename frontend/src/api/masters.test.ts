@@ -171,9 +171,13 @@ describe('bodies', () => {
     expect(api.patch).toHaveBeenCalledWith(`${B}/me/payout`, body)
   })
 
-  it('createWithdrawal posts the amount in cents', async () => {
-    await createWithdrawal(1500)
-    expect(api.post).toHaveBeenCalledWith(`${B}/me/withdraw`, { amount_cents: 1500 })
+  it('createWithdrawal posts the amount in cents under the key of the attempt', async () => {
+    await createWithdrawal(1500, 'key-1')
+    expect(api.post).toHaveBeenCalledWith(
+      `${B}/me/withdraw`,
+      { amount_cents: 1500 },
+      { 'Idempotency-Key': 'key-1' },
+    )
   })
 
   it('submitMethodChangeRequest posts the proposed methods', async () => {

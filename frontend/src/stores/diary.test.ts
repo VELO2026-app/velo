@@ -215,7 +215,7 @@ describe('diary store', () => {
 
       const result = await store.submitExternalActivity(ACTIVITY)
 
-      expect(diaryApi.createExternalActivity).toHaveBeenCalledWith(ACTIVITY)
+      expect(diaryApi.createExternalActivity).toHaveBeenCalledWith(ACTIVITY, expect.any(String))
       expect(result).toEqual({ ok: true, error: '' })
       // The event is written in the same transaction as the activity, so a
       // feed re-read is the ONLY way the new card appears.
@@ -292,6 +292,76 @@ describe('diary store', () => {
       expect(result.error).toBe('Внутренняя ошибка сервера. Попробуйте ещё раз')
       expect(result.fieldErrors).toBeUndefined()
       expect(diaryApi.listDiaryFeed).not.toHaveBeenCalled()
+    })
+
+    describe('one attempt, one Idempotency-Key (FE-255)', () => {
+      function sentKeys(): string[] {
+        return vi.mocked(diaryApi.createExternalActivity).mock.calls.map(([, key]) => key)
+      }
+
+      it('the same activity after a success is a new write: a NEW key', async () => {
+        const store = useDiaryStore()
+
+        await store.submitExternalActivity(ACTIVITY)
+        await store.submitExternalActivity(ACTIVITY)
+
+        expect(new Set(sentKeys()).size).toBe(2)
+      })
+
+      it('the same activity after a refusal of the backend gets a NEW key', async () => {
+        vi.mocked(diaryApi.createExternalActivity).mockRejectedValueOnce(
+          new ApiResponseError(422, 'refused', 'validation_error'),
+        )
+        const store = useDiaryStore()
+
+        await store.submitExternalActivity(ACTIVITY)
+        await store.submitExternalActivity(ACTIVITY)
+
+        expect(new Set(sentKeys()).size).toBe(2)
+      })
+
+      it('$reset ends the attempt: the next account starts with its own key', async () => {
+        vi.mocked(diaryApi.createExternalActivity).mockRejectedValueOnce(new TypeError('lost'))
+        const store = useDiaryStore()
+
+        await store.submitExternalActivity(ACTIVITY)
+        store.$reset()
+        await store.submitExternalActivity(ACTIVITY)
+
+        expect(new Set(sentKeys()).size).toBe(2)
+      })
+
+      interface Late {
+        resolve: (value: never) => void
+        reject: (error: unknown) => void
+      }
+      it.each([
+        ['success', (late: Late) => late.resolve({} as never)],
+        [
+          'refusal',
+          (late: Late) => late.reject(new ApiResponseError(401, 'signed out', 'unauthorized')),
+        ],
+      ])('a late %s of the previous account leaves the new key in place', async (_, finish) => {
+        let late!: Late
+        vi.mocked(diaryApi.createExternalActivity)
+          .mockReturnValueOnce(
+            new Promise<never>((resolve, reject) => {
+              late = { resolve, reject }
+            }),
+          )
+          .mockRejectedValueOnce(new TypeError('lost'))
+        const store = useDiaryStore()
+
+        const previous = store.submitExternalActivity(ACTIVITY)
+        store.$reset()
+        await store.submitExternalActivity(ACTIVITY)
+        finish(late)
+        await previous
+        await store.submitExternalActivity(ACTIVITY)
+
+        const [, second, third] = sentKeys()
+        expect(third).toBe(second)
+      })
     })
   })
 
