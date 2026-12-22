@@ -17,8 +17,7 @@
 //                                                           note (BE-392); no
 //                                                           screen yet (FE-484)
 //   POST   /api/v1/admin/schools/{id}/invite                the invite link and
-//   POST   /api/v1/admin/schools/{id}/invite/rotate         its change (BE-375);
-//                                                           no screen yet (FE-456)
+//   POST   /api/v1/admin/schools/{id}/invite/rotate         its change (BE-375)
 //   GET    /api/v1/admin/schools/{id}/session-limit         the limit and its
 //   PUT    /api/v1/admin/schools/{id}/session-limit         use (BE-317)
 //   GET    /api/v1/admin/finance/prices                     prices in the table
@@ -47,6 +46,7 @@ import type {
   FinancePricesResponse,
   PaginatedAdminCompanyEmployees,
   PaginatedAdminSchoolsResponse,
+  SchoolInviteResponse,
   SchoolSessionLimitResponse,
   SessionLimitEmployee,
   SessionLimitUsageResponse,
@@ -349,6 +349,30 @@ export function setCompanySessionLimit(
   body: SetSchoolSessionLimitRequest,
 ): Promise<SchoolSessionLimitResponse> {
   return api.put<SchoolSessionLimitResponse>(path`/api/v1/admin/schools/${id}/session-limit`, body)
+}
+
+/**
+ * A company's one invite link, the same its curator copies in the app. A POST,
+ * because a company without a link gets one here; asked again, it answers the
+ * link that lives now.
+ *
+ * @throws ApiResponseError 404 `school_not_found`; 409 `school_not_closed`;
+ *   503 `bot_url_not_configured`
+ */
+export async function getCompanyInvite(id: string): Promise<string> {
+  return (await api.post<SchoolInviteResponse>(path`/api/v1/admin/schools/${id}/invite`)).invite_url
+}
+
+/**
+ * Put a new link in the place of a company's old one, which opens nothing from
+ * now on; whoever joined by it stays. Every call is a change.
+ *
+ * @throws ApiResponseError as `getCompanyInvite`; a refusal leaves the old link
+ *   working
+ */
+export async function changeCompanyInvite(id: string): Promise<string> {
+  return (await api.post<SchoolInviteResponse>(path`/api/v1/admin/schools/${id}/invite/rotate`))
+    .invite_url
 }
 
 /** The half-months from the one that holds `day` (`YYYY-MM-DD`) backwards. */

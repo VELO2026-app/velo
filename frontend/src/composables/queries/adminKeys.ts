@@ -113,6 +113,8 @@ export const adminKeys = {
   /** One filtered page of a company's employees. Under the company's prefix. */
   companyEmployees: (id: string, search: string, status: string, page: number) =>
     ['admin', 'schools', 'detail', id, 'employees', { search, status, page }] as const,
+  /** A company's invite link (BE-375). Under the company's prefix. */
+  companyInvite: (id: string) => ['admin', 'schools', 'detail', id, 'invite'] as const,
   /** A company's session limit. Under the company's prefix. */
   companyLimit: (id: string) => ['admin', 'schools', 'detail', id, 'limit'] as const,
   /** Every employee's use of that limit. Under the limit's prefix. */

@@ -15,8 +15,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiResponseError, api } from '@/api/client'
 import {
   bindCompanyEmployee,
+  changeCompanyInvite,
   excludeCompanyEmployee,
   getCompanyEmployees,
+  getCompanyInvite,
   getCompanyInvoiceHistory,
   getCompanyLimitUsage,
   getCompanySessionLimit,
@@ -482,6 +484,18 @@ describe("a company's invoices of the latest halves", () => {
     })
 
     await expect(getCompanyInvoiceHistory('c1')).rejects.toThrow('down')
+  })
+})
+
+describe("a company's invite link", () => {
+  it.each([
+    ['is got', getCompanyInvite, '/api/v1/admin/schools/c1/invite'],
+    ['is changed', changeCompanyInvite, '/api/v1/admin/schools/c1/invite/rotate'],
+  ])('%s by a POST of its own', async (_what, call, url) => {
+    vi.mocked(api.post).mockResolvedValue({ invite_url: 'https://api.test/i/school__a' })
+
+    expect(await call('c1')).toBe('https://api.test/i/school__a')
+    expect(vi.mocked(api.post).mock.calls).toEqual([[url]])
   })
 })
 

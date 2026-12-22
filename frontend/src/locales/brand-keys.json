@@ -121,6 +121,17 @@
     "education.admin.replacing",
     "education.admin.removeConfirm",
     "console.settings.instance.option.meet.title",
-    "console.settings.instance.option.meet.hint"
+    "console.settings.instance.option.meet.hint",
+    "console.companies.invite.title",
+    "console.companies.invite.hint",
+    "console.companies.invite.frozen",
+    "console.companies.invite.copy",
+    "console.companies.invite.copyFailed",
+    "console.companies.invite.download",
+    "console.companies.invite.downloadFailed",
+    "console.companies.invite.change",
+    "console.companies.invite.changeConfirm",
+    "console.companies.invite.changed",
+    "console.companies.invite.changeFailed"
   ]
 }

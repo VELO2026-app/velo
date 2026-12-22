@@ -1,12 +1,12 @@
 // =============================================================================
-// VELO Frontend -- ConsoleCompanyDetailView, CompanyEmployees, CompanyLimitCard
-// and CompanyMoney tests (FE-357)
+// VELO Frontend -- ConsoleCompanyDetailView, CompanyEmployees, CompanyLimitCard,
+// CompanyInviteCard and CompanyMoney tests (FE-357, FE-456)
 // =============================================================================
 //
 // What the card of a school or company owns: which of the two it shows, money
 // only to an admin who may see it, the change of type and of requisites, the
-// employees with binding and excluding, the session limit, the invoices that
-// lead to Finance, and what a missing or failed card looks like. The seams
+// employees with binding and excluding, the session limit, the invite link, the
+// invoices that lead to Finance, and what a missing or failed card looks like. The seams
 // mocked are @/api/adminCompanies and @/api/financePrices; the requests behind
 // them are api/adminCompanies.test.ts. The requisites are the API's in every
 // build (BE-365); until then only a demo build had them, and the tests of a
@@ -33,6 +33,11 @@ import { loadMyAdminAccess } from '@/composables/queries/admin'
 
 vi.mock('@/api/adminCompanies')
 vi.mock('@/api/financePrices')
+// The canvas and the download are the browser's: what is drawn and under which
+// name is checked here, that a phone reads the picture -- with a decoder (the PR).
+const picture = vi.hoisted(() => ({ draw: vi.fn(), save: vi.fn() }))
+vi.mock('@/platform/pathPng', () => ({ pathPng: picture.draw }))
+vi.mock('@/platform/download', () => ({ downloadFile: picture.save }))
 
 const media = vi.hoisted(() => ({ max: 1440 }))
 vi.mock('@/composables/useMediaQuery', async () => {
@@ -107,6 +112,9 @@ let card: ConsoleSchoolDetail
 let people: CompanyEmployee[]
 /** The company's limit as the server holds it; null -- none. */
 let limit: { count: number; period: SessionLimitPeriod } | null
+
+/** The company's invite link as the server holds it. */
+let invite: string
 
 /** The limit answer of the server, without its employees. */
 function limitAnswer() {
@@ -221,6 +229,7 @@ beforeEach(() => {
   card = company()
   people = Array.from({ length: 21 }, (_, i) => person(i + 1))
   limit = null
+  invite = 'https://api.test/i/school__first'
   toastError.mockReset()
   toastSuccess.mockReset()
   toastInfo.mockReset()
@@ -233,6 +242,14 @@ beforeEach(() => {
       card = { ...card, ...patch }
       return structuredClone(card)
     })
+  vi.mocked(companiesApi.getCompanyInvite)
+    .mockReset()
+    .mockImplementation(async () => invite)
+  vi.mocked(companiesApi.changeCompanyInvite)
+    .mockReset()
+    .mockImplementation(async () => (invite = 'https://api.test/i/school__second'))
+  picture.draw.mockReset().mockResolvedValue(new Blob(['png']))
+  picture.save.mockReset()
   vi.mocked(companiesApi.getCompanyEmployees)
     .mockReset()
     .mockImplementation(async (_id, { limit: size, offset }) => ({
@@ -380,6 +397,8 @@ describe('ConsoleCompanyDetailView', () => {
     ])
     expect(section('company-employees')).toBeNull()
     expect(section('company-limit')).toBeNull()
+    expect(section('company-invite')).toBeNull()
+    expect(companiesApi.getCompanyInvite).not.toHaveBeenCalled()
     expect(section('company-money')).toBeNull()
     expect(text(section('company-requisites'))).not.toContain('Изменить')
     expect(companiesApi.getCompanyEmployees).not.toHaveBeenCalled()
@@ -1057,6 +1076,213 @@ describe('CompanyLimitCard', () => {
   })
 })
 
+const INVITE = 'console.companies.invite'
+const inviteCard = () => section('company-invite')
+const inviteLink = () => text(section('company-invite-link'))
+const inviteCode = () =>
+  section('company-invite-qr')?.querySelector('path')?.getAttribute('d') ?? null
+/** Press "change the link" and confirm. */
+async function changeLink(presses = 1): Promise<void> {
+  button(inviteCard(), `${INVITE}.change`).click()
+  await flush()
+  const confirm = button(dialog(), `${INVITE}.change`)
+  for (let n = 0; n < presses; n++) confirm.click()
+  await flush()
+}
+
+// The card's words are the brands' alone (locales/brand-keys.json): a test
+// without a texts package reads the keys.
+describe('CompanyInviteCard', () => {
+  const write = vi.fn<(text: string) => Promise<void>>()
+  beforeEach(() => {
+    write.mockReset().mockResolvedValue()
+    vi.stubGlobal('navigator', { clipboard: { writeText: write } })
+  })
+
+  it('writes the link, and copies exactly it', async () => {
+    await mount()
+    expect(companiesApi.getCompanyInvite).toHaveBeenCalledWith('c1')
+    expect(inviteLink()).toBe(invite)
+    expect(section('company-invite-frozen')).toBeNull()
+
+    button(inviteCard(), `${INVITE}.copy`).click()
+    await flush()
+
+    expect(write.mock.calls).toEqual([[invite]])
+    expect(toastSuccess).toHaveBeenCalledWith('Ссылка скопирована')
+  })
+
+  it('tells a clipboard that refused', async () => {
+    write.mockRejectedValue(new Error('denied'))
+    await mount()
+
+    button(inviteCard(), `${INVITE}.copy`).click()
+    await flush()
+
+    expect(toastError).toHaveBeenCalledWith(`${INVITE}.copyFailed`)
+    expect(toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it('says that the link of a frozen company lets nobody in', async () => {
+    card = company({ is_active: false })
+    await mount()
+
+    expect(section('company-invite-frozen')).not.toBeNull()
+  })
+
+  it('downloads the code on the screen as a picture named after the company', async () => {
+    await mount()
+
+    button(inviteCard(), `${INVITE}.download`).click()
+    await flush()
+
+    const [path, side, pixels] = picture.draw.mock.calls[0] ?? []
+    expect(path).toBe(inviteCode())
+    expect(section('company-invite-qr')?.getAttribute('viewBox')).toBe(`0 0 ${side} ${side}`)
+    expect(pixels).toBe(1024)
+    expect(picture.save.mock.calls).toEqual([[expect.any(Blob), 'QR Company one.png']])
+  })
+
+  it('draws one picture for two presses, and tells a failed one', async () => {
+    let fail = (): void => {}
+    picture.draw.mockImplementation(
+      () => new Promise((_resolve, reject) => (fail = () => reject(new Error('no canvas')))),
+    )
+    await mount()
+    const download = button(inviteCard(), `${INVITE}.download`)
+
+    download.click()
+    download.click()
+    await flush()
+    fail()
+    await flush()
+
+    expect(picture.draw).toHaveBeenCalledTimes(1)
+    expect(picture.save).not.toHaveBeenCalled()
+    expect(toastError).toHaveBeenCalledWith(`${INVITE}.downloadFailed`)
+  })
+
+  it('writes a link too long for a code without the code', async () => {
+    invite = `https://api.test/i/${'a'.repeat(3000)}`
+    await mount()
+
+    expect(inviteLink()).toBe(invite)
+    expect(inviteCode()).toBeNull()
+    expect(text(inviteCard())).not.toContain(`${INVITE}.download`)
+  })
+
+  it('changes the link after a confirmation, and nothing after a cancel', async () => {
+    await mount()
+    const before = inviteCode()
+
+    button(inviteCard(), `${INVITE}.change`).click()
+    await flush()
+    expect(text(dialog())).toContain(`${INVITE}.changeConfirm`)
+    button(dialog(), 'Отмена').click()
+    await vi.advanceTimersByTimeAsync(500)
+    await flush()
+    expect(dialog()).toBeNull()
+    expect(companiesApi.changeCompanyInvite).not.toHaveBeenCalled()
+
+    await changeLink()
+    await vi.advanceTimersByTimeAsync(500)
+    await flush()
+
+    expect(vi.mocked(companiesApi.changeCompanyInvite).mock.calls).toEqual([['c1']])
+    expect(toastSuccess).toHaveBeenCalledWith(`${INVITE}.changed`)
+    expect(dialog()).toBeNull()
+    expect(inviteLink()).toBe('https://api.test/i/school__second')
+    expect(inviteCode()).not.toBe(before)
+  })
+
+  it('shows the new link even when it cannot be read again', async () => {
+    await mount()
+    vi.mocked(companiesApi.getCompanyInvite).mockRejectedValue(new Error('down'))
+
+    await changeLink()
+
+    expect(inviteLink()).toBe('https://api.test/i/school__second')
+  })
+
+  it('shows the link that lives when another admin changed it at the same moment', async () => {
+    vi.mocked(companiesApi.changeCompanyInvite).mockImplementation(async () => {
+      invite = 'https://api.test/i/school__theirs'
+      return 'https://api.test/i/school__mine'
+    })
+    await mount()
+
+    await changeLink()
+
+    expect(inviteLink()).toBe('https://api.test/i/school__theirs')
+  })
+
+  it('sends one change for two presses', async () => {
+    let answer = (): void => {}
+    vi.mocked(companiesApi.changeCompanyInvite).mockImplementation(
+      () => new Promise((resolve) => (answer = () => resolve(invite))),
+    )
+    await mount()
+
+    await changeLink(2)
+    answer()
+    await flush()
+
+    expect(companiesApi.changeCompanyInvite).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads the link again after a change that failed: it may have happened', async () => {
+    vi.mocked(companiesApi.changeCompanyInvite).mockImplementation(async () => {
+      invite = 'https://api.test/i/school__second'
+      throw new Error('timeout')
+    })
+    await mount()
+
+    await changeLink()
+
+    expect(toastError).toHaveBeenCalledWith(`${INVITE}.changeFailed`)
+    expect(inviteLink()).toBe('https://api.test/i/school__second')
+  })
+
+  it('reads the card again when a change finds the school open', async () => {
+    vi.mocked(companiesApi.changeCompanyInvite).mockImplementation(async () => {
+      card = company({ kind: 'school' })
+      throw new ApiResponseError(409, 'open', 'school_not_closed')
+    })
+    await mount()
+
+    await changeLink()
+
+    expect(toastError).toHaveBeenCalledWith('Это больше не компания')
+    expect(inviteCard()).toBeNull()
+    expect(badges()).toContain('школа')
+  })
+
+  it('keeps the link when a background refetch fails, and tells it once', async () => {
+    await mount()
+    vi.mocked(companiesApi.getCompanyInvite).mockRejectedValue(new Error('down'))
+
+    await refetch()
+    await refetch()
+
+    expect(inviteLink()).toBe(invite)
+    expect(toastError).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failed link is told on the card with a retry', async () => {
+    vi.mocked(companiesApi.getCompanyInvite).mockRejectedValueOnce(
+      new ApiResponseError(503, 'no bot', 'bot_url_not_configured'),
+    )
+    await mount()
+    expect(text(inviteCard())).toContain('Ссылки для приглашений временно недоступны')
+    expect(toastError).not.toHaveBeenCalled()
+
+    button(inviteCard(), 'Повторить').click()
+    await flush()
+
+    expect(inviteLink()).toBe(invite)
+  })
+})
+
 describe('CompanyMoney', () => {
   it.each([
     [1440, true, '1–15 ноября12 сессий × 1 500 zł18 000 złК выставлению'],
@@ -1172,6 +1398,9 @@ describe.each(['manage', 'view'] as const)('a company card at the schools level 
     expect(section('company-retype') !== null).toBe(may)
     expect(section('company-limit')).not.toBeNull()
     expect(section('company-limit')?.querySelector('form') !== null).toBe(may)
+    // Reading the link may make one, so a role that only views is not given it.
+    expect(section('company-invite') !== null).toBe(may)
+    expect(vi.mocked(companiesApi.getCompanyInvite).mock.calls.length > 0).toBe(may)
     expect(section('company-price')).not.toBeNull()
     expect(section('company-price')?.querySelector('form') !== null).toBe(may)
   })
