@@ -63,6 +63,12 @@ BIO_RU_2 = "Работаю с выгоранием и бессонницей."
 EN = "I have practised meditation for ten years. I help with anxiety 🌿"
 EN_2 = "I work with burnout and insomnia."
 UK = "Практикую медитацію десять років. Допомагаю впоратися з тривогою 🌿"
+UK_2 = "Працюю з вигоранням і безсонням."
+
+# Every language of BIO_RU / BIO_RU_2 answered: a master's rows all done --
+# since BE-409 the sweep moves him to a new text only then.
+ALL_RU = {"en": ("ru", EN), "ru": ("ru", None), "uk": ("ru", UK)}
+ALL_RU_2 = {"en": ("ru", EN_2), "ru": ("ru", None), "uk": ("ru", UK_2)}
 
 pytestmark = pytest.mark.asyncio
 
@@ -458,15 +464,21 @@ async def test_a_text_that_comes_back_gets_a_new_key(
 ) -> None:
     """A -> B -> A: the row is rewritten each time, and the A of the end
     gets a key of its own -- not the first A's, whose answer comms may
-    have purged by then (BE-394 gate, the key's form)."""
+    have purged by then (BE-394 gate, the key's form).
+
+    Each text's jobs are answered before the next text: BE-409 rewrites no
+    row in work, and moves a master to a new text only when no row of his
+    waits for an old one. Before BE-409 the rows were rewritten in work,
+    and this test changed the text under unanswered jobs; the property --
+    three texts, three keys of their own -- is the same."""
     m = await master(client, db_session, 82330, bio=BIO_RU)
-    await sweep_all()
+    await _settle(fake, m["id"], ALL_RU)
     first = await _key_of(m["id"], "en")
     await _set_bio(db_session, m["id"], BIO_RU_2)
-    await sweep_all()
+    await _settle(fake, m["id"], ALL_RU_2)
     second = await _key_of(m["id"], "en")
     await _set_bio(db_session, m["id"], BIO_RU)
-    await sweep_all()
+    await _settle(fake, m["id"], ALL_RU)
     third = await _key_of(m["id"], "en")
     assert len({first, second, third}) == 3
     keys = await _keys(m["id"])
@@ -530,9 +542,14 @@ async def test_t4_a_changed_text_hides_the_old_translation(
 ) -> None:
     """T4 (M1): the master changes his text while the translation of the
     old one lies in the row -> null at once; after the sweep and the new
-    outcome -> the translation of the new text."""
+    outcome -> the translation of the new text.
+
+    Every language is answered, not only `en`: since BE-409 a master with
+    a row in work for an old text is not moved to a new one until it ends
+    (masters/bio_translation.py header) -- the unanswered `ru` and `uk`
+    would hold the new text back."""
     m = await master(client, db_session, 82334, bio=BIO_RU)
-    await _settle(fake, m["id"], {"en": ("ru", EN)})
+    await _settle(fake, m["id"], ALL_RU)
     viewer = await _viewer(client, db_session, 82346, "en")
     assert (await _page(client, viewer, m["id"]))["bio_translated"] == EN
 
@@ -541,7 +558,7 @@ async def test_t4_a_changed_text_hides_the_old_translation(
     page = await _page(client, viewer, m["id"])
     assert (page["bio"], page["bio_translated"]) == (BIO_RU_2, None)
 
-    await _settle(fake, m["id"], {"en": ("ru", EN_2)})
+    await _settle(fake, m["id"], ALL_RU_2)
     page = await _page(client, viewer, m["id"])
     assert (page["bio"], page["bio_translated"]) == (BIO_RU_2, EN_2)
 
@@ -549,19 +566,28 @@ async def test_t4_a_changed_text_hides_the_old_translation(
 async def test_t5_a_late_outcome_of_the_old_text_changes_nothing(
     client: AsyncClient, db_session: AsyncSession, fake: FakeLlm
 ) -> None:
-    """T5 (M2): the text changed and the sweep rewrote the row; the job of
-    the old text then ends -- its outcome is not the row's, it is not
-    written."""
+    """T5 (M2): the old text's job ended and was written, the text changed
+    and the sweep rewrote the row; the old key is then read once more (a
+    late push, the changes feed) -- its outcome is not the row's, it is
+    not written.
+
+    Before BE-409 the sweep rewrote a row still in work, and the old job
+    ended for the first time after the rewrite. A row in work is no longer
+    rewritten (В6), so that order is out of reach; a second read of an
+    ended key is the late outcome that still can come."""
     m = await master(client, db_session, 82335, bio=BIO_RU)
-    await sweep_all()
-    await ship(fake)
+    await _settle(fake, m["id"], ALL_RU)
     old = await _key_of(m["id"], "en")
     await _set_bio(db_session, m["id"], BIO_RU_2)
     await sweep_all()
     new_row = (await _rows(m["id"]))["en"]
+    assert _key(new_row) != old
 
-    fake.model(old, "ru", EN)
-    await bio_translation.on_key(old)
+    outcome = bio_translation.parse_translation(
+        await bio_translation.read_llm_job(old), "en"
+    )
+    async with get_session_factory()() as session, session.begin():
+        assert await bio_translation.apply_outcome(session, old, outcome) is None
     row = (await _rows(m["id"]))["en"]
     assert (row.generation, row.attempt, row.outcome, row.translation) == (
         new_row.generation,
@@ -686,10 +712,14 @@ async def test_the_text_changed_between_attempts_is_not_retried(
     text's digest -- a translation the page would show for a text it is
     not of. The row is void instead: dropped, so resume reads its dead key
     no more, and the sweep makes the row again for whatever text is there
-    (none for an emptied one)."""
+    (none for an emptied one).
+
+    `ru` and `uk` are answered first: since BE-409 a row of theirs still
+    waiting for the old text would hold the master back from the new one
+    (masters/bio_translation.py header), and `en` would not be made again
+    until they end."""
     m = await master(client, db_session, 82350, bio=BIO_RU)
-    await sweep_all()
-    await ship(fake)
+    await _settle(fake, m["id"], {"ru": ALL_RU["ru"], "uk": ALL_RU["uk"]})
     first = await _key_of(m["id"], "en")
     await _set_bio(db_session, m["id"], now)
     fake.unreadable(first)
@@ -780,10 +810,10 @@ async def _changed_after_ship(
     client: AsyncClient, db_session: AsyncSession, fake: FakeLlm, tid: int
 ) -> tuple[dict, str, Any]:
     """A master whose `en` job of text A answered, and whose text is B by
-    now: the outcome as on_key would have read it before its lock."""
+    now: the outcome as on_key would have read it before its lock. `ru`
+    and `uk` have ended already, so `en` is the one row in work."""
     m = await master(client, db_session, tid, bio=BIO_RU)
-    await sweep_all()
-    await ship(fake)
+    await _settle(fake, m["id"], {"ru": ALL_RU["ru"], "uk": ALL_RU["uk"]})
     key = await _key_of(m["id"], "en")
     fake.model(key, "ru", EN)
     await _set_bio(db_session, m["id"], BIO_RU_2)
@@ -793,17 +823,23 @@ async def _changed_after_ship(
     return m, key, outcome
 
 
-async def test_race_the_outcome_holds_the_row_and_the_sweep_rewrites_it(
+async def test_race_the_outcome_holds_the_row_and_the_sweep_passes_it_by(
     client: AsyncClient,
     db_session: AsyncSession,
     fake: FakeLlm,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The outcome of text A holds the row's lock; the sweep, seeing text
-    B, runs into it and waits. Released: A's outcome is written once, then
-    the sweep rewrites the row for B -- in work, a new key, one job. No
-    deadlock: each side locks the one row (and the sweep its rows in one
-    order)."""
+    B, finds the row still in work for A and passes the master by -- it
+    neither waits on the row nor writes it (BE-409, В6). Released: A's
+    outcome is written once; the next sweep rewrites the row for B -- in
+    work, a new key, one job.
+
+    Before BE-409 the sweep took the row in work as a candidate, ran into
+    the outcome's lock and waited, and rewrote the row once released --
+    the race this test built then. A row in work is no candidate now, so
+    the two do not meet: the sweep must NOT wait here (M4 of the BE-409
+    gate: a sweep that rewrites a row in work waits, and is red)."""
     m, key, outcome = await _changed_after_ship(client, db_session, fake, 82352)
 
     result = await race(
@@ -814,10 +850,16 @@ async def test_race_the_outcome_holds_the_row_and_the_sweep_rewrites_it(
         rival=bio_translation.queue_missing,
     )
 
-    assert result.rival_waited
+    assert not result.rival_waited
     assert_no_deadlock(result)
     assert result.holder.committed and result.rival.committed
     assert result.holder.result == OUTCOME_TEXT
+    done = (await _rows(m["id"]))["en"]
+    assert (done.outcome, done.translation) == (OUTCOME_TEXT, EN)
+    assert done.source_digest == bio_translation.bio_digest(BIO_RU)
+    assert [k for k in await _keys(m["id"]) if ":en:" in k] == [key]
+
+    await sweep_all()
     row = (await _rows(m["id"]))["en"]
     assert row.source_digest == bio_translation.bio_digest(BIO_RU_2)
     assert (row.attempt, row.outcome, row.translation) == (1, None, None)
@@ -832,10 +874,20 @@ async def test_race_the_sweep_holds_the_row_and_the_old_outcome_is_dropped(
     fake: FakeLlm,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The sweep has rewritten the row for B and holds it; A's outcome
-    runs into it and waits. Released: the row is no longer A's -- the
-    outcome writes nothing. No deadlock."""
+    """A's outcome was written by one reader of its key; the sweep has
+    rewritten the row for B and holds it; a second reader of A's key (a
+    push and the changes feed, read at once) runs into it and waits.
+    Released: the row is no longer A's -- the outcome writes nothing. No
+    deadlock.
+
+    Before BE-409 the sweep rewrote the row while A's job was still in
+    work, so A's FIRST outcome met it. A row in work is no longer
+    rewritten (В6): the row is A's until A's outcome is written, and only a
+    second read of the same key can come after the rewrite."""
     m, key, outcome = await _changed_after_ship(client, db_session, fake, 82353)
+    async with get_session_factory()() as session, session.begin():
+        written = await bio_translation.apply_outcome(session, key, outcome)
+    assert written == OUTCOME_TEXT
     hook = _route_writes_of(monkeypatch, m["id"])
 
     result = await race(
@@ -882,7 +934,7 @@ async def test_race_two_sweeps_queue_one_job(
     assert len(await _keys(m["id"])) == 3
 
 
-async def test_race_the_void_outcome_holds_the_row_and_the_sweep_makes_it_again(
+async def test_race_the_void_outcome_holds_the_row_and_the_sweep_waits_for_it(
     client: AsyncClient,
     db_session: AsyncSession,
     fake: FakeLlm,
@@ -890,12 +942,17 @@ async def test_race_the_void_outcome_holds_the_row_and_the_sweep_makes_it_again(
 ) -> None:
     """Attempt 1 of text A ends without an answer after the text became B:
     the outcome holds the row's lock and drops the row (void); the sweep,
-    seeing B, runs into it and waits. Released: the delete commits, the
-    sweep's insert finds no conflict and makes the row anew for B -- a new
-    generation, attempt 1, one job; no attempt 2 of A. No deadlock."""
+    seeing B, finds the row still in work for A and passes the master by
+    -- no wait, no write. Released: the delete commits; the next sweep
+    makes the row anew for B -- a new generation, attempt 1, one job; no
+    attempt 2 of A. No deadlock.
+
+    Before BE-409 the sweep took the row in work as a candidate, waited on
+    the void's lock and inserted once the delete committed, in the same
+    pass. A row in work is no candidate now (В6): the two do not meet, and
+    the row is made again one pass later."""
     m = await master(client, db_session, 82355, bio=BIO_RU)
-    await sweep_all()
-    await ship(fake)
+    await _settle(fake, m["id"], {"ru": ALL_RU["ru"], "uk": ALL_RU["uk"]})
     key = await _key_of(m["id"], "en")
     fake.unreadable(key)
     await _set_bio(db_session, m["id"], BIO_RU_2)
@@ -911,10 +968,13 @@ async def test_race_the_void_outcome_holds_the_row_and_the_sweep_makes_it_again(
         rival=bio_translation.queue_missing,
     )
 
-    assert result.rival_waited
+    assert not result.rival_waited
     assert_no_deadlock(result)
     assert result.holder.committed and result.rival.committed
     assert result.holder.result == "void"
+    assert "en" not in await _rows(m["id"])
+
+    await sweep_all()
     row = (await _rows(m["id"]))["en"]
     assert row.source_digest == bio_translation.bio_digest(BIO_RU_2)
     assert (row.attempt, row.outcome, row.translation) == (1, None, None)

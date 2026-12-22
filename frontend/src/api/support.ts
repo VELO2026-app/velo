@@ -149,19 +149,22 @@ export interface AdminSupportTicketDetail extends AdminSupportTicket {
   opener_context: SupportOpenerContext | null
 }
 
-/** A translation's state (comms VariantState, a closed set of five):
+/** A translation's state: comms VariantState, a closed set of five --
  *  `ready` -- translated; `not_needed` -- already in the target language;
  *  `preparing` / `not_requested` -- on its way; `impossible` -- failed, or
- *  declined by the model (comms keeps a declined variant as `impossible`). */
+ *  declined by the model (comms keeps a declined variant as `impossible`) --
+ *  and one of velo's own (BE-409): `quota` -- a person's message over their
+ *  day's quota, not translated; an admin may ask for it (`retryable`). */
 export type SupportTranslationState =
-  'ready' | 'not_needed' | 'preparing' | 'not_requested' | 'impossible'
+  'ready' | 'not_needed' | 'preparing' | 'not_requested' | 'impossible' | 'quota'
 
 /** BE-166: a message's translation as the admin feed describes it.
  *  On a person's message `locale` is the support language and `body` is the
  *  translation when `ready`, the original otherwise. On a reply to a person
  *  of another language `locale` is theirs and `variant_body` is what they
- *  read (when `ready`). `retryable` -- the job failed in transport, and
- *  POST .../translation/retry may ask again. */
+ *  read (when `ready`). `retryable` -- the job failed in transport, or the
+ *  message was over its person's quota (BE-409), and POST
+ *  .../translation/retry may ask (again). */
 export interface SupportTranslation {
   locale: string
   state: SupportTranslationState

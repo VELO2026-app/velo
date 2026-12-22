@@ -334,7 +334,11 @@ class SupportThreadPurge(Base):
 #              failed      -- the job ended without an answer, or comms
 #                             refused it at intake: retryable by an admin;
 #              retried     -- the answer could not be read, and the next
-#                             attempt was queued automatically.
+#                             attempt was queued automatically;
+#              quota       -- a user's message over their day's quota
+#                             (BE-409, core/llm_quota.py): stored at the
+#                             insert, no job behind it, so no catch-up
+#                             queues it; retryable by an admin, who pays.
 
 TO_SUPPORT = "to_support"
 TO_USER = "to_user"
@@ -345,12 +349,14 @@ OUTCOME_NOT_NEEDED = "not_needed"
 OUTCOME_DECLINED = "declined"
 OUTCOME_FAILED = "failed"
 OUTCOME_RETRIED = "retried"
+OUTCOME_QUOTA = "quota"
 OUTCOMES = (
     OUTCOME_VARIANT,
     OUTCOME_NOT_NEEDED,
     OUTCOME_DECLINED,
     OUTCOME_FAILED,
     OUTCOME_RETRIED,
+    OUTCOME_QUOTA,
 )
 
 

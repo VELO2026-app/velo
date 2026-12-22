@@ -153,13 +153,17 @@ STARTS: dict[str, object] = {
 # be360a1b2c3d revision's, whose row STARTS is: package_max_sessions
 # (be307a1b2c3d, BE-307), master_sees_client_email (be397a1b2c3d, BE-397),
 # master_topics_enabled and master_gender_enabled (be314a1b2c3d, BE-314,
-# BE-393), master_sees_client_request (be390a1b2c3d, BE-390).
+# BE-393), master_sees_client_request (be390a1b2c3d, BE-390),
+# support_translation_daily_limit and bio_translation_daily_versions
+# (be409a1b2c3d, BE-409).
 LATER_STARTS: dict[str, object] = {
     "package_max_sessions": 20,
     "master_sees_client_email": False,
     "master_topics_enabled": False,
     "master_gender_enabled": False,
     "master_sees_client_request": False,
+    "support_translation_daily_limit": 50,
+    "bio_translation_daily_versions": 5,
 }
 
 APP_NAMES = {
@@ -413,12 +417,14 @@ async def test_the_store_holds_the_starting_values(
     and BE-393 added master_topics_enabled and master_gender_enabled
     (be314a1b2c3d, both starting false, rulings 77, 78): 31. 31 was right
     until BE-390 added master_sees_client_request (be390a1b2c3d, start
-    false, ruling 77): 32."""
+    false, ruling 77): 32. 32 was right until BE-409 added
+    support_translation_daily_limit and bio_translation_daily_versions
+    (be409a1b2c3d, starting 50 and 5): 34."""
     resp = await client.get(ADMIN_SETTINGS, headers=admin["h"])
     assert resp.status_code == 200, resp.text
     got = resp.json()
     assert set(got) == set(NAMES)
-    assert len(NAMES) == 32
+    assert len(NAMES) == 34
     assert {k: v for k, v in got.items() if k != "support_language"} == (
         STARTS | LATER_STARTS
     )
@@ -698,6 +704,9 @@ async def test_a_value_out_of_its_bounds_is_refused(
         ("mcp_action_calls_per_hour", 0),
         ("mcp_diary_writes_per_hour", 0),
         ("transcription_daily_limit", 0),
+        # BE-409: 0 turns the translation off.
+        ("support_translation_daily_limit", 0),
+        ("bio_translation_daily_versions", 0),
         ("cancellation_deadline_hours", 0),
         ("cancellation_deadline_hours", 720),
         ("platform_share_percent", 0),

@@ -3,8 +3,8 @@
 // =============================================================================
 //
 // The whole state grid of one admin-feed message: who wrote it (the person or
-// support) x its translation state (comms' closed set of five, or no block) x
-// `retryable`. What is shown, which mark, which buttons; the original only on
+// support) x its translation state (comms' closed set of five, velo's `quota`
+// of BE-409, or no block) x `retryable`. What is shown, which mark, which buttons; the original only on
 // demand. The card's part (which thread a retry hits, the poll) is in
 // ConsoleSupportView.test.ts.
 // =============================================================================
@@ -192,6 +192,45 @@ describe('SupportMessageBubble -- a reply of support', () => {
 
     expect(mark()).toBe('Не доставлено')
     expect(link('Повторить')).toBeDefined()
+  })
+})
+
+// The words of the quota's mark and button live only in the brands' texts/ui
+// (src/locales/brand-keys.json, BE-409): the core catalogs this suite runs on
+// have none, so the screen shows the keys' paths (ruling 26) -- what a build
+// with no texts package shows. That a brand's overlay brings a key the base
+// lacks is locales/overlayShape.test.ts's.
+const QUOTA = 'adminScreens.adminSupportDetail.translation.quota'
+const TRANSLATE = 'adminScreens.adminSupportDetail.translation.translate'
+
+describe('SupportMessageBubble -- over the person\u2019s quota (BE-409)', () => {
+  it('quota: the quota mark, the original, and the translate button -- the retry', async () => {
+    await mount(msg('quota', true, { body: 'Hello' }))
+
+    expect(mark()).toBe(QUOTA)
+    expect(body()).toBe('Hello')
+    expect(links()).toEqual([TRANSLATE])
+    link(TRANSLATE)?.click()
+    expect(emitted).toEqual(['retry'])
+  })
+
+  it('the history reader keeps the mark and gets no button (FE-371)', async () => {
+    await mount(msg('quota', true, { body: 'Hello' }), { readonly: true })
+
+    expect(mark()).toBe(QUOTA)
+    expect(links()).toEqual([])
+  })
+
+  it('while the ask is in flight the translate button is disabled', async () => {
+    await mount(msg('quota', true, { body: 'Hello' }), { retrying: true })
+
+    expect(link(TRANSLATE)?.disabled).toBe(true)
+  })
+
+  it('a failed job keeps «Повторить» -- the translate button is the quota\u2019s alone', async () => {
+    await mount(msg('impossible', true, { body: 'Hello' }))
+
+    expect(links()).toEqual(['Повторить'])
   })
 })
 

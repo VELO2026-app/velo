@@ -31,6 +31,8 @@ export const ADMIN_SETTINGS: AdminSettings = {
   mcp_action_calls_per_hour: 10,
   mcp_diary_writes_per_hour: 30,
   transcription_daily_limit: 60,
+  support_translation_daily_limit: 50,
+  bio_translation_daily_versions: 5,
   package_max_sessions: 20,
   promo_allowed_discounts: [5, 25, 50, 75, 100],
   support_language: 'ru',

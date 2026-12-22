@@ -463,6 +463,7 @@ async def test_llm_off_queues_nothing_and_sweeps_nothing(
         direction="to_admin",
         locale="en",
         text="hello",
+        charge=None,  # BE-409: no default -- a caller says whether it counts
     )
     await translation.sweep()
 

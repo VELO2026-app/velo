@@ -331,7 +331,8 @@ async def _post_and_route(
       the ticket is not spam -> back to OPEN (owner ruling 5; comms has
         reopened the thread itself), `version` bumped -- an admin's status
         change in flight sees it and refuses (set_ticket_status); the
-        message queued for translation into the support language (BE-166);
+        message queued for translation into the support language (BE-166),
+        or over the person's quota stored as such (BE-409);
         the admin signal, routed by who took the ticket (owner ruling 6).
       the ticket is spam -> the message is in the thread and that is all:
         no status change, no translation job (no paid model call on spam;
@@ -370,6 +371,8 @@ async def _post_and_route(
     ).first()
     if reopened is None:
         return message
+    # BE-409: counted against the person's day; the counter is held after
+    # the ticket and before the row (translation.py header: lock order).
     await translation.enqueue(
         session,
         pointer=pointer,
@@ -377,6 +380,7 @@ async def _post_and_route(
         direction=TO_SUPPORT,
         locale=(await read_instance_settings(session)).support_language,
         text=body,
+        charge=await translation.support_hold(session, pointer),
     )
     # KNOWN CEILING (a message without its admin signal):
     #   1. Mechanics: the message is written by the comms POST above,
@@ -760,6 +764,7 @@ async def send_admin_support_message(
             direction=TO_USER,
             locale=target,
             text=body,
+            charge=None,  # an admin's reply: the admin's spending (BE-409)
         )
     return message
 
@@ -767,7 +772,8 @@ async def send_admin_support_message(
 async def retry_support_translation(
     session: AsyncSession, *, thread_id: UUID, message_id: UUID,
 ) -> dict[str, Any]:
-    """Ask again for a message whose translation's job failed (BE-166);
+    """Ask again for a message whose translation's job failed (BE-166) or
+    that was over its user's quota (BE-409, not counted against the user);
     any admin -- nothing is posted as anyone. 409 when there is nothing to
     retry (in progress, translated, or declined -- final in comms)."""
     pointer, _ = await _require_support_thread(session, thread_id)

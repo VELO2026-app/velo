@@ -37,7 +37,8 @@
 # declined one included, and the feed decides by the variant before any
 # request. So an answer that cannot be read is asked again ONCE
 # automatically (MAX_ATTEMPTS) before it is written declined, and an admin's
-# retry is offered only after the TRANSPORT failed -- after `declined` the
+# retry is offered only after the TRANSPORT failed, or when the user's
+# quota stopped the message (BE-409, below) -- after `declined` the
 # message is closed in that language for good, and an admin who still
 # needs it sends a new message (owner, BE-166 gate 2).
 #
@@ -51,6 +52,24 @@
 # does not read never leaves this process -- not in the feed, not in the
 # list preview (render_for_client). The user gets the variant, the
 # original when it is already in their language, or no text and a state.
+#
+# THE QUOTA (BE-409): a user's messages translated for the admins are
+# counted against that user's day (core/llm_quota.py, kind `support`): one
+# unit per message, spent by whoever INSERTS its first row -- the send or
+# the admin feed's catch-up -- under the counter's lock, with the insert,
+# in one transaction. Over the quota the row is inserted with the outcome
+# `quota` and no job: a stored state, not a skip -- a skip would be queued
+# by the next catch-up. The admins read "not translated: quota" and may
+# retry; the user sees nothing (their own message is always the original,
+# render_for_client). Not counted: an admin's reply (TO_USER), the
+# listener's second attempt, the admin's retry -- that is the admin's
+# spending -- and the user's feed, which catches up admins' replies only.
+#
+# LOCK ORDER: the counter BEFORE the first row inserted under it. The send
+# holds the ticket, then the counter, then inserts; the catch-up holds the
+# counter, then inserts in the feed's order (catch_up). A catch-up that
+# inserted a row first and asked for the counter second could wait on a
+# send that holds the counter and waits on that row.
 #
 # WRITERS OF A ROW: the send routes, the feed's catch-up and the admin's
 # retry INSERT (ON CONFLICT DO NOTHING on (message, language, attempt));
@@ -83,10 +102,12 @@ from app.core.events.notify import emit_notification
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.instance_settings import read_instance_settings
 from app.core.llm import LlmResult, enqueue_llm_job, read_llm_job
+from app.core.llm_quota import KIND_SUPPORT, Hold, hold
 from app.modules.support.models import (
     OUTCOME_DECLINED,
     OUTCOME_FAILED,
     OUTCOME_NOT_NEEDED,
+    OUTCOME_QUOTA,
     OUTCOME_RETRIED,
     OUTCOME_VARIANT,
     TO_SUPPORT,
@@ -324,18 +345,26 @@ async def enqueue(
     locale: str,
     text: str,
     attempt: int = 1,
+    charge: Hold | None,
 ) -> bool:
     """A row of the queue and its llm job, in the caller's transaction.
 
     Idempotent on (message, language, attempt): a second call -- the feed's
-    catch-up racing a send, two admins reading at once -- inserts nothing
-    and queues nothing. Returns whether a job was queued.
+    catch-up racing a send, two admins reading at once -- inserts nothing,
+    queues nothing and counts nothing. Returns whether a row was inserted.
+
+    `charge` -- the user's quota, held by the caller (support_hold) BEFORE
+    this insert (module header: lock order), or None: not counted. No
+    default: a caller says which it is. With the quota, the row inserted
+    spends one unit and queues the job; with no room left, the row is
+    inserted `quota` and nothing is queued.
 
     BE-182: with the option `llm` off nothing is queued -- every caller
     (a send, the feed's catch-up, the admin's retry) comes through here.
     """
     if not settings.option_llm:
         return False
+    over = charge is not None and not charge.has_room
     key = job_key(message_id, locale, attempt)
     inserted = (
         await session.execute(
@@ -348,6 +377,7 @@ async def enqueue(
                 locale=locale,
                 attempt=attempt,
                 job_key=key,
+                outcome=OUTCOME_QUOTA if over else None,
             )
             .on_conflict_do_nothing(
                 index_elements=["comms_message_id", "locale", "attempt"],
@@ -357,6 +387,11 @@ async def enqueue(
     ).scalar_one_or_none()
     if inserted is None:
         return False
+    if over:
+        logger.info("support_translation_quota", message_id=str(message_id))
+        return True
+    if charge is not None:
+        charge.take()
     await enqueue_llm_job(
         session,
         idempotency_key=key,
@@ -365,6 +400,15 @@ async def enqueue(
         params=_PARAMS,
     )
     return True
+
+
+async def support_hold(session: AsyncSession, pointer: SupportThread) -> Hold | None:
+    """The quota of the thread's user, held for the caller's transaction --
+    or None with the option `llm` off, when enqueue queues nothing and
+    there is nothing to count or lock."""
+    if not settings.option_llm:
+        return None
+    return await hold(session, pointer.client_user_id, KIND_SUPPORT)
 
 
 async def find_message(
@@ -648,6 +692,7 @@ async def on_key(key: str) -> None:
                 locale=row.locale,
                 text=retry_text,
                 attempt=row.attempt + 1,
+                charge=None,  # the second attempt of a unit already spent
             )
         if row.direction == TO_USER and row.outcome in (
             OUTCOME_FAILED,
@@ -726,11 +771,14 @@ async def retry(
     pointer: SupportThread,
     message_id: UUID,
 ) -> dict[str, Any]:
-    """Ask again for a message whose translation's job failed.
+    """Ask again for a message whose translation's job failed, or that
+    was over its user's quota.
 
-    Only after the TRANSPORT failed: a variant -- declined included -- is
-    final in comms, and a job still running needs no second one. A
-    message with no job at all is queued now (the catch-up, by hand).
+    Only after the TRANSPORT failed or the quota stopped it: a variant --
+    declined included -- is final in comms, and a job still running needs
+    no second one. A message with no job at all is queued now (the
+    catch-up, by hand). Never counted against the user: the admin asks,
+    the admin spends (BE-409).
     """
     message = await find_message(pointer, message_id)
     if message is None or not isinstance(message.get("body"), str):
@@ -749,7 +797,7 @@ async def retry(
         if locale is None:
             raise ConflictError("This reply needs no translation")
     latest = await _latest(session, message_id, locale, lock=True)
-    if latest is not None and latest.outcome != OUTCOME_FAILED:
+    if latest is not None and latest.outcome not in (OUTCOME_FAILED, OUTCOME_QUOTA):
         state = latest.outcome or "in progress"
         raise ConflictError(f"The translation is {state}, nothing to retry")
     attempt = 1 if latest is None else latest.attempt + 1
@@ -761,6 +809,7 @@ async def retry(
         locale=locale,
         text=message["body"],
         attempt=attempt,
+        charge=None,
     )
     return {
         "message_id": str(message_id),
@@ -809,9 +858,12 @@ def _state(item: dict[str, Any] | None, row: SupportTranslationJob | None) -> st
     """comms' variant_state, corrected by what only our queue knows: a job
     queued whose request comms has not taken yet is `preparing`, not
     `not_requested`; a job refused before its request could be written is
-    `impossible`."""
+    `impossible`; a message over its user's quota, with no job at all, is
+    `quota` (BE-409)."""
     state = (item or {}).get("variant_state") or "not_requested"
     if state == "not_requested" and row is not None:
+        if row.outcome == OUTCOME_QUOTA:
+            return "quota"
         return "impossible" if row.outcome == OUTCOME_FAILED else "preparing"
     return state
 
@@ -828,7 +880,7 @@ def _block(
         "locale": locale,
         "state": state,
         "source_locale": variant.get("source_locale") if variant else None,
-        "retryable": (
+        "retryable": state == "quota" or (
             state == "impossible" and row is not None and row.outcome == OUTCOME_FAILED
         ),
     }
@@ -863,7 +915,8 @@ async def admin_feed(
 
     CATCH-UP: a message that needs a translation, is `not_requested`, and
     has no job in our queue -- its job was lost with a rolled-back request,
-    or it predates BE-166 -- is queued now, with the text on this page.
+    or it predates BE-166 -- is queued now, with the text on this page; a
+    user's message counted against the user's quota (catch_up).
     """
     support = (await read_instance_settings(session)).support_language
     for_user: dict[UUID, dict[str, Any]] = {
@@ -947,7 +1000,7 @@ async def catch_up(
 ) -> bool:
     """Queue every need that has nothing asked for it: no row of ours for
     (message, language) and comms says `not_requested` -- its job was lost
-    with a rolled-back request. Returns whether anything was queued.
+    with a rolled-back request. Returns whether any row was inserted.
 
     THE ORDER IS THE FEED'S, and the deadlock-freedom of the readers rests
     on it: the admin's feed and the user's feed both insert in the order
@@ -956,13 +1009,26 @@ async def catch_up(
     Iterating `needs` in any other order lets two of them hold one row each
     and wait for the other's -- tests/test_support_conversation_be163.py
     builds that deadlock against a reversed order.
+
+    THE QUOTA (BE-409): a user's message caught up here is counted against
+    the user as a send would be -- whoever inserts its row spends the unit.
+    The counter is held BEFORE the first insert (module header: lock
+    order), and only when there is a user's message to queue: the user's
+    feed, which queues admins' replies only, never takes it.
     """
+    todo = [
+        need
+        for need in needs
+        if (need.message_id, need.locale) not in rows
+        and (need.item or {}).get("variant_state", "not_requested") == "not_requested"
+    ]
+    charge = (
+        await support_hold(session, pointer)
+        if any(need.direction == TO_SUPPORT for need in todo)
+        else None
+    )
     queued = False
-    for need in needs:
-        if (need.message_id, need.locale) in rows:
-            continue
-        if (need.item or {}).get("variant_state", "not_requested") != "not_requested":
-            continue
+    for need in todo:
         queued |= await enqueue(
             session,
             pointer=pointer,
@@ -970,6 +1036,7 @@ async def catch_up(
             direction=need.direction,
             locale=need.locale,
             text=need.text,
+            charge=charge if need.direction == TO_SUPPORT else None,
         )
     return queued
 

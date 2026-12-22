@@ -1,0 +1,9 @@
+{
+  "_": "The keys the core reads ONLY from the brand packages (owner's ruling 22.12, BE-409; rule 35 of the backend line's plan): what differs between instances, interface texts included, lives in the brands -- texts/ui/<lang>.json of velo-brand and goodo-brand. The core's old literals stay until BE-411; a NEW text of a delivery goes into the brands, never into src/locales/<lang>/. The words come at run time with the instance's texts package (src/platform/texts.ts); with no package, or one older than the key, the screen shows the key's path (ruling 26). scripts/key-audit.mjs reads this list: a listed key is not MISSING; a listed key found in a core catalog, a listed key no t() reads, a key listed twice -- each fails the gate. scripts/no-cyrillic.mjs takes a listed key as a resolved i18n: reference. Add a key here in the same delivery that reads it and puts its words into both brands.",
+  "keys": [
+    "adminScreens.adminSupportDetail.translation.quota",
+    "adminScreens.adminSupportDetail.translation.translate",
+    "console.settings.values.field.support_translation_daily_limit.label",
+    "console.settings.values.field.bio_translation_daily_versions.label"
+  ]
+}

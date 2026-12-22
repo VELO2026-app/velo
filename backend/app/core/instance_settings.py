@@ -131,6 +131,13 @@ class InstanceSettings(Base):
     # Voice-to-text transcriptions per person per UTC day (BE-67); 0 closes
     # them (ruling 38).
     transcription_daily_limit: Mapped[int] = _whole()
+    # A user's messages in support translated for the admins, per person per
+    # UTC day; over it the message goes in as written (BE-409,
+    # core/llm_quota.py). 0 turns the translation off.
+    support_translation_daily_limit: Mapped[int] = _whole()
+    # Versions of a master's «О себе» translated, per master per UTC day;
+    # over it the page shows the original (BE-409). 0 turns it off.
+    bio_translation_daily_versions: Mapped[int] = _whole()
 
     # -- Packages of sessions --
     # The most sessions one package may buy (BE-307, ruling 35), read at

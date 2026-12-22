@@ -19,7 +19,9 @@
 //   (c) i18n REFERENCES -- every i18n:<dotted.key> marker in a comment must
 //       resolve in the composed ru catalog (shallow spread over the
 //       glob-sorted files, same composition as key-audit.mjs and
-//       src/locales/index.ts). A typo'd or invented key is a lint error.
+//       src/locales/index.ts), or be a key of src/locales/brand-keys.json
+//       (its words live only in the brands, BE-409). A typo'd or invented
+//       key is a lint error.
 // Data that is locale-independent lives in locales/ru/* seed files
 // (timezones.json, dates.json, languages.json) -- move literals there,
 // never back into code. Exit 1 on any hit.
@@ -218,7 +220,10 @@ for (const f of readdirSync('src/locales/ru')
   .filter((f) => f.endsWith('.json'))
   .sort())
   Object.assign(ruCatalog, JSON.parse(readFileSync(join('src/locales/ru', f), 'utf8')))
+// The keys whose words live only in the brands' texts/ui (BE-409): resolved.
+const brandKeys = new Set(JSON.parse(readFileSync('src/locales/brand-keys.json', 'utf8')).keys)
 function catalogResolves(path) {
+  if (brandKeys.has(path)) return true
   let node = ruCatalog
   for (const part of path.split('.')) {
     if (node == null || typeof node !== 'object' || !(part in node)) return false

@@ -20,6 +20,11 @@
 //   5. ZONE     -- a key of a lazy zone catalog (master.json, admin.json)
 //                  read by code that also runs outside the zone (2g below).
 //                  Fails the gate.
+//   6. BRAND    -- src/locales/brand-keys.json lists the keys the core reads
+//                  only from the brand packages (BE-409, owner's ruling
+//                  22.12): a listed key is not MISSING; a listed key found
+//                  in a core catalog of any locale, a listed key no t()
+//                  reaches, a key listed twice each fail the gate (2h).
 //
 // Dynamic keys are legal (t(`report.reasons.${code}`)); the audit collects
 // every ${...} prefix in source and treats catalog paths under them as used.
@@ -54,6 +59,9 @@ const catalogOf = (locale) => {
 }
 const catalog = catalogOf(DEFAULT_LOCALE)
 const files = filesFor(DEFAULT_LOCALE)
+// The keys whose words live only in the brands' texts/ui (check 6).
+const brandKeyList = JSON.parse(readFileSync('src/locales/brand-keys.json', 'utf8')).keys
+const brandKeys = new Set(brandKeyList)
 
 // -- collect source files ------------------------------------------------------
 const srcFiles = []
@@ -173,7 +181,7 @@ function resolve(path) {
 const missing = []
 for (const path of usedExact) {
   const node = resolve(path)
-  if (node === undefined) missing.push(path)
+  if (node === undefined && !brandKeys.has(path)) missing.push(path)
 }
 
 // -- 2. unused ----------------------------------------------------------------
@@ -212,6 +220,25 @@ function walkUnused(node, path) {
 for (const f of files) {
   if (SEED_FILES.has(f)) continue
   walkUnused(JSON.parse(readFileSync(join('src/locales', DEFAULT_LOCALE, f), 'utf8')), '')
+}
+
+// -- 2h. brand keys -------------------------------------------------------------
+// The core holds no words of a brand key (owner's ruling 22.12): a listed key
+// in a core catalog would be read from the core wherever the brand lacks it,
+// and the rule would hold only by luck. A listed key nobody reads, or listed
+// twice, is a list that drifts from the code.
+const brandViolations = []
+const brandSeen = new Set()
+for (const key of brandKeyList) {
+  if (brandSeen.has(key)) brandViolations.push(`${key}: listed twice`)
+  brandSeen.add(key)
+}
+for (const key of brandSeen) {
+  for (const locale of localeDirs) {
+    if (resolveLocale(catalogOf(locale), key) !== undefined)
+      brandViolations.push(`${key}: in the core catalog of ${locale} -- its words go to the brands`)
+  }
+  if (!usedExact.has(key) && !isDynUsed(key)) brandViolations.push(`${key}: no t() reads it`)
 }
 
 // -- 2b. flat-dotted key names -------------------------------------------------
@@ -597,6 +624,13 @@ if (registryViolations.length > 0) {
   console.error(`\nkey-audit: ${registryViolations.length} @velo/ui registry key(s) unresolved:\n`)
   for (const k of registryViolations) console.error(`   ${k}`)
 }
+if (brandViolations.length > 0) {
+  failed = true
+  console.error(
+    `\nkey-audit: ${brandViolations.length} brand key violation(s) (src/locales/brand-keys.json):\n`,
+  )
+  for (const k of brandViolations) console.error(`   ${k}`)
+}
 if (zoneViolations.length > 0) {
   failed = true
   console.error(
@@ -607,5 +641,5 @@ if (zoneViolations.length > 0) {
 }
 if (failed) process.exit(1)
 console.log(
-  `key-audit: clean (${files.length} catalogs, ${usedExact.size} referenced keys, ${dynamicPrefixes.size} dynamic prefixes)`,
+  `key-audit: clean (${files.length} catalogs, ${usedExact.size} referenced keys, ${dynamicPrefixes.size} dynamic prefixes, ${brandSeen.size} brand keys)`,
 )

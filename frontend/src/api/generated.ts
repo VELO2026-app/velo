@@ -460,6 +460,8 @@ export interface AdminSettings {
   mcp_action_calls_per_hour: number
   mcp_diary_writes_per_hour: number
   transcription_daily_limit: number
+  support_translation_daily_limit: number
+  bio_translation_daily_versions: number
   package_max_sessions: number
   promo_allowed_discounts: number[]
   support_language: string
@@ -2816,6 +2818,8 @@ export interface SettingsChange {
   mcp_action_calls_per_hour?: number
   mcp_diary_writes_per_hour?: number
   transcription_daily_limit?: number
+  support_translation_daily_limit?: number
+  bio_translation_daily_versions?: number
   package_max_sessions?: number
   promo_allowed_discounts?: number[]
   support_language?: string

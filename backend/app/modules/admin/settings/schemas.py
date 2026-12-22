@@ -5,9 +5,11 @@
 # BOUNDS is the one place of the code that holds the bounds of each value of
 # the instance's settings (core/instance_settings.py). The admin's PATCH
 # builds its Field(ge, le) from it; the migration be360a1b2c3d wrote the same
-# numbers as CHECKs of its own (be307a1b2c3d those of package_max_sessions) (a migration is a snapshot of its day -- a
-# bound changed later is a new migration and a change here, together), and
-# tests/test_be360_instance_settings.py compares the two: a drift is red.
+# numbers as CHECKs of its own (be307a1b2c3d those of package_max_sessions,
+# be409a1b2c3d those of the two translation quotas) -- a migration is a
+# snapshot of its day, so a bound changed later is a new migration and a
+# change here, together -- and tests/test_be360_instance_settings.py
+# compares the two: a drift is red.
 #
 # PAIRS: values bound to each other, refused together with both names
 # (service.py check_pairs). The database holds each pair as a CHECK too.
@@ -51,6 +53,9 @@ BOUNDS: dict[str, tuple[int, int]] = {
     "mcp_action_calls_per_hour": (0, 10_000),
     "mcp_diary_writes_per_hour": (0, 10_000),
     "transcription_daily_limit": (0, 10_000),
+    # BE-409: the translation quotas; migration be409a1b2c3d.
+    "support_translation_daily_limit": (0, 10_000),
+    "bio_translation_daily_versions": (0, 100),
     # BE-307: the sessions of one package; migration be307a1b2c3d.
     "package_max_sessions": (1, 1000),
 }

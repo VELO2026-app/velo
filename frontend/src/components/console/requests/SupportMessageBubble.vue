@@ -17,6 +17,15 @@
     impossible                -> failure mark
                                  (i18n:adminScreens.adminSupportDetail.translation.failed;
                                  the original is shown);
+    quota                     -> quota mark (BE-409: over the person's day's quota,
+                                 not translated;
+                                 i18n:adminScreens.adminSupportDetail.translation.quota;
+                                 the original is shown), and the translate button
+                                 (i18n:adminScreens.adminSupportDetail.translation.translate)
+                                 -- the same retry, the admin's own spending. The
+                                 words of both live only in the brands' texts/ui
+                                 (src/locales/brand-keys.json): with no texts
+                                 package the keys' paths show (ruling 26);
     not_needed / no block     -> nothing.
   A REPLY of support to a person of another language: `body` is the reply as
   written; the block says what became of its translation for the person.
@@ -24,12 +33,13 @@
     impossible                -> i18n:adminScreens.adminSupportDetail.translation.undelivered --
                                  the person cannot read it;
     ready / not_needed / null -> nothing.
-  ANY message with `retryable: true` (the job failed in transport) offers
-  the retry button (i18n:common.retry) -- any admin may ask again
+  ANY other message with `retryable: true` (the job failed in transport)
+  offers the retry button (i18n:common.retry) -- any admin may ask again
   (owner ruling FE-100). A declined
   translation is `impossible` with `retryable: false`: final, no button.
 
-  The five states are comms' closed set (VariantState) -- there is no
+  The six states are a closed set: comms' five (VariantState) and velo's
+  `quota` (BE-409), which only a person's message carries -- there is no
   "unknown state" branch.
 -->
 
@@ -57,7 +67,11 @@
           :disabled="retrying"
           @click="emit('retry')"
         >
-          {{ t('common.retry') }}
+          {{
+            state === 'quota'
+              ? t('adminScreens.adminSupportDetail.translation.translate')
+              : t('common.retry')
+          }}
         </button>
       </div>
 
@@ -90,7 +104,7 @@ const emit = defineEmits<{
   retry: []
 }>()
 
-type Mark = 'translating' | 'failed' | 'undelivered'
+type Mark = 'translating' | 'failed' | 'undelivered' | 'quota'
 
 /** FE-163 (PM-22 p.11): llm off: messages read in the language they were
  *  written in; no translation toggle, state mark or retry. */
@@ -101,6 +115,7 @@ const state = computed(() => (translationOn ? (props.message.translation?.state 
 const mark = computed<Mark | null>(() => {
   if (state.value === 'preparing' || state.value === 'not_requested') return 'translating'
   if (state.value === 'impossible') return props.fromPerson ? 'failed' : 'undelivered'
+  if (state.value === 'quota') return 'quota'
   return null
 })
 
@@ -108,6 +123,7 @@ const markLabel = computed<string>(() => {
   if (mark.value === 'translating')
     return t('adminScreens.adminSupportDetail.translation.translating')
   if (mark.value === 'failed') return t('adminScreens.adminSupportDetail.translation.failed')
+  if (mark.value === 'quota') return t('adminScreens.adminSupportDetail.translation.quota')
   return t('adminScreens.adminSupportDetail.translation.undelivered')
 })
 

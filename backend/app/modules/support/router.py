@@ -56,7 +56,8 @@
 #     right to reply, and the person's signals to this admin alone. Yours
 #     -> {claimed: true}, also on a repeat; held by another admin -> 409.
 #   POST /api/v1/support/threads/{id}/messages/{mid}/translation/retry
-#     -- BE-166: ask again for a message whose translation's job failed.
+#     -- BE-166: ask again for a message whose translation's job failed;
+#     BE-409: or that was over its user's quota (the admin's spending).
 #   A person's history thread is read-only: claim / reply / status -> 409.
 #
 # BE-166: every message goes into the thread as written; its translation is
@@ -434,8 +435,9 @@ async def retry_translation(
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_session),
 ) -> Any:
-    """Ask again for a message whose translation's job failed (BE-166). Any
-    admin: nothing is posted as anyone. 200 `{message_id, locale, attempt,
+    """Ask again for a message whose translation's job failed (BE-166), or
+    that was over its user's quota (BE-409; not counted against the user).
+    Any admin: nothing is posted as anyone. 200 `{message_id, locale, attempt,
     state: "preparing"}`; 409 -- nothing to retry (in progress, translated,
     declined -- a variant is final in comms -- or a reply that needs no
     translation); 404 -- not a support thread, or the message is not within

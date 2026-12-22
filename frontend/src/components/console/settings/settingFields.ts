@@ -104,6 +104,8 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
       { name: 'mcp_action_calls_per_hour', kind: 'int' },
       { name: 'mcp_diary_writes_per_hour', kind: 'int' },
       { name: 'transcription_daily_limit', kind: 'int' },
+      { name: 'support_translation_daily_limit', kind: 'int' },
+      { name: 'bio_translation_daily_versions', kind: 'int' },
     ],
   },
   { key: 'support', fields: [{ name: 'support_language', kind: 'language', hint: true }] },
