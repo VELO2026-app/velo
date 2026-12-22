@@ -1010,8 +1010,7 @@
       "reason": "Причина скарги",
       "anyReason": "Усі причини",
       "comment": "Коментар майстра",
-      "attachment": "Вкладення",
-      "attachmentSize": "{size} МБ"
+      "attachment": "Вкладення"
     },
     "support": {
       "tabs": {

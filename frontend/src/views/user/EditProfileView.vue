@@ -27,6 +27,10 @@
                   keep (it is not drawn and not sent). The own words go only
                   while their pick is on: unpicked, "" clears them.
 
+    - Methods (a master's) -> a change-request an admin decides, sent by its
+                  own button: the set, the comment (FE-515) and one education
+                  document with the consent to process it (FE-518).
+
   SAVE: collects only changed fields and sends them via updateProfile (PATCH
   /users/me). phone/bio cleared by sending "" (not null) -- matches the
   backend variant (b) semantics. A master's About goes by its own request
@@ -181,11 +185,19 @@
               @focus="onFieldFocus"
             />
           </div>
+          <!-- The certificate behind the change (FE-518): optional. -->
+          <MethodChangeDocument
+            v-model="methodDocument"
+            v-model:consent="documentConsent"
+            v-model:busy="documentBusy"
+            :error="documentConsentError"
+            :disabled="submittingMethods"
+          />
           <p class="edit-profile__methods-note">{{ methodChangeNote }}</p>
           <VButton
             variant="secondary"
             block
-            :disabled="!methodsChanged"
+            :disabled="!methodsChanged || documentBusy"
             :loading="submittingMethods"
             @click="onSubmitMethods"
           >
@@ -403,6 +415,7 @@ import {
 } from '@/api/masters'
 import { ApiResponseError } from '@/api/client'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
+import { refetchMyDocuments } from '@/composables/queries/educationDocuments'
 import { shownTopicsQuery, useTopics } from '@/composables/queries/topics'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { useQuery, useQueryCache } from '@pinia/colada'
@@ -410,6 +423,7 @@ import { useAppSettings } from '@/composables/queries/appSettings'
 import { formatMoney } from '@/utils/format'
 import { INSTANCE, isOptionEnabled } from '@/platform/instance'
 import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
+import MethodChangeDocument from '@/components/shared/MethodChangeDocument.vue'
 import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
 import BirthDateField from '@/components/shared/BirthDateField.vue'
 import { flattenMethods, parseMethods } from '@/utils/methodTaxonomy'
@@ -504,19 +518,43 @@ const methodsChanged = computed((): boolean => {
 /** The API's limit of the comment (BE-258). */
 const METHOD_COMMENT_MAX = 1000
 const methodComment = ref('')
+// The document that goes with the request (FE-518), and the consent to process it.
+const methodDocument = ref<string | null>(null)
+const documentConsent = ref(false)
+const documentBusy = ref(false)
+/** A send was stopped for want of the consent. */
+const consentMissed = ref(false)
+const documentConsentError = computed((): string =>
+  consentMissed.value && !documentConsent.value
+    ? t('user.screens.editProfile.methods.document.consentRequired')
+    : '',
+)
 const submittingMethods = ref(false)
 async function onSubmitMethods(): Promise<void> {
-  if (submittingMethods.value || !methodsChanged.value) return
+  if (submittingMethods.value || documentBusy.value || !methodsChanged.value) return
+  const documentId = methodDocument.value
+  consentMissed.value = documentId !== null && !documentConsent.value
+  if (consentMissed.value) return
   submittingMethods.value = true
   try {
-    await submitMethodChangeRequest([...selectedMethods.value], methodComment.value)
-    // The comment went with this request: the next one starts empty.
+    await submitMethodChangeRequest([...selectedMethods.value], methodComment.value, documentId)
+    // The comment and the document went with this request: the next one starts empty.
     methodComment.value = ''
+    methodDocument.value = null
+    documentConsent.value = false
+    if (documentId !== null) refetchMyDocuments(queryCache)
     // Refetch so the pending badge appears (method_change_request now set).
     await reloadMasterProfile()
     toast.info(t('user.screens.editProfile.toast.methodsSent'))
   } catch (error) {
-    toast.error(extractApiError(error, t('user.screens.editProfile.toast.methodsFailed')))
+    if (error instanceof ApiResponseError && error.code === 'document_not_found') {
+      // An admin deleted it meanwhile: the list read again has none.
+      methodDocument.value = null
+      refetchMyDocuments(queryCache)
+      toast.error(t('education.viewer.gone'))
+    } else {
+      toast.error(extractApiError(error, t('user.screens.editProfile.toast.methodsFailed')))
+    }
   } finally {
     submittingMethods.value = false
   }
