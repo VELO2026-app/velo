@@ -36,6 +36,38 @@ Ruling владельца 2026-11-27 (FE-279). Каждый PR несёт уро
 
 Совет исполнителю: выносите чувствительную часть в отдельный маленький PR. Тогда построчно читать придётся десятки строк, а не тысячи.
 
+## Что проверка уже доказала
+
+FE-507. Ревьюер любого уровня (и сверка R1) не перепроверяет факт из таблицы, если названная проверка прошла на текущем head PR. Таблица называет только то, что проверка решает целиком. Остальная часть пункта ревью остаётся ревьюеру. Пункт, который проверка покрывает лишь частично, в таблицу не входит.
+
+Таблица действует при двух условиях:
+- Задание с этим именем прошло (`pass` в `gh pr checks <N>`), а не пропущено. `CI — gate` зеленеет и с пропущенными заданиями: на правке только комментариев идут лишь lint и format, на правке только `docs/` — ни одно задание `ci.yml`.
+- Дифф не добавляет директиву, которая выключает проверку: `eslint-disable`, `oxlint-disable`, `stylelint-disable`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`. Такая строка — находка ревью. Выключенное правило в этом файле ничего не доказывает.
+
+| Пункт ревью | Что доказано | Проверка |
+|---|---|---|
+| Прогон `pnpm verify` и `pnpm build`; на R3 — прогон тестов (п. 2) | lint, формат и типы обоих пакетов, весь vitest приложения и кита, сборка кита и приложения. CI гоняет их на head, слитом с базой | `lint — eslint budget / format`, `format — prettier`, `typecheck — vue-tsc`, `test — merge + coverage ratchet`, `test — @velo/ui`, `build — @velo/ui / app + build-log gate` |
+| Не сломана сборка golden | собирается каждая ячейка матрицы: golden × каждая редакция `editions.json`, каждый скин | `matrix — gate` |
+| R1, п. 3: нет поднятых бюджетов | PR с меткой `review:R1` не ослабляет `lint-budget.json`, `bundle-budget.json`, `coverage-budget.json` и не растит allowlist e2e: любое из этого поднимает минимум до R3 | `review risk floor` |
+| `backend/**` не тронут | PR с меткой `review:R1` или `review:R2` не трогает `backend/**`: зона «Бэкенд» поднимает минимум до R3 | `review risk floor` |
+| Граница кита | `packages/velo-ui/src` не импортирует `@/…` и `frontend/…`. В `frontend/src` пакет `@velo/ui` импортируют только `src/components/ui/**`, `src/components/icons/**`, `useKeyboardFieldScroll.ts` и `useLoadingHold.ts` | `lint — eslint budget / format` (`no-restricted-imports`) |
+| Комментарии на английском | в комментариях `frontend/src`, `packages/velo-ui/src`, `frontend/scripts` и конфигов сборки нет кириллицы | `lint — eslint budget / format` (`no-cyrillic`) |
+| Строки через i18n | в строках и шаблонах `frontend/src` и `packages/velo-ui/src` вне `locales/` нет кириллицы (исключения — в шапке `no-cyrillic.mjs`). Литеральный ключ `t('…')` есть в каталоге ru, в каталоге нет неиспользуемых ключей. Слова VELO нет в пользовательской строке | `lint — eslint budget / format` (`no-cyrillic`, `key-audit`, `brand-grep`) |
+| Токены вместо сырых значений | в `<style>` и `.css` приложения и кита нет hex-цвета. `font-size`, `border-radius`, `box-shadow`, `font-family`, `font` берут `var(--…)`. `font-weight`, `line-height`, `letter-spacing` берут только разрешённые значения | `lint — eslint budget / format` (`css-lint`) |
+| Нет `any` | в TS и Vue приложения и кита нет явного `any` и `as any` | `lint — eslint budget / format` (`@typescript-eslint/no-explicit-any`) |
+| Хост-API только через `@/platform` | `window` и `document` в `frontend/src` есть только в `src/platform/**`, `src/main.ts` и тестах | `lint — eslint budget / format` (`no-restricted-globals`) |
+| R1, п. 3: нет `skip` | в vitest-тестах `frontend/src` нет `.skip` и `.only` | `lint — eslint budget / format` (oxlint `vitest/no-disabled-tests`, `vitest/no-focused-tests`) |
+| DTO бэка — из API-типов | в `src/api/*.ts` нет ручного типа с именем, которое уже экспортирует `generated.ts` | `lint — eslint budget / format` (`api-type-dupes`) |
+
+### Кандидаты в скрипты
+
+Пункты ревью с ответом «да/нет», которых в CI нет:
+- **Удалённый `expect`** (R1, п. 3). В тестовых файлах диффа строк `-` с `expect(` больше, чем строк `+`.
+- **Доказательство в PR** (R1, п. 2). Дифф трогает `.vue`, `.css` или `tokens.json`, а в разделе «Проверено на скинах» нет картинок gold и goodo. Скрипт видит только наличие; что картинка доказывает, решает ревьюер.
+- **Директива, которая выключает проверку** (условие таблицы). В диффе добавлена строка из списка выше. Сейчас `lint-budget.mjs` ловит только выключение тестовых правил в тестах.
+- **Тест на исправленный баг.** Код выхода `pnpm test:proof` в fix-PR (`docs/testing.md`, раздел «Где это проверяется»). Признак fix-PR для CI ещё не выбран.
+- **Сырой цвет и `z-index`** (токены). `rgb()`, `rgba()`, `hsl()` и числовой `z-index` в CSS stylelint не ловит. В коде их уже 21 и 17, так что правило пойдёт с бюджетом.
+
 ## Чувствительные зоны
 
 Источник правды — `SENSITIVE` в `risk-floor.mjs`. Таблица — его пересказ. Тест зоны (`*.test.ts`, `*.test.mjs`, `e2e/**/*.spec.ts`) уровень не поднимает. Исключение — тесты гейтов (`.github/scripts`, `frontend/scripts`, `frontend/eslint-rules`). Маски вида `*payout*` действуют внутри `frontend/src/**` для `.vue` и `.ts`.
