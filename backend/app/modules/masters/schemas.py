@@ -37,6 +37,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints
 
+from app.core.text import no_nul
 from app.modules.masters.documents_schemas import PublicMasterDocument
 from app.modules.topics.schemas import TopicRef
 
@@ -56,6 +57,17 @@ BioText = Annotated[
     Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)]
     | None,
     AfterValidator(_blank_is_none),
+]
+
+
+
+# What a master says to the admin about his method change-request (BE-258):
+# cut at its edges, at most 1000 long after the cut, nothing left -> null.
+MethodChangeComment = Annotated[
+    Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)]
+    | None,
+    AfterValidator(_blank_is_none),
+    AfterValidator(no_nul),
 ]
 
 # A master's gender (BE-393): one of two; the labels are the front's.
@@ -126,8 +138,8 @@ class MasterApplyResponse(BaseModel):
 class ClaimMasterInviteRequest(BaseModel):
     """POST /masters/invite/claim -- the token from the deeplink.
 
-    The generic token is looked up in Redis and burned by the first claim;
-    an unknown or already-consumed token 404s (invite_invalid).
+    The first person to claim takes the link and may repeat the claim; an
+    unknown, taken, revoked or expired one 404s (invite_invalid).
     """
 
     token: str = Field(..., min_length=16, max_length=128)
@@ -219,6 +231,7 @@ class MethodChangeRequestSubmit(BaseModel):
     """
 
     proposed_methods: list[ShortStr] = Field(min_length=1, max_length=20)
+    comment: MethodChangeComment = None
 
 
 class MethodChangeRequest(BaseModel):
@@ -228,10 +241,14 @@ class MethodChangeRequest(BaseModel):
     "pending" | "rejected" (approved requests are cleared once the master's
     methods are updated, so the field returns to None). None on the response
     means the master has no outstanding or recently-rejected request.
+
+    comment (BE-258): the master's own words to the admin; null -- none, or a
+    request from before the field.
     """
 
     status: str
     proposed_methods: list[str] = Field(default_factory=list)
+    comment: str | None = None
     submitted_at: datetime
     decided_at: datetime | None = None
     decided_by: UUID | None = None

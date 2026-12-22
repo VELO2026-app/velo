@@ -92,6 +92,10 @@ function practice(overrides: Partial<AdminPracticeListItem> = {}): AdminPractice
     capacity: 15,
     status: 'upcoming',
     timezone: 'Europe/Moscow',
+    master_id: 'm_1',
+    practice_type: 'live',
+    price_cents: 0,
+    currency: 'EUR',
     ...overrides,
   }
 }
@@ -100,7 +104,7 @@ function ticketCounts(open: number): supportApi.SupportTabCounts {
   return { open, mine: 0, closed: 0 }
 }
 
-/** Page of the upcoming scope as the API answers it: newest first. */
+/** Page of the upcoming scope as the API answers it: nearest first. */
 let upcoming: AdminPracticeListItem[]
 
 let app: App | null = null
@@ -662,9 +666,9 @@ describe('ConsoleDashboardView: figures', () => {
 
 describe('ConsoleDashboardView: today', () => {
   it('lists the practices of today only, nearest first: time, practice, master, seats', async () => {
-    // The API lists newest first: tomorrow's practice, then the two of today.
+    // The API lists the nearest first: the two of today, then tomorrow's practice.
     upcoming = [
-      practice({ id: 'p_tomorrow', title: 'Завтрашняя', scheduled_at: '2026-11-25T07:00:00Z' }),
+      practice({ id: 'p_noon', title: 'Дыхание по Бутейко', scheduled_at: '2026-11-24T10:30:00Z' }),
       practice({
         id: 'p_evening',
         title: 'Звуковая медитация',
@@ -673,11 +677,11 @@ describe('ConsoleDashboardView: today', () => {
         booked: 6,
         capacity: 20,
       }),
-      practice({ id: 'p_noon', title: 'Дыхание по Бутейко', scheduled_at: '2026-11-24T10:30:00Z' }),
+      practice({ id: 'p_tomorrow', title: 'Завтрашняя', scheduled_at: '2026-11-25T07:00:00Z' }),
     ]
     await mount()
 
-    // Moscow time: 13:30 and 20:00 (the table reads the page nearest first).
+    // Moscow time: 13:30 and 20:00 (the order is the API's).
     expect(todayTitles()).toEqual([
       '13:30ДыханиепоБутейкоАннаЛебедева12/15',
       '20:00ЗвуковаямедитацияОлегКим6/20',
@@ -687,7 +691,7 @@ describe('ConsoleDashboardView: today', () => {
     )
   })
 
-  /** `count` practices of today, five minutes apart from 10:05Z, newest first as the API lists them. */
+  /** `count` practices of today, five minutes apart from 10:05Z, nearest first as the API lists them. */
   function busyDay(count: number): AdminPracticeListItem[] {
     return Array.from({ length: count }, (_, i) =>
       practice({
@@ -695,13 +699,13 @@ describe('ConsoleDashboardView: today', () => {
         title: `Практика ${i}`,
         scheduled_at: new Date(Date.UTC(2026, 10, 24, 10, 5 + 5 * i)).toISOString(),
       }),
-    ).reverse()
+    )
   }
 
   it('a busy day is listed whole, past one page of practices (FE-260)', async () => {
     upcoming = [
-      practice({ id: 'p_tomorrow', scheduled_at: '2026-11-25T07:00:00Z' }),
       ...busyDay(35),
+      practice({ id: 'p_tomorrow', scheduled_at: '2026-11-25T07:00:00Z' }),
     ]
     await mount()
 
@@ -726,8 +730,8 @@ describe('ConsoleDashboardView: today', () => {
 
   it('a day of exactly the cap is counted whole, without "+"', async () => {
     upcoming = [
-      practice({ id: 'p_tomorrow', scheduled_at: '2026-11-25T07:00:00Z' }),
       ...busyDay(100),
+      practice({ id: 'p_tomorrow', scheduled_at: '2026-11-25T07:00:00Z' }),
     ]
     await mount()
 

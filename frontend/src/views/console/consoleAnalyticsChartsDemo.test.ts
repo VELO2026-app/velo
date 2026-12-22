@@ -268,6 +268,7 @@ describe('the invented series', () => {
     id: `d${n}`,
     value: `custom_${n}`,
     label: `Direction ${n}`,
+    description: '',
     display_order: n,
     is_active: active,
     source: 'seed',

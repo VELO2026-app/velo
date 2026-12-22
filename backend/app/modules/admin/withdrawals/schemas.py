@@ -35,7 +35,11 @@ class RejectWithdrawalRequest(BaseModel):
 
 
 class AdminWithdrawalResponse(BaseModel):
-    """Single withdrawal record for admin view."""
+    """Single withdrawal record for admin view.
+
+    master_name (BE-226) -- the masters' one rule (practices/service.py
+    master_full_name): "First Last", "Мастер" for a person without a name; a
+    revoked master keeps his."""
 
     id: UUID
     user_id: UUID
@@ -50,6 +54,7 @@ class AdminWithdrawalResponse(BaseModel):
     rejected_at: datetime | None = None
     created_at: datetime
     updated_at: datetime | None = None
+    master_name: str
 
     model_config = {"from_attributes": True}
 

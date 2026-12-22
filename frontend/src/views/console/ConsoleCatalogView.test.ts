@@ -62,6 +62,7 @@ function direction(overrides: Partial<TaxonomyDirectionItem>): TaxonomyDirection
     id: 'dir_0',
     value: 'direction',
     label: 'Направление',
+    description: '',
     display_order: 0,
     is_active: true,
     source: 'seed',

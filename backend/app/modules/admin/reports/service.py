@@ -23,18 +23,26 @@
 #   No session.commit() here (P-01). Router calls flush + refresh.
 # =============================================================================
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, any_, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ConflictError, NotFoundError
-from app.modules.admin.reports.schemas import PaginatedReportsResponse
+from app.modules.admin.reports.schemas import (
+    AdminReportResponse,
+    PaginatedReportsResponse,
+    ReportCategory,
+)
+from app.modules.practices.models import Practice
+from app.modules.practices.service import master_full_name
 from app.modules.reports.models import Report, ReportStatus, ReportTargetType
 from app.modules.reports.schemas import ReportResponse
+from app.modules.users.helpers import display_name
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -89,6 +97,81 @@ async def get_report_by_id(
     return report
 
 
+# How the report sheet writes `reason` (utils/reportReasons.ts):
+# "code, code — comment", the comment optional.
+_COMMENT_SEP = " — "
+_CODE_SEP = ", "
+
+
+def _of_category(category: ReportCategory) -> ColumnElement[bool]:
+    """The report names this reason among its codes. Read off the text at
+    each query, not kept in a column: the person may edit `reason`
+    (PATCH /reports/{id}), and a second copy would have to follow. A word of
+    the comment is no code; a free text from before the codes is of none."""
+    codes = func.string_to_array(
+        func.split_part(Report.reason, _COMMENT_SEP, 1), _CODE_SEP,
+    )
+    return literal(category) == any_(codes)
+
+
+async def named_reports(
+    reports: Sequence[Report], session: AsyncSession,
+) -> list[AdminReportResponse]:
+    """The reports as the admin reads them (AdminReportResponse): at most two
+    queries, whatever their number."""
+    if not reports:
+        return []
+    practice = ReportTargetType.PRACTICE.value
+    people_ids = {r.reporter_id for r in reports} | {
+        r.target_id for r in reports if r.target_type != practice
+    }
+    people = {
+        user_id: (first, last)
+        for user_id, first, last in (
+            await session.execute(
+                select(User.id, User.first_name, User.last_name).where(
+                    User.id.in_(people_ids)
+                )
+            )
+        ).all()
+    }
+    practice_ids = {r.target_id for r in reports if r.target_type == practice}
+    titles: dict[UUID, str] = {}
+    if practice_ids:
+        titles = {
+            practice_id: title
+            for practice_id, title in (
+                await session.execute(
+                    select(Practice.id, Practice.title).where(
+                        Practice.id.in_(practice_ids)
+                    )
+                )
+            ).all()
+        }
+
+    def target_name(report: Report) -> str | None:
+        if report.target_type == practice:
+            return titles.get(report.target_id)
+        if report.target_id not in people:
+            return None
+        name = (
+            master_full_name
+            if report.target_type == ReportTargetType.MASTER.value
+            else display_name
+        )
+        return name(*people[report.target_id])
+
+    return [
+        AdminReportResponse(
+            **ReportResponse.model_validate(r, from_attributes=True).model_dump(),
+            # The reporter is there: reports.reporter_id is CASCADE.
+            reporter_name=display_name(*people[r.reporter_id]),
+            target_name=target_name(r),
+        )
+        for r in reports
+    ]
+
+
 async def list_reports(
     session: AsyncSession,
     *,
@@ -96,31 +179,32 @@ async def list_reports(
     offset: int = 0,
     status: Literal["pending", "resolved", "dismissed"] | None = None,
     target_type: Literal["user", "master", "practice"] | None = None,
+    category: ReportCategory | None = None,
 ) -> PaginatedReportsResponse:
     """List all reports with optional filters and pagination."""
-    query = select(Report).order_by(Report.created_at.desc())
-    count_query = select(func.count(Report.id))
-
+    clauses: list[ColumnElement[bool]] = []
     if status is not None:
-        query = query.where(Report.status == status)
-        count_query = count_query.where(Report.status == status)
-
+        clauses.append(Report.status == status)
     if target_type is not None:
-        query = query.where(Report.target_type == target_type)
-        count_query = count_query.where(Report.target_type == target_type)
+        clauses.append(Report.target_type == target_type)
+    if category is not None:
+        clauses.append(_of_category(category))
 
-    total_result = await session.execute(count_query)
-    total = total_result.scalar_one()
-
-    query = query.limit(limit).offset(offset)
-    result = await session.execute(query)
-    reports = result.scalars().all()
+    total = (
+        await session.execute(select(func.count(Report.id)).where(*clauses))
+    ).scalar_one()
+    reports = (
+        await session.execute(
+            select(Report)
+            .where(*clauses)
+            .order_by(Report.created_at.desc(), Report.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    ).scalars().all()
 
     return PaginatedReportsResponse(
-        items=[
-            ReportResponse.model_validate(r, from_attributes=True)
-            for r in reports
-        ],
+        items=await named_reports(reports, session),
         total=total,
         limit=limit,
         offset=offset,

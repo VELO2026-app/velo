@@ -1,13 +1,15 @@
 # =============================================================================
-# Test: Master invite -- generic one-time link (Batch-INVITE, Redis-backed)
+# Test: Master invite -- generic one-time link (Batch-INVITE)
 # =============================================================================
 #
 # POST /admin/masters/invite  (admin-auth): NO target. Mints a random token,
-#   stores sha256(token) in Redis with NO expiry, returns the full composed
+#   keeps its sha256 in master_invites (BE-298), returns the full composed
 #   deeplink. 503 if telegram_bot_url is unset.
 # POST /masters/invite/claim  (any authenticated opener): hashes the supplied
-#   token and burns it atomically (GETDEL). First claim wins (200); an unknown
-#   or already-consumed token 404s (invite_invalid). Becoming a master still
+#   token and takes the link. First claim wins (200), and the same person may
+#   repeat it; an unknown token or one somebody else took 404s
+#   (invite_invalid). The list, the revocation and the races:
+#   test_be298_master_invites.py. Becoming a master still
 #   goes through the regular apply + approval loop. Any auto-registered opener
 #   may claim -- the link is not bound to an account.
 #
@@ -15,12 +17,16 @@
 # regardless of the ambient .env.
 # =============================================================================
 
+from datetime import timedelta
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.modules.masters.invite_models import MasterInvite
+from app.modules.masters.service import invite_token_hash
 from app.modules.users.models import User
 from tests.helpers import auth_headers, full_cleanup_range, instance_value, login_user
 
@@ -132,27 +138,25 @@ async def test_issue_success_returns_composed_link(
 async def test_issued_invite_expires(
     client: AsyncClient, db_session: AsyncSession
 ) -> None:
-    """BE-44: the stored invite carries a TTL of master_invite_ttl_seconds
-    (7 days, owner's decision); before, a leaked link lived for ever. Pair:
-    the key exists -- a TTL check on a missing key would read -2 and say
-    nothing."""
-    import hashlib
-
-    from app.core.redis import get_redis
-    from app.modules.admin.masters.service import MASTER_INVITE_KEY_PREFIX
-
+    """BE-44: an invite expires master_invite_ttl_seconds after its issue (7
+    days, owner's decision); before, a leaked link lived for ever. BE-298:
+    this read the TTL of a Redis key; the row's expires_at is the same fact
+    where it is kept now. Pair: the row exists."""
     token = await _login_admin(client, db_session)
     resp = await _issue(client, token)
     assert resp.status_code == 200
-    invite = _token_from_link(resp.json()["invite_link"])
-    key = MASTER_INVITE_KEY_PREFIX + hashlib.sha256(invite.encode()).hexdigest()
+    invite_token = _token_from_link(resp.json()["invite_link"])
 
-    redis = get_redis()
-    assert await redis.exists(key) == 1
-    ttl = await redis.ttl(key)
-    assert await instance_value("master_invite_ttl_seconds") - 60 < ttl
-    assert ttl <= await instance_value("master_invite_ttl_seconds")
-    assert await instance_value("master_invite_ttl_seconds") == 7 * 24 * 3600
+    invite = (
+        await db_session.execute(
+            select(MasterInvite).where(
+                MasterInvite.token_hash == invite_token_hash(invite_token)
+            )
+        )
+    ).scalar_one()
+    ttl = await instance_value("master_invite_ttl_seconds")
+    assert ttl == 7 * 24 * 3600
+    assert invite.expires_at - invite.issued_at == timedelta(seconds=ttl)
 
 
 async def test_issue_503_when_bot_url_unset(
@@ -178,7 +182,10 @@ async def test_claim_success_burns_single_use(
     client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    """A valid claim returns claimed_at; the same token then 404s (burned)."""
+    """A valid claim returns claimed_at; the same token then 404s for anybody
+    else. BE-298 narrowed "burned for everyone" to that: the opener himself is
+    answered as the first time (the repeat after a lost answer), so the one
+    who is refused here is another person."""
     admin_token = await _login_admin(client, db_session)
     opener = await login_user(client, telegram_id=89505, first_name="Claimer")
     issued = await _issue(client, admin_token)
@@ -188,8 +195,9 @@ async def test_claim_success_burns_single_use(
     assert first.status_code == 200
     assert first.json()["claimed_at"] is not None
 
-    # Single use: the same (correct) token no longer claims.
-    again = await _claim(client, opener["session_token"], token)
+    # Single use: the same (correct) token no longer claims for another.
+    other = await login_user(client, telegram_id=89508, first_name="Late")
+    again = await _claim(client, other["session_token"], token)
     assert again.status_code == 404
     assert again.json()["error"] == "invite_invalid"
 

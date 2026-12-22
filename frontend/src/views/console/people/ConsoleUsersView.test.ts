@@ -17,7 +17,7 @@ import { adminKeys } from '@/composables/queries/adminKeys'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleUsersView from '@/views/console/people/ConsoleUsersView.vue'
 import * as adminApi from '@/api/admin'
-import type { UserResponse } from '@/api/admin'
+import type { AdminUserListItem } from '@/api/admin'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { applyInstanceConfig } from '@/platform/instance'
 
@@ -29,10 +29,11 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: toastError, success: toastSuccess, info: vi.fn() }),
 }))
 
-function user(overrides: Partial<UserResponse> = {}): UserResponse {
+function user(overrides: Partial<AdminUserListItem> = {}): AdminUserListItem {
   return {
     id: 'u1',
     telegram_id: 501,
+    telegram_username: null,
     role: 'user',
     first_name: 'Ksenia',
     last_name: 'Morozova',
@@ -290,7 +291,7 @@ describe('ConsoleUsersView', () => {
         (el) => el.textContent?.trim() ?? '',
       )
 
-    function serveUsers(items: UserResponse[]): void {
+    function serveUsers(items: AdminUserListItem[]): void {
       vi.mocked(adminApi.getUsersList).mockImplementation(
         async (_role, limit = 100, offset = 0) => ({
           items: limit === 1 ? [] : items,

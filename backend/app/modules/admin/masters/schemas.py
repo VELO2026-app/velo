@@ -7,7 +7,7 @@
 # =============================================================================
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field, StringConstraints
@@ -198,13 +198,43 @@ class RevokeMasterAdvisory(BaseModel):
 class InviteMasterResponse(BaseModel):
     """POST /admin/masters/invite -- the composed generic invite link.
 
-    Account-agnostic: the link is not bound to a target user. No expiry
-    field by design -- the link lives in Redis until the first claim burns
-    it (or a Redis flush drops it, after which the admin regenerates).
+    Account-agnostic: the link is not bound to a target user. When it expires
+    is in the list of the links (AdminMasterInvite).
     """
 
     invite_link: str
     issued_at: datetime
+
+
+class AdminMasterInvite(BaseModel):
+    """One issued invite link (BE-298; masters/invite_models.py).
+
+    link_tail -- the last characters of the link: tells links apart, opens
+    nothing.
+    used_by_name -- who OPENED the link. Opening leads to the application
+    form; whether that person became a master is not said here.
+    A name is null when the account is gone, used_by_name also while nobody
+    has opened the link.
+    """
+
+    id: UUID
+    link_tail: str
+    status: Literal["active", "used", "revoked", "expired"]
+    issued_by_name: str | None
+    issued_at: datetime
+    expires_at: datetime
+    used_by_name: str | None
+    used_at: datetime | None
+    revoked_at: datetime | None
+
+
+class AdminMasterInvitesPage(BaseModel):
+    """GET /admin/masters/invites -- every issued link, newest first."""
+
+    items: list[AdminMasterInvite]
+    total: int
+    limit: int
+    offset: int
 
 
 # ---------------------------------------------------------------------------
@@ -224,6 +254,8 @@ class AdminMethodChangeItem(BaseModel):
     avatar_url: str | None = None
     current_methods: list[str] = Field(default_factory=list)
     proposed_methods: list[str] = Field(default_factory=list)
+    # BE-258: the master's words about the request; null -- none.
+    comment: str | None
     submitted_at: datetime
 
 

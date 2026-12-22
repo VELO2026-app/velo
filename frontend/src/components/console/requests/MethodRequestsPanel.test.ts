@@ -55,6 +55,7 @@ function queue(): AdminMethodChangeItem[] {
       display_name: 'Anna Lebedeva',
       current_methods: ['Медитация'],
       proposed_methods: ['Медитация'],
+      comment: null,
       submitted_at: new Date(Date.now() - 3600000).toISOString(),
     },
     {
@@ -62,6 +63,7 @@ function queue(): AdminMethodChangeItem[] {
       display_name: 'Boris Orlov',
       current_methods: ['Медитация'],
       proposed_methods: ['Медитация'],
+      comment: null,
       submitted_at: new Date(Date.now() - 7200000).toISOString(),
     },
   ]

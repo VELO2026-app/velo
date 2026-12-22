@@ -42,6 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_reader, get_db_session
 from app.core.instance_time import instance_today
+from app.core.search import SearchText
 from app.modules.admin.schools.schemas import (
     AdminSchoolKind,
     AdminSchoolListItem,
@@ -78,7 +79,7 @@ async def list_schools_endpoint(
     session: AsyncSession = Depends(get_db_reader),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
-    search: str | None = Query(default=None, max_length=100),
+    search: SearchText = None,
     kind: AdminSchoolKind | None = Query(default=None),
     is_active: bool | None = Query(default=None),
 ) -> PaginatedAdminSchoolsResponse:
@@ -90,8 +91,9 @@ async def list_schools_endpoint(
 
     search -- a part of the school's name or of the curator's name, any
     case; %, _ are matched as themselves; trimmed, and empty or blank is no
-    search; at most 100 characters. kind -- school or company (a closed
-    school). total counts what the filters let through.
+    search; at most 100 characters, a NUL is refused (core/search.py).
+    kind -- school or company (a closed school). total counts what the filters
+    let through.
     """
     return await list_schools_for_admin(
         session,

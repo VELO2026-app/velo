@@ -46,6 +46,7 @@ const DIRECTION: TaxonomyDirectionItem = {
   id: 'dir_a',
   value: 'meditation',
   label: 'Медитация',
+  description: '',
   display_order: 1,
   is_active: true,
   source: 'seed',

@@ -69,6 +69,7 @@ from app.modules.masters.groups_models import (
     MasterStudentInvite,
     MasterStudentJoin,
 )
+from app.modules.masters.invite_models import MasterInvite
 from app.modules.masters.models import MasterProfile
 from app.modules.packages.models import SessionPackage
 from app.modules.payments.models import (
@@ -468,6 +469,20 @@ async def full_cleanup_range(
     )
     await session.execute(
         delete(DiaryEvent).where(DiaryEvent.user_id.in_(user_ids_subq))
+    )
+
+    # -----------------------------------------------------------------------
+    # 4c. master_invites  FK -> users.id (SET NULL, all three). BE-298: the
+    #     users outlive this helper by default, so an invite issued by a band
+    #     admin or opened by a band person would stay for the next list.
+    # -----------------------------------------------------------------------
+    await session.execute(
+        delete(MasterInvite).where(
+            or_(
+                MasterInvite.issued_by_user_id.in_(user_ids_subq),
+                MasterInvite.used_by_user_id.in_(user_ids_subq),
+            )
+        )
     )
 
     # -----------------------------------------------------------------------

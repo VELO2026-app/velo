@@ -3,6 +3,9 @@
 # =============================================================================
 #
 # ENDPOINTS:
+#   POST /api/v1/admin/masters/invite          -- issue an invite link
+#   GET  /api/v1/admin/masters/invites         -- the issued links (BE-298)
+#   POST /api/v1/admin/masters/invites/{invite_id}/revoke -- switch one off
 #   POST /api/v1/admin/masters/{user_id}/verify -- approve application
 #   POST /api/v1/admin/masters/{user_id}/reject -- reject application
 #   POST /api/v1/admin/masters/{master_id}/students-invite -- the master's
@@ -19,8 +22,15 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_reader, get_db_session
+from app.modules.admin.masters.invites_service import (
+    issue_master_invite,
+    list_master_invites,
+    revoke_master_invite,
+)
 from app.modules.admin.masters.schemas import (
     AdminMasterActionResponse,
+    AdminMasterInvite,
+    AdminMasterInvitesPage,
     AdminMasterProfileUpdate,
     ApproveMethodChangeRequest,
     EditMasterMethodsRequest,
@@ -39,7 +49,6 @@ from app.modules.admin.masters.service import (
     edit_master_methods,
     edit_master_profile,
     get_revoke_advisory,
-    issue_master_invite,
     list_pending_method_changes,
     reject_master,
     reject_method_change,
@@ -64,23 +73,45 @@ router = APIRouter(prefix="/masters")
 )
 async def invite_master_endpoint(
     admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
 ) -> InviteMasterResponse:
     """Issue a generic one-time master invite link (Batch-INVITE).
 
-    Account-agnostic: no target. The full deeplink is composed server-side
-    from telegram_bot_url; only the token's sha256 is persisted (in Redis,
-    no expiry) and burned by the first claim. 503 if telegram_bot_url unset.
+    Account-agnostic: no target. The full deeplink is composed server-side;
+    only the token's sha256 and tail are kept (masters/invite_models.py). 503
+    if telegram_bot_url unset.
     """
-    invite_link, issued_at = await issue_master_invite(admin)
-    return InviteMasterResponse(invite_link=invite_link, issued_at=issued_at)
+    return await issue_master_invite(admin, session)
+
+
+@router.get("/invites", response_model=AdminMasterInvitesPage)
+async def list_master_invites_endpoint(
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_reader),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> AdminMasterInvitesPage:
+    """The issued invite links, newest first (BE-298)."""
+    return await list_master_invites(session, limit=limit, offset=offset)
+
+
+@router.post("/invites/{invite_id}/revoke", response_model=AdminMasterInvite)
+async def revoke_master_invite_endpoint(
+    invite_id: UUID,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_session),
+) -> AdminMasterInvite:
+    """Switch an active link off (BE-298). 404 invite_not_found; 409
+    invite_closed -- used, revoked or expired already."""
+    return await revoke_master_invite(invite_id, admin, session)
 
 
 # ---------------------------------------------------------------------------
 # M3 (E19-FLAT): method change-request moderation
 # ---------------------------------------------------------------------------
-# NOTE: this static GET is declared before the dynamic /{user_id}/* routes so
-# "method-change-requests" is never parsed as a user_id (route-order rule,
-# mirrors admin/users/router.py).
+# NOTE: this static GET (and /invites above) is declared before the dynamic
+# /{user_id}/* routes so "method-change-requests" is never parsed as a
+# user_id (route-order rule, mirrors admin/users/router.py).
 
 
 @router.get(

@@ -12,10 +12,12 @@
 # =============================================================================
 
 import structlog
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Header, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.comms import IDEMPOTENCY_HEADER
 from app.core.database import get_db_reader, get_db_session
+from app.core.idempotency import optional_idempotency_key
 from app.core.options import option_dependency
 from app.modules.auth.dependencies import get_current_master
 from app.modules.masters.models import MasterProfile
@@ -44,27 +46,43 @@ router = APIRouter(
     "/me/withdraw",
     response_model=WithdrawalResponse,
     status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_200_OK: {
+            "model": WithdrawalResponse,
+            "description": "The same press again: the request it made",
+        },
+    },
 )
 async def create_withdrawal_endpoint(
     body: CreateWithdrawalRequest,
+    response: Response,
     master_tuple: tuple[User, MasterProfile] = Depends(
         get_current_master,
     ),
     session: AsyncSession = Depends(get_db_session),
+    idempotency_key: str | None = Header(default=None, alias=IDEMPOTENCY_HEADER),
 ) -> WithdrawalResponse:
     """Create a withdrawal request.
 
     Freezes the requested amount from available balance.
     Requires payout details to be configured first.
+
+    An optional Idempotency-Key names one press (BE-243): the same key and
+    amount again -- 200 and the first request; another amount -- 409
+    idempotency_conflict; blank or over 200 characters -- 422
+    idempotency_key_invalid.
     """
     user, _profile = master_tuple
-    withdrawal = await create_withdrawal(
+    withdrawal, created = await create_withdrawal(
         user=user,
         amount_cents=body.amount_cents,
         session=session,
+        idempotency_key=optional_idempotency_key(idempotency_key),
     )
     await session.flush()
     await session.refresh(withdrawal)
+    if not created:
+        response.status_code = status.HTTP_200_OK
     return WithdrawalResponse.model_validate(
         withdrawal, from_attributes=True,
     )

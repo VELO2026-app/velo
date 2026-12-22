@@ -19,7 +19,7 @@ import ConsoleUsersView from '@/views/console/people/ConsoleUsersView.vue'
 import ConsoleMastersView from '@/views/console/people/ConsoleMastersView.vue'
 import ConsolePracticesView from '@/views/console/ConsolePracticesView.vue'
 import * as adminApi from '@/api/admin'
-import type { AdminMasterListItem, AdminPracticeListItem, UserResponse } from '@/api/types'
+import type { AdminMasterListItem, AdminPracticeListItem, AdminUserListItem } from '@/api/types'
 // The lazy pieces of a demo build, loaded up front: a wait must not include
 // their first transform.
 import '@/components/console/demo/MasterFilterBar.vue'
@@ -45,7 +45,7 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ error: vi.fn(), success: vi.fn(), info: vi.fn() }),
 }))
 
-const user = (over: Partial<UserResponse>): UserResponse =>
+const user = (over: Partial<AdminUserListItem>): AdminUserListItem =>
   ({
     id: 'u1',
     telegram_id: 501,
@@ -59,7 +59,7 @@ const user = (over: Partial<UserResponse>): UserResponse =>
     phone: null,
     email: null,
     ...over,
-  }) as UserResponse
+  }) as AdminUserListItem
 
 const master = (over: Partial<AdminMasterListItem>): AdminMasterListItem =>
   ({
@@ -94,10 +94,16 @@ const practice = (over: Partial<AdminPracticeListItem>): AdminPracticeListItem =
 const USERS = [user({}), user({ id: 'u2', first_name: 'Anna', last_name: 'Lebedeva' })]
 // The demo gives m1 a school and m2 none.
 const MASTERS = [master({}), master({ id: 'm2', first_name: 'Boris', last_name: 'Orlov' })]
+/** Newest first; the API lists the upcoming ones the other way round (BE-257). */
 const PRACTICES = [
   practice({ id: 'p2', title: 'Quiet hour', master_name: 'Boris Orlov' }),
   practice({}),
 ]
+
+/** The practices as the API orders them in a scope. */
+function inScope(scope: string | undefined, rows: AdminPracticeListItem[]) {
+  return scope === 'upcoming' ? [...rows].reverse() : rows
+}
 
 function paged<T>(rows: T[], limit = 20, offset = 0) {
   return { items: rows.slice(offset, offset + limit), total: rows.length, limit, offset }
@@ -178,7 +184,9 @@ beforeEach(() => {
     .mockImplementation(async (_status, limit, offset) => paged(MASTERS, limit, offset))
   vi.mocked(adminApi.getAdminPractices)
     .mockReset()
-    .mockImplementation(async (_scope, limit, offset) => paged(PRACTICES, limit, offset))
+    .mockImplementation(async (scope, limit, offset) =>
+      paged(inScope(scope, PRACTICES), limit, offset),
+    )
 })
 
 afterEach(() => {
@@ -274,7 +282,7 @@ describe('a demo build', () => {
 
   it('names the format of a practice and counts every tab', async () => {
     await mount(ConsolePracticesView, '/list')
-    // Upcoming practices are shown nearest first, the reverse of the API's order.
+    // Upcoming practices come from the API nearest first.
     await expectRows('Morning breath', 'Quiet hour')
     expect(rows()[0]).toContain('Личная')
     await vi.waitFor(() => {
@@ -317,11 +325,15 @@ describe('a demo build', () => {
   it('asks the practices again when a return to the app asks, keeping the filter', async () => {
     await mount(ConsolePracticesView, '/list?q=quiet')
     await expectRows('Quiet hour')
-    vi.mocked(adminApi.getAdminPractices).mockImplementation(async (_scope, limit, offset) =>
-      paged([...PRACTICES, practice({ id: 'p3', title: 'Quiet night' })], limit, offset),
+    vi.mocked(adminApi.getAdminPractices).mockImplementation(async (scope, limit, offset) =>
+      paged(
+        inScope(scope, [...PRACTICES, practice({ id: 'p3', title: 'Quiet night' })]),
+        limit,
+        offset,
+      ),
     )
     await useQueryCache(pinia).invalidateQueries({ key: adminKeys.practicesAll() })
-    // Upcoming practices are shown nearest first, the reverse of the API's order.
+    // Upcoming practices come from the API nearest first.
     await expectRows('Quiet night', 'Quiet hour')
   })
 

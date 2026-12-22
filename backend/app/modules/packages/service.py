@@ -38,7 +38,7 @@
 # which takes the practice first.
 #
 # ONE PACKAGE PER PRESS. The client names a press by its Idempotency-Key,
-# as a top-up does (velpay/invoices.py check_idempotency_key): the same key
+# as a top-up does (core/idempotency.py): the same key
 # with the same practice and number -- the package of the first press,
 # nothing written again; with another -- 409 idempotency_conflict. Under the
 # buyer's row a second press finds the first's package; UNIQUE (user_id,
@@ -61,6 +61,7 @@ from app.core.exceptions import (
     NotFoundError,
     VeloError,
 )
+from app.core.idempotency import IDEMPOTENCY_CONFLICT
 from app.core.instance_settings import read_instance_settings
 from app.modules.company_limits.service import decide_payer
 from app.modules.masters.models import MasterProfile
@@ -74,7 +75,6 @@ from app.modules.payments.service import record_company_ledger, record_user_ledg
 from app.modules.practices.audience_service import assert_viewer_can_access_practice
 from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.users.models import User
-from app.modules.velpay.invoices import IDEMPOTENCY_CONFLICT
 
 logger = structlog.get_logger()
 

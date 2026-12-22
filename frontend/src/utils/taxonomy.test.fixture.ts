@@ -20,6 +20,7 @@ export function catalogOf(...rows: DirectionRow[]): TaxonomyListResponse {
       id: `direction-${value}`,
       value,
       label,
+      description: '',
       display_order: order,
       is_active: true,
       source: 'seed',

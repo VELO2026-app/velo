@@ -15,6 +15,8 @@
 
 export type {
   AISummaryResponse,
+  AdminReportResponse,
+  AdminUserListItem,
   AccrualRow,
   AccrualTotals,
   Accruals,

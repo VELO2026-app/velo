@@ -79,6 +79,7 @@ function request(id: string): AdminWithdrawalResponse {
     rejected_at: null,
     created_at: '2026-11-24T09:12:00Z',
     updated_at: null,
+    master_name: 'Мастер',
   }
 }
 

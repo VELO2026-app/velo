@@ -81,6 +81,8 @@ const master = (over: Partial<AdminMasterDetail> = {}): AdminMasterDetail => ({
   avatar_url: null,
   role: 'master',
   is_active: true,
+  telegram_username: null,
+  school_names: [],
   master_status: 'verified',
   methods: [],
   practices_count: 3,

@@ -76,7 +76,7 @@ from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import structlog
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
@@ -88,7 +88,6 @@ from app.core.exceptions import (
     VeloError,
 )
 from app.core.instance_settings import read_instance_settings
-from app.core.redis import get_redis
 from app.modules.diary.models import Feedback
 from app.modules.masters.bio_translation import shown_translation
 from app.modules.masters.documents_schemas import public_document
@@ -97,6 +96,7 @@ from app.modules.masters.documents_service import (
     list_public_documents,
     submit_drafts,
 )
+from app.modules.masters.invite_models import MasterInvite
 from app.modules.masters.models import MasterProfile
 from app.modules.masters.schemas import MasterApplyRequest, MasterPublicResponse
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
@@ -1017,6 +1017,8 @@ async def submit_method_change_request(
     user_id: UUID,
     proposed_methods: list[str],
     session: AsyncSession,
+    *,
+    comment: str | None = None,
 ) -> MasterProfile:
     """Record a pending method change-request on the master's profile.
 
@@ -1024,6 +1026,10 @@ async def submit_method_change_request(
     data.profile.method_change_request with status "pending". Does NOT touch
     data.profile.methods -- the live method set only changes when an admin
     approves (admin/masters/service.approve_method_change).
+
+    comment (BE-258): the master's words to the admin, stored with the
+    request and gone with it on approval; not in the audit row, which holds
+    what was asked for.
 
     "Already pending" is decided on the row taken under the lock
     (_lock_own_profile, BE-403): a second press waits for the first and
@@ -1047,6 +1053,7 @@ async def submit_method_change_request(
     new_data["profile"]["method_change_request"] = {
         "status": "pending",
         "proposed_methods": list(proposed_methods),
+        "comment": comment,
         "submitted_at": datetime.now(UTC).isoformat(),
         "decided_at": None,
         "decided_by": None,
@@ -1073,38 +1080,58 @@ async def submit_method_change_request(
 
 
 # ---------------------------------------------------------------------------
-# Batch-INVITE: claim a generic one-time master invite (Redis, atomic burn)
+# Batch-INVITE: claim a generic one-time master invite
 # ---------------------------------------------------------------------------
-# Prefix duplicated from admin/masters/service.MASTER_INVITE_KEY_PREFIX to avoid
-# a cross-module import -- keep the two literals in sync.
-MASTER_INVITE_KEY_PREFIX = "master_invite:"
 
 
-async def claim_master_invite(token: str) -> datetime:
-    """Validate + burn a generic one-time master invite (atomic).
+def invite_token_hash(token: str) -> str:
+    """What is kept of an invite's token (masters/invite_models.py)."""
+    return hashlib.sha256(token.encode()).hexdigest()
 
-    The supplied token is hashed and looked up in Redis under
-    MASTER_INVITE_KEY_PREFIX. GETDEL burns it atomically -- the first claim
-    wins; any later claim of the same token 404s (consumed). Becoming a
-    master still goes through the regular apply wizard + admin approval loop;
-    nothing is verified here. The caller is already auto-registered at login,
-    so any authenticated opener may claim.
+
+async def claim_master_invite(
+    token: str, user_id: UUID, session: AsyncSession,
+) -> datetime:
+    """Open a one-time master invite; returns when it was first opened.
+
+    The first opener takes the link: one conditional UPDATE of its row, so of
+    two at once -- or of a claim and an admin's revocation -- the second waits
+    and finds the condition false. Becoming a master still goes through the
+    regular apply wizard + admin approval loop; nothing is verified here. Any
+    signed-in person may open it.
+
+    THE SAME PERSON AGAIN gets the first answer: the answer of his first claim
+    may have been lost on the way, and "the link is used" would be the only
+    thing he ever read. While the link lives: past expires_at it is dead for
+    everybody.
 
     Raises:
-        NotFoundError (invite_invalid): token unknown / already consumed.
+        NotFoundError (invite_invalid): unknown, opened by somebody else,
+            revoked or expired -- one answer, the difference is not told.
     """
-    token_hash = hashlib.sha256(token.encode()).hexdigest()
-
-    redis = get_redis()
-    # Atomic single-command read-and-delete: no interleave between the check
-    # and the burn, so two concurrent claims can never both succeed.
-    stored = await redis.getdel(f"{MASTER_INVITE_KEY_PREFIX}{token_hash}")
-    if stored is None:
+    now = datetime.now(UTC)
+    alive = (
+        MasterInvite.token_hash == invite_token_hash(token),
+        MasterInvite.revoked_at.is_(None),
+        MasterInvite.expires_at > now,
+    )
+    used_at = await session.scalar(
+        update(MasterInvite)
+        .where(*alive, MasterInvite.used_at.is_(None))
+        .values(used_at=now, used_by_user_id=user_id)
+        .returning(MasterInvite.used_at)
+    )
+    if used_at is not None:
+        logger.info("master_invite_claimed", user_id=str(user_id))
+        return used_at
+    first = await session.scalar(
+        select(MasterInvite.used_at).where(
+            *alive, MasterInvite.used_by_user_id == user_id,
+        )
+    )
+    if first is None:
         raise NotFoundError(
             "Invite link is invalid or already used",
             code="invite_invalid",
         )
-
-    logger.info("master_invite_claimed")
-
-    return datetime.now(UTC)
+    return first
