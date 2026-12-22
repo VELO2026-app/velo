@@ -127,6 +127,7 @@ test('H-05: the product font with its own text styles passes (gold: VELO Marmela
     ['VELO Marmelad', 'velo/fs-16'],
     ['VELO Marmelad', 'velo/fs-18 · Bold'],
     ['VELO Marmelad', 'velo/fs-16/lh 24'],
+    ['VELO Marmelad', 'gold/app/text/fs-18/lh 23.4 · Bold'], // a copy of a «Gold · Приложение» screen
     ['Manrope', 'goodo/app/text/Body 16'],
     ['Manrope', 'goodo/app/text/DSGN-32/Heading'],
   ]) {
@@ -145,6 +146,9 @@ test("H-05: the font before DSGN-39, another font, no style or the other product
     ['VELO Marmelad', 'doc/body'],
     ['VELO Marmelad', 'goodo/app/text/Body 16'],
     ['Manrope', 'velo/fs-16'],
+    ['Manrope', 'gold/app/text/fs-16/lh 24 · Regular'],
+    ['Marmelad', 'gold/app/text/fs-16/lh 24 · Regular'],
+    ['VELO Marmelad', 'gold/text/fs-16'],
     ['Manrope', null],
     [null, 'velo/fs-16'],
   ]) {
@@ -155,15 +159,11 @@ test("H-05: the font before DSGN-39, another font, no style or the other product
 })
 
 test('H-10: only the kit, the Goodo library sets and the app background are known masters', async () => {
-  /**
-   * @param {string} pageName
-   * @param {string} component
-   */
-  const run = async (pageName, component) => {
+  /** @param {Node | null} master */
+  const runMaster = async (master) => {
     const sec = section([TOKEN_LINE], undefined)
-    const master = new Node('PAGE', pageName).appendChild(new Node('COMPONENT', component))
     /** @type {any} */
-    const inst = new Node('INSTANCE', component)
+    const inst = new Node('INSTANCE', 'Button')
     inst.getMainComponentAsync = () => Promise.resolve(master)
     sec.children[0].appendChild(inst)
     const figma = {
@@ -174,6 +174,13 @@ test('H-10: only the kit, the Goodo library sets and the app background are know
     const fn = runInNewContext(`${CHECK}\n;HANDOFF_CHECK`, { figma })
     return (await fn(sec.id, { tokenRequests: { 'FE-231': 'done' } })).errors['H-10']
   }
+  /**
+   * @param {string} pageName
+   * @param {string} component
+   * @param {object} [props]
+   */
+  const run = (pageName, component, props) =>
+    runMaster(new Node('PAGE', pageName).appendChild(new Node('COMPONENT', component, props)))
   assert.equal(await run('Kit и токены', 'VButton'), undefined)
   assert.equal(await run('Goodo · Библиотека', 'Goodo / VButton'), undefined)
   assert.equal(await run('Скины', 'Asset / App background (skin gold)'), undefined)
@@ -182,6 +189,17 @@ test('H-10: only the kit, the Goodo library sets and the app background are know
   assert.equal(await run('User App', 'VButton'), 1)
   assert.equal(await run('User App', 'Goodo / VButton'), 1)
   assert.equal(await run('Фронт · Kit и токены', 'VButton'), 1)
+  // a variant is known by the name of its set, not by its own `Type=…` name
+  const variant = (pageName, setName) =>
+    new Node('PAGE', pageName)
+      .appendChild(new Node('COMPONENT_SET', setName))
+      .appendChild(new Node('COMPONENT', 'Type=Primary'))
+  assert.equal(await runMaster(variant('Goodo · Библиотека', 'Goodo / VButton')), undefined)
+  assert.equal(await runMaster(variant('Goodo · Библиотека', 'VButton')), 1)
+  // a master from another file, a deleted one (no page) and a missing one
+  assert.equal(await run('Kit и токены', 'VButton', { remote: true }), 1)
+  assert.equal(await runMaster(new Node('COMPONENT', 'VButton')), 1)
+  assert.equal(await runMaster(null), 1)
 })
 
 test('H-06/H-08: a raw value with no note line is an error', async () => {
@@ -566,8 +584,15 @@ test('DESIGNER.fix: assigns the text styles H-05 accepts and refuses any other',
     await DESIGNER.fix([{ id: text.id, textStyle }])
     return applied
   }
-  assert.equal(await run('velo/fs-16'), 'S:1')
-  assert.equal(await run('goodo/app/text/Body 16'), 'S:1')
-  await assert.rejects(run('goodo/text/Body 16'), /only velo\/fs-\* and goodo\/app\/text\/\*/)
-  await assert.rejects(run('doc/body'), /only velo\/fs-\*/)
+  for (const style of [
+    'velo/fs-16',
+    'gold/app/text/fs-16/lh 24 · Regular',
+    'goodo/app/text/Body 16',
+  ]) {
+    await assert.doesNotReject(run(style), style)
+    assert.equal(await run(style), 'S:1', style)
+  }
+  for (const style of ['goodo/text/Body 16', 'gold/text/fs-16', 'doc/body']) {
+    await assert.rejects(run(style), /only the text styles of H-05/, style)
+  }
 })

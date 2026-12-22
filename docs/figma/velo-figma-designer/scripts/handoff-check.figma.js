@@ -14,7 +14,7 @@
  *   H-03 error  generic layer names (Frame 12, Group 3, Rectangle 84, Vector …)
  *   H-04 error  groups (allowed only as `Art / <name>` vector art)
  *   H-05 error  product text: the product's font with its own text style (PRODUCT_TEXT):
- *               gold `VELO Marmelad` + velo/fs-*, Goodo `Manrope` + goodo/app/text/*
+ *               gold `VELO Marmelad` + velo/fs-* or gold/app/text/*, Goodo `Manrope` + goodo/app/text/*
  *   H-06 error  solid fill/stroke without a variable; WARN only when the hex is on a
  *               `Новое` note line that links a token request FE-NNN whose status is
  *               approved or done (opts.tokenRequests, protocol §10)
@@ -42,7 +42,8 @@ const HANDOFF_CHECK = async (nodeId, opts) => {
 
   const GENERIC = /^(Frame|Group|Rectangle|Ellipse|Vector|Line|Text|Component|Instance|Union|Polygon|Star|Boolean|Subtract|Intersect|Exclude|Image|image|Slice) ?[\d ]*$/;
   // H-05: font family -> its text styles (DSGN-39: gold moved from `Marmelad` to `VELO Marmelad`)
-  const PRODUCT_TEXT = new Map([['VELO Marmelad', /^velo\/fs-/], ['Manrope', /^goodo\/app\/text\//]]);
+  // `gold/app/text/*` and `goodo/app/text/*` are the styles of the screen sheets, so a copy of a screen passes
+  const PRODUCT_TEXT = new Map([['VELO Marmelad', /^(velo\/fs-|gold\/app\/text\/)/], ['Manrope', /^goodo\/app\/text\//]]);
   // H-10: page -> the masters a screen may use from it (page names: protocol §2)
   const MASTERS = new Map([['Kit и токены', /./], ['Goodo · Библиотека', /^Goodo \/ /], ['Скины', /^Asset \/ App background/]]);
   // the same list as protocol §5 H-07
