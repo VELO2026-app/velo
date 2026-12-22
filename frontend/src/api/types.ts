@@ -14,6 +14,10 @@
 // -- Re-export everything from generated backend types -----------------------
 
 export type {
+  AdminMasterCounts,
+  AdminPracticeCounts,
+  AdminUserCounts,
+  AdminTaxonomyListResponse,
   AISummaryResponse,
   AdminReportResponse,
   AdminUserListItem,

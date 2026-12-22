@@ -33,6 +33,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as admin from '@/api/admin'
 import { verifyMaster, approveMethodChange, setMasterSchoolRight } from '@/api/admin'
+import { NO_MASTER_FILTERS, type PracticeFilters } from '@/api/adminListFilters'
 import type { CreateCompanyPromoRequest } from '@/api/generated'
 import { api } from '@/api/client'
 
@@ -152,6 +153,15 @@ describe('setMasterSchoolRight (BE-18) -- PATCH /admin/masters/{id}/can-create-s
 type Call = () => unknown
 type Sent = [method: 'get' | 'post' | 'patch', url: string, ...body: unknown[]]
 
+const EVERY_PRACTICE_FILTER: PracticeFilters = {
+  q: 'hour',
+  direction: 'yoga',
+  master: 'm1',
+  format: 'live',
+  from: '2026-12-01',
+  to: '2026-12-31',
+}
+
 const CASES: Array<[name: string, call: Call, sent: Sent]> = [
   ['stats', () => admin.getAdminStats(), ['get', '/api/v1/admin/stats']],
   [
@@ -170,9 +180,38 @@ const CASES: Array<[name: string, call: Call, sent: Sent]> = [
     ['get', '/api/v1/admin/masters/list?limit=20&offset=40&status=pending'],
   ],
   [
+    'masters found by a text, a direction and a school (BE-254)',
+    () =>
+      admin.getMastersList('pending', 20, 0, { q: 'an le', direction: 'yoga', school: 'school-1' }),
+    [
+      'get',
+      '/api/v1/admin/masters/list?limit=20&offset=0&status=pending&q=an+le&direction=yoga&school_id=school-1',
+    ],
+  ],
+  [
+    'how many masters each tab has, without a filter',
+    () => admin.getMastersCounts(NO_MASTER_FILTERS),
+    ['get', '/api/v1/admin/masters/counts'],
+  ],
+  [
+    'how many masters each tab has under a filter',
+    () => admin.getMastersCounts({ ...NO_MASTER_FILTERS, direction: 'yoga' }),
+    ['get', '/api/v1/admin/masters/counts?direction=yoga'],
+  ],
+  [
     'active users of a role',
     () => admin.getUsersList('user', 20, 0, true),
     ['get', '/api/v1/admin/users?limit=20&offset=0&role=user&is_active=true'],
+  ],
+  [
+    'users found by a text among the registered this month (BE-254)',
+    () => admin.getUsersList(undefined, 20, 0, undefined, { q: 'olha', registered: 'month' }),
+    ['get', '/api/v1/admin/users?limit=20&offset=0&q=olha&registered=month'],
+  ],
+  [
+    'how many active users each tab has under a filter',
+    () => admin.getUsersCounts(true, { q: '', registered: 'week' }),
+    ['get', '/api/v1/admin/users/counts?is_active=true&registered=week'],
   ],
   [
     'make a user master',
@@ -200,6 +239,11 @@ const CASES: Array<[name: string, call: Call, sent: Sent]> = [
     'pending complaints about masters',
     () => admin.getReports('pending', 'master', 20, 20),
     ['get', '/api/v1/admin/reports?status=pending&target_type=master&limit=20&offset=20'],
+  ],
+  [
+    'complaints for one reason (BE-227)',
+    () => admin.getReports('pending', undefined, 20, 0, 'spam'),
+    ['get', '/api/v1/admin/reports?status=pending&limit=20&offset=0&category=spam'],
   ],
   ['a complaint', () => admin.getReportById('r1'), ['get', '/api/v1/admin/reports/r1']],
   [
@@ -251,6 +295,22 @@ const CASES: Array<[name: string, call: Call, sent: Sent]> = [
     'the drafts of the masters, second page (BE-404)',
     () => admin.getAdminPractices('draft', 20, 20),
     ['get', '/api/v1/admin/practices?scope=draft&limit=20&offset=20'],
+  ],
+  [
+    'practices under every filter (BE-254)',
+    () => admin.getAdminPractices('upcoming', 20, 0, EVERY_PRACTICE_FILTER),
+    [
+      'get',
+      '/api/v1/admin/practices?scope=upcoming&limit=20&offset=0&q=hour&direction=yoga&master_id=m1&practice_type=live&date_from=2026-12-01&date_to=2026-12-31',
+    ],
+  ],
+  [
+    'how many practices each tab has under every filter',
+    () => admin.getAdminPracticesCounts(EVERY_PRACTICE_FILTER),
+    [
+      'get',
+      '/api/v1/admin/practices/counts?q=hour&direction=yoga&master_id=m1&practice_type=live&date_from=2026-12-01&date_to=2026-12-31',
+    ],
   ],
   ['a practice', () => admin.getAdminPracticeDetail('p1'), ['get', '/api/v1/admin/practices/p1']],
   [

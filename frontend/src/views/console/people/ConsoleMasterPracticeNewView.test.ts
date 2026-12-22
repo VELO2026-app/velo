@@ -32,8 +32,12 @@ import { setLocale } from '@/locales'
 import { useAuthStore } from '@/stores/auth'
 import { emptyPracticeForm } from '@/composables/usePracticeForm'
 import { APP_SETTINGS_START } from '@/utils/appSettings'
-import type { AdminMasterDetail, AdminSchoolListItem, PracticeResponse } from '@/api/types'
-import type { TaxonomyListResponse } from '@/api/taxonomy'
+import type {
+  AdminMasterDetail,
+  AdminSchoolListItem,
+  AdminTaxonomyListResponse,
+  PracticeResponse,
+} from '@/api/types'
 
 vi.mock('@/api/admin')
 // The master's students a personal practice picks from (FE-492).
@@ -88,6 +92,8 @@ function direction(value: string, label: string, styles: [string, string][] = []
     display_order: 0,
     is_active: active,
     source: 'custom',
+    practices_count: 0,
+    masters_count: 0,
     styles: styles.map(([v, l], i) => ({
       id: `s-${v}`,
       direction_id: `d-${value}`,
@@ -96,11 +102,13 @@ function direction(value: string, label: string, styles: [string, string][] = []
       display_order: i,
       is_active: v !== 'retired',
       source: 'custom',
+      practices_count: 0,
+      masters_count: 0,
     })),
   }
 }
 
-const ADMIN_CATALOG: TaxonomyListResponse = {
+const ADMIN_CATALOG: AdminTaxonomyListResponse = {
   directions: [
     direction('yoga', 'Yoga', [
       ['hatha', 'Hatha'],

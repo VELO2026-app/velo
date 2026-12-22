@@ -8,8 +8,8 @@
   with the table, except its dates: here the week is the range. A practice is a
   button that opens its card.
 
-  Data: the date filter of the practices search (api/adminListSearch.ts,
-  BE-254), so only a demo build mounts it today.
+  Data: the date filter of `GET /admin/practices` (BE-254). Only a demo build
+  mounts it until FE-370 takes it to the normal one.
 -->
 
 <template>
@@ -126,7 +126,7 @@ import { VButton, VEmptyState } from '@/components/ui'
 import { IconChevronRight } from '@/components/icons'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
-import { anyFilterSet, practiceFiltersOf } from '@/components/console/demo/listFilters'
+import { anyFilterSet, practiceFiltersOf } from '@/components/console/filters/listFilters'
 import { consolePracticesWeekQuery, onFailedRequest } from '@/composables/queries/admin'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'

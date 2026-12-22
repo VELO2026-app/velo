@@ -1,8 +1,8 @@
 <!--
   VELO Frontend -- CatalogDirectionList (FE-262, slice 3)
 
-  The directions of the catalog: a card with a list (name, count of styles
-  and, where the screen has them, of practices, a mark on a hidden one), an
+  The directions of the catalog: a card with a list (name, count of styles,
+  practices and masters, a mark on a hidden one), an
   "Add" button and its one-line form. Picking a
   direction is an event; the screen owns which one is open. A new direction
   is opened right after it is created. `compact` lays the list out as a
@@ -53,7 +53,7 @@
           :class="{
             'catalog-list__item--active': dir.id === selectedId,
             'catalog-list__item--off': !dir.is_active,
-            'catalog-list__item--counted': practiceCounts !== null && !compact,
+            'catalog-list__item--counted': !compact,
           }"
           :aria-current="dir.id === selectedId ? 'true' : undefined"
           data-testid="direction-item"
@@ -89,7 +89,7 @@ import {
   createTaxonomyDirection,
   getFullTaxonomy,
   type CreateDirectionRequest,
-  type TaxonomyDirectionItem,
+  type AdminTaxonomyDirectionItem,
 } from '@/api/taxonomy'
 
 const props = withDefaults(
@@ -97,23 +97,22 @@ const props = withDefaults(
     /** The viewer may change the catalog. */
     canManage: boolean
     /** Every direction of the catalog, hidden ones included. */
-    directions: readonly TaxonomyDirectionItem[]
+    directions: readonly AdminTaxonomyDirectionItem[]
     /** The id of the open direction. */
     selectedId?: string | undefined
     /** Pills in a wrapping row instead of a column (the narrow screen). */
     compact?: boolean
-    /** Practices per direction id (BE-261); null in a build without the counts. */
-    practiceCounts?: ReadonlyMap<string, number> | null
   }>(),
-  { selectedId: undefined, compact: false, practiceCounts: null },
+  { selectedId: undefined, compact: false },
 )
 
-/** "6 styles", with the practices of the direction where they are known. */
-function countsOf(dir: TaxonomyDirectionItem): string {
+/** "6 styles · 12 practices · 3 masters"; a pill has no room for the masters. */
+function countsOf(dir: AdminTaxonomyDirectionItem): string {
   const styles = t('console.catalog.stylesCount', dir.styles?.length ?? 0)
-  const practices = props.practiceCounts?.get(dir.id)
-  if (practices === undefined) return styles
-  return `${styles} · ${t('console.catalog.practicesCount', practices)}`
+  const practices = t('console.catalog.practicesCount', dir.practices_count)
+  const counts = [styles, practices]
+  if (!props.compact) counts.push(t('school.masters', dir.masters_count))
+  return counts.join(' · ')
 }
 
 const emit = defineEmits<{

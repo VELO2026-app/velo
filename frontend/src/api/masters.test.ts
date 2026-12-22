@@ -186,6 +186,17 @@ describe('bodies', () => {
       proposed_methods: ['yoga'],
     })
   })
+
+  it("submitMethodChangeRequest sends the master's comment trimmed, and no blank one", async () => {
+    await submitMethodChangeRequest(['yoga'], '  A new certificate.\n')
+    expect(api.post).toHaveBeenLastCalledWith(`${B}/me/method-change-request`, {
+      proposed_methods: ['yoga'],
+      comment: 'A new certificate.',
+    })
+
+    await submitMethodChangeRequest(['yoga'], ' \n ')
+    expect(vi.mocked(api.post).mock.lastCall?.[1]).toStrictEqual({ proposed_methods: ['yoga'] })
+  })
 })
 
 describe('the period, as given', () => {

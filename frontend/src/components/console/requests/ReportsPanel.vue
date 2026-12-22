@@ -12,17 +12,16 @@
   the id, so the next complaint of the list opens. The list is a Pinia Colada
   infinite query, one entry per status; every failed request is told once.
 
-  The search field of the mockup is not here: the API has no text search.
-  A filter by the complaint's reason and the names of both sides have no API
-  either: only a demo build has them (api/adminModeration.ts, FE-271), the
-  reason in the URL (`?reason=`).
+  The chips over the list filter by the complaint's reason (BE-227), kept in
+  the URL (`?reason=`). The search field of the mockup is not here: the API has
+  no text search.
 -->
 
 <template>
   <ConsoleSplit :list-width="layout.listWidth(400, 320)" :pane="layout.pane.value">
     <template #list>
       <ConsoleCard class="reports-list" data-testid="reports-list">
-        <component :is="reasonFilter.bar" v-if="reasonFilter" />
+        <ReportReasonFilter />
 
         <div v-if="mode === 'decided'" class="reports-list__chips">
           <RequestChip
@@ -122,19 +121,20 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { computed, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useInfiniteQuery, useQuery, useQueryCache } from '@pinia/colada'
 import { VButton, VEmptyState, VLoader } from '@/components/ui'
 import RequestChip from '@/components/console/requests/RequestChip.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import ConsoleSplit from '@/components/console/ConsoleSplit.vue'
+import ReportReasonFilter from '@/components/console/filters/ReportReasonFilter.vue'
+import { reportReasonOf } from '@/components/console/filters/listFilters'
 import ReportDetail from '@/components/console/requests/ReportDetail.vue'
 import { reportTitle } from '@/components/console/requests/reportTitle'
 import { useSplitLayout } from '@/components/console/requests/useSplitLayout'
 import { useUrlSelection } from '@/composables/console/useUrlSelection'
-import type { ReportStatusFilter } from '@/api/admin'
-import type { NamedReport } from '@/api/adminModeration'
-import { useReportReasonFilter } from '@/components/console/demo/useModerationExtras'
+import type { AdminReportResponse, ReportStatusFilter } from '@/api/admin'
 import {
   adminReportQuery,
   adminReportsQuery,
@@ -163,21 +163,22 @@ const status = computed<ReportStatusFilter>(() =>
   props.mode === 'pending' ? 'pending' : decidedStatus.value,
 )
 
-const reasonFilter = useReportReasonFilter()
+const route = useRoute()
+const reason = computed(() => reportReasonOf(route.query))
 const reportsQuery = useInfiniteQuery(() =>
   adminReportsQuery({
     status: status.value,
     enabled: true,
-    category: reasonFilter?.category.value ?? '',
+    category: reason.value,
   }),
 )
 const emptyText = computed(() => {
-  if (reasonFilter?.category.value) return t('adminScreens.adminReports.filterNoHits')
+  if (reason.value) return t('adminScreens.adminReports.filterNoHits')
   return props.mode === 'pending'
     ? t('console.moderation.emptyPending')
     : t('console.moderation.emptyDecided')
 })
-const items = computed<NamedReport[]>(
+const items = computed<AdminReportResponse[]>(
   () => reportsQuery.data.value?.pages.flatMap((page) => page.items) ?? [],
 )
 const { loading, failed: error } = screenQueryState(reportsQuery)
@@ -218,13 +219,13 @@ const lookup = useQuery(() =>
     enabled: selectedId.value !== null && listed.value === null && listAnswered.value,
   }),
 )
-const report = computed<NamedReport | null>(() => listed.value ?? lookup.data.value ?? null)
+const report = computed<AdminReportResponse | null>(() => listed.value ?? lookup.data.value ?? null)
 const lookingUp = computed(
   () =>
     selectedId.value !== null && report.value === null && lookup.asyncStatus.value === 'loading',
 )
 
-function select(item: NamedReport): void {
+function select(item: AdminReportResponse): void {
   reportInUrl.select(item.id)
 }
 
