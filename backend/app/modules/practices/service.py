@@ -1875,6 +1875,7 @@ def practice_to_response(
     no_show: int | None = None,
     zoom_public_link_visible: bool = False,
     zoom_meeting_status: str | None = None,
+    meeting_platform: str | None = None,
     deduplicated: bool = False,
     audience_group_names: list[str] | None = None,
     school_name: str | None = None,
@@ -1944,6 +1945,8 @@ def practice_to_response(
     # A4 V2 (PROMPT №572): NOT owner-gated, unlike zoom_public_link above --
     # see the schema field's own docstring for why.
     resp.zoom_meeting_status = zoom_meeting_status
+    # BE-400: the platform of the meeting, read from its rows by the caller.
+    resp.meeting_platform = meeting_platform
 
     # A4 V6 (PROMPT №572): True only on create_practice's two dedup-return
     # paths (see that function's own docstring). Every other caller of this
@@ -2210,6 +2213,8 @@ async def managed_practice_response(
 
     is_owner = practice.master_id == caller.id
     zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
+    from app.modules.practices.meeting_platform import meeting_platform
+    platform = await meeting_platform(practice.id, session)
     audience_group_names = await group_names_for_practice(practice, session)
     school_name = await school_name_for_practice(practice, session)
     audience_unavailable = await school_audience_is_dark(practice, session)
@@ -2223,6 +2228,7 @@ async def managed_practice_response(
         practice, master_first_name,
         zoom_public_link_visible=is_owner,
         zoom_meeting_status=zoom_meeting_status,
+        meeting_platform=platform,
         deduplicated=deduplicated,
         audience_group_names=audience_group_names,
         school_name=school_name,
@@ -2743,6 +2749,8 @@ async def get_practice_detail(
     # creation from create_failed, not just the owner.
     from app.modules.zoom.service import get_zoom_meeting_status
     zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
+    from app.modules.practices.meeting_platform import meeting_platform
+    platform = await meeting_platform(practice.id, session)
     # P5 (PROMPT №594): needed by CheckinView.vue to compose "Вы не состоите
     # в группе «...»" client-side without a second round-trip -- see this
     # endpoint's own callers for the full message-mapping story.
@@ -2771,6 +2779,7 @@ async def get_practice_detail(
         is_paid=is_paid,
         zoom_public_link_visible=is_owner,
         zoom_meeting_status=zoom_meeting_status,
+        meeting_platform=platform,
         audience_group_names=audience_group_names,
         school_name=school_name,
         audience_unavailable=audience_unavailable,
@@ -2828,9 +2837,11 @@ async def _after_publish(
     # (would touch series_service.py), flagged rather than silently patched.
     # BE-182: with the option `zoom` off no meeting row is made -- the
     # practice is published without one (app/core/options.py).
-    if settings.option_zoom:
-        from app.modules.zoom.service import create_meeting_for_practice
-        await create_meeting_for_practice(practice, session)
+    # BE-308: the platform is picked at this one point -- meet with the
+    # option `meet` on, else Zoom with `zoom` on, else none
+    # (practices/meeting_platform.py).
+    from app.modules.practices.meeting_platform import create_meeting_for_practice
+    await create_meeting_for_practice(practice, session)
 
     # BE-33: the master's own one-hour reminder, scheduled at publication.
     # Gated on the SAME transition as the Zoom block above and it inherits
@@ -3219,6 +3230,11 @@ async def update_practice(
     # of this function must read the OLD value (mirror of old_scheduled_at
     # / old_status above).
     old_cap = practice.max_participants
+    # BE-400: what the meeting of meet follows -- its closing time comes from
+    # the start and the length, its places from the cap.
+    old_meeting_terms = (
+        practice.scheduled_at, practice.duration_minutes, practice.max_participants,
+    )
 
     # Apply only provided column fields.
     for field, value in update_data.items():
@@ -3500,6 +3516,16 @@ async def update_practice(
             else await session.get(User, practice.master_id)
         )
         await _after_publish(practice, author, session)
+
+    # BE-400: the meeting of meet follows the practice's time, length and
+    # places. Only marked here -- the worker sends the PATCH after the commit
+    # (meet/service.py: no HTTP under this transaction's locks). A practice
+    # on Zoom or without a meeting has no row: nothing is marked.
+    if (
+        practice.scheduled_at, practice.duration_minutes, practice.max_participants,
+    ) != old_meeting_terms:
+        from app.modules.meet.service import mark_meeting_changed
+        await mark_meeting_changed(practice, session)
 
     # H-R2 (3.3): a capacity RELAXATION frees seats -- hand them to the
     # waitlist NOW instead of leaving the queue to wait for someone

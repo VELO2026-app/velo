@@ -113,6 +113,9 @@ async def list_my_waitlist_endpoint(
         mid = row[1].master_id
         if mid not in master_names:
             master_names[mid] = await get_master_display_name(mid, session)
+    # BE-400: the platform of each practice's meeting, one query a table.
+    from app.modules.practices.meeting_platform import meeting_platforms
+    platforms = await meeting_platforms([row[1].id for row in items], session)
 
     return PaginatedWaitlistResponse(
         items=[
@@ -133,6 +136,7 @@ async def list_my_waitlist_endpoint(
                 practice=PracticeSummary.from_practice(
                     practice,
                     master_name=master_names[practice.master_id],
+                    meeting_platform=platforms.get(practice.id),
                 ),
             )
             for entry, practice in items

@@ -53,6 +53,7 @@ services:
       OPTION_PAYMENTS: ${OPTION_PAYMENTS:?}
       OPTION_SCHOOLS: ${OPTION_SCHOOLS:?}
       OPTION_ZOOM: ${OPTION_ZOOM:?}
+      OPTION_MEET: ${OPTION_MEET:?}
       OPTION_TELEGRAM: ${OPTION_TELEGRAM:?}
       OPTION_LLM: ${OPTION_LLM:?}
       OPTION_LOGIN_EMAIL: ${OPTION_LOGIN_EMAIL:?}
@@ -67,6 +68,10 @@ services:
       ZOOM_CLIENT_SECRET: ${ZOOM_CLIENT_SECRET:?}
       ZOOM_SDK_CLIENT_ID: ${ZOOM_SDK_CLIENT_ID:?}
       ZOOM_SDK_CLIENT_SECRET: ${ZOOM_SDK_CLIENT_SECRET:?}
+      # The instance's meet (BE-308): its API, its calls domain, its key.
+      MEET_API_URL: ${MEET_API_URL:?}
+      MEET_CALLS_DOMAIN: ${MEET_CALLS_DOMAIN:?}
+      MEET_API_KEY: ${MEET_API_KEY:?}
       # Seams of comms.
       COMMS_API_URL: ${COMMS_API_URL:?}
       COMMS_SERVICE_TOKEN: ${COMMS_SERVICE_TOKEN:?}
@@ -112,7 +117,8 @@ services:
     # /config.json (FE-129, BE-295); DEFAULT_LANGUAGE also -> the manifest (FE-155);
     # the option flags OPTION_<O> -> /config.json `options` (FE-151);
     # POSTHOG_KEY, POSTHOG_HOST -> /config.json and, with OPTION_POSTHOG on,
-    # the CSP's connect-src (FE-491). Every
+    # the CSP's connect-src (FE-491); MEET_CALLS_DOMAIN, with OPTION_MEET on,
+    # the CSP's connect-src too (BE-308). Every
     # option of primer.yaml reaches this service
     # (backend/tests/test_primer_env.py).
     environment:
@@ -124,6 +130,7 @@ services:
       OPTION_PAYMENTS: ${OPTION_PAYMENTS:?}
       OPTION_SCHOOLS: ${OPTION_SCHOOLS:?}
       OPTION_ZOOM: ${OPTION_ZOOM:?}
+      OPTION_MEET: ${OPTION_MEET:?}
       OPTION_TELEGRAM: ${OPTION_TELEGRAM:?}
       OPTION_LLM: ${OPTION_LLM:?}
       OPTION_LOGIN_EMAIL: ${OPTION_LOGIN_EMAIL:?}
@@ -134,6 +141,7 @@ services:
       OPTION_POSTHOG: ${OPTION_POSTHOG:?}
       POSTHOG_KEY: ${POSTHOG_KEY:?}
       POSTHOG_HOST: ${POSTHOG_HOST:?}
+      MEET_CALLS_DOMAIN: ${MEET_CALLS_DOMAIN:?}
     depends_on:
       app: { condition: service_healthy }
     healthcheck:

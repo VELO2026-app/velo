@@ -122,6 +122,28 @@ export interface AddGroupMemberRequest {
   student_user_id: string
 }
 
+/** GET /api/v1/admin/practices/{id}/attendance (BE-401; it was .../zoom-attendance, Zoom's alone). meeting_platform: 'zoom', 'meet', or null (no meeting row at all). zoom_meeting_status: the ZoomMeeting row's status -- null for a practice without one, meet's included. report_ingested: the meeting's own account of the attendance was applied -- Zoom's report ingested, or meet's attendance decided (by the feed or by the fallback). unmatched: Zoom's report rows no registrant matched -- Zoom only; meet's feed carries velo's own ids, nothing to match. last_sync_error: the meeting row's (Zoom's, or meet's current meeting's). */
+export interface AdminAttendanceResponse {
+  practice_id: string
+  meeting_platform: 'zoom' | 'meet' | null
+  zoom_meeting_status: string | null
+  report_ingested: boolean
+  bookings: AdminBookingAttendance[]
+  unmatched: AdminZoomUnmatchedRow[]
+  unmatched_count: number
+  last_sync_error: string | null
+}
+
+/** One booking's attendance by the meeting -- Zoom's report or meet's feed -- for reconciliation. */
+export interface AdminBookingAttendance {
+  booking_id: string
+  user_id: string
+  user_name: string
+  status: string
+  minutes_present: number | null
+  attendance_decided_via: string | null
+}
+
 /** One employee of a company, as the admin's list shows them. email -- the account's confirmed address (users.email); null for an account without one: a student who joined while the school was open, one brought back by lifting a block, a master made a student -- the paths that do not ask for an address (BE-316). telegram_username -- the one reader's form (users/helpers.py telegram_username); null when there is none. joined_at -- when the person joined the school; a block carries it over. excluded_at -- when the person was blocked; null for a member. */
 export interface AdminCompanyEmployee {
   user_id: string
@@ -521,27 +543,6 @@ export interface AdminWithdrawalResponse {
   rejected_at?: string | null
   created_at: string
   updated_at?: string | null
-}
-
-/** GET /api/v1/admin/practices/{id}/zoom-attendance. */
-export interface AdminZoomAttendanceResponse {
-  practice_id: string
-  zoom_meeting_status: string | null
-  report_ingested: boolean
-  bookings: AdminZoomBookingAttendance[]
-  unmatched: AdminZoomUnmatchedRow[]
-  unmatched_count: number
-  last_sync_error: string | null
-}
-
-/** One booking's Zoom-derived attendance totals, for reconciliation. */
-export interface AdminZoomBookingAttendance {
-  booking_id: string
-  user_id: string
-  user_name: string
-  status: string
-  zoom_minutes_present: number | null
-  attendance_decided_via: string | null
 }
 
 /** One raw report row Zoom sent us that we could not attribute to any known registrant -- the unmatched bucket, made visible (E21 plan sec 6). Not masked: this is an authenticated admin surface, not the throwaway probe's chat-paste output. */
@@ -1149,6 +1150,12 @@ export interface EmailStartResponse {
   expires_at: string
 }
 
+/** GET /api/v1/practices/{id}/entry -- the SERVER's answer to "how does this person enter this practice right now", for both platforms (BE-400; it was GET .../zoom/resolve, T-35). The choice itself lives on the server (meet/entry.py's resolve_entry, and for Zoom zoom/service.py's resolve_zoom_entry beneath it) and this schema only transports it: the client renders `kind` and never decides. That is the point of the endpoint -- the old ladder lived in frontend/src/utils/zoomLink.ts, where it was a rule every entry point had to remember, and a rule cannot be enforced by construction. No URL: nobody is sent to a link. 'personal' and 'host' enter by the platform's own route at the moment of entering -- POST .../zoom/sdk-join (the Meeting SDK) or POST .../meet/entry (meet); 'guest' means "not booked -- book first" inside the app. platform: where the practice's meeting is -- 'zoom', 'meet', or null (it has none). The same value as PracticeResponse.meeting_platform. */
+export interface EntryResolveResponse {
+  kind: 'personal' | 'host' | 'guest' | 'pending' | 'failed' | 'cancelled' | 'unavailable'
+  platform: 'zoom' | 'meet' | null
+}
+
 /** PUT /admin/finance/events/{practice_id}. */
 export interface EventTermsRequest {
   price_cents?: number | null
@@ -1536,6 +1543,17 @@ export interface McpTokenListResponse {
   items: McpTokenItem[]
   oauth_connect_available: boolean
   scope_labels: McpScopeLabel[]
+}
+
+/** POST /api/v1/practices/{id}/meet/entry (BE-400) -- meet's entry for THIS person, made on this press and never stored (meet/entry.py), as meet gave it (contract MEET API v1, §4): the frontend passes service_url to the frontend's call library (FE-197) as it is and holds none of these values itself. Fields meet adds later pass through (extra allowed). */
+export interface MeetEntryResponse {
+  token: string
+  expires_at: string
+  room: string
+  service_url: string
+  xmpp_domain: string
+  muc_domain: string
+  stun_urls: string[]
 }
 
 export interface MessageCreate {
@@ -2070,6 +2088,7 @@ export interface PracticeResponse {
   updated_at: string | null
   zoom_public_link?: string | null
   zoom_meeting_status?: string | null
+  meeting_platform?: 'zoom' | 'meet' | null
   deduplicated?: boolean
   currency: string
 }
@@ -2094,6 +2113,7 @@ export interface PracticeSummary {
   is_free: boolean
   price_cents: number
   zoom_meeting_status?: string | null
+  meeting_platform?: 'zoom' | 'meet' | null
   currency: string
 }
 
@@ -3199,11 +3219,6 @@ export interface WithdrawalResponse {
   rejected_at: string | null
   created_at: string
   updated_at: string | null
-}
-
-/** GET /api/v1/practices/{id}/zoom/resolve (T-35) -- the SERVER's answer to "how does this person enter this practice right now". The choice itself lives on the server (zoom/service.py's resolve_zoom_entry) and this schema only transports it: the client renders `kind` and never decides. That is the point of the endpoint -- the old ladder lived in frontend/src/utils/zoomLink.ts, where it was a rule every entry point had to remember, and a rule cannot be enforced by construction. No URL (Standalone F4): nobody is sent to a Zoom link any more. 'personal' and 'host' enter through the Meeting SDK -- the screen asks POST .../zoom/sdk-join for the parameters at the moment of entering; 'guest' means "not booked -- book first" inside the app. */
-export interface ZoomEntryResolveResponse {
-  kind: 'personal' | 'host' | 'guest' | 'pending' | 'failed' | 'cancelled' | 'unavailable'
 }
 
 /** POST /api/v1/practices/{id}/zoom/sdk-join (Standalone F4) -- what the Meeting SDK's ZoomMtg.join() needs for THIS person, minted per request and never stored (zoom/sdk.py). role 0 joins (tk set: the registrant's token, so attendance keeps matching by registrant_id; user_email: the address that registrant was registered under); role 1 starts as host (zak set). Never both kinds. signature is the Meeting SDK JWT, valid about half an hour; zak lives five minutes. Sent with Cache-Control: no-store. */

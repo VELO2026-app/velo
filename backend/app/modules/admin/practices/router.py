@@ -43,7 +43,7 @@ from app.modules.admin.practices.schemas import (
     AdminCreatePracticeRequest,
     AdminPracticeDetailResponse,
     AdminUpdatePracticeRequest,
-    AdminZoomAttendanceResponse,
+    AdminAttendanceResponse,
     CorrectOutcomeRequest,
     CorrectOutcomeResponse,
     PaginatedAdminPracticesResponse,
@@ -55,7 +55,7 @@ from app.modules.admin.practices.schemas import (
 from app.modules.admin.practices.service import (
     get_admin_practice_detail,
     get_admin_practice_record,
-    get_admin_zoom_attendance,
+    get_admin_attendance,
     list_admin_practices,
     set_practice_price,
     set_practice_service_kind,
@@ -248,22 +248,24 @@ async def delete_practice_for_master_endpoint(
 
 
 @router.get(
-    "/practices/{practice_id}/zoom-attendance",
-    response_model=AdminZoomAttendanceResponse,
+    "/practices/{practice_id}/attendance",
+    response_model=AdminAttendanceResponse,
 )
-async def practice_zoom_attendance_endpoint(
+async def practice_attendance_endpoint(
     practice_id: UUID,
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_reader),
-) -> AdminZoomAttendanceResponse:
-    """Per-booking Zoom-derived attendance totals + the raw unmatched
-    bucket, for reconciliation (E21 step G, PROMPT №521).
+) -> AdminAttendanceResponse:
+    """Per-booking attendance by the meeting -- Zoom's report or meet's
+    feed -- and Zoom's raw unmatched bucket, for reconciliation (E21 step
+    G, PROMPT №521; BE-401: one route for both platforms, it was
+    .../zoom-attendance).
 
-    404 if the practice does not exist or is soft-deleted. An empty
-    zoom_meeting_status (null) means no Zoom meeting was ever created for
-    this practice at all (pre-E21, or creation never succeeded).
+    404 if the practice does not exist or is soft-deleted. meeting_platform
+    null means the practice has no meeting row at all (pre-E21, or no
+    platform was on when it was published).
     """
-    return await get_admin_zoom_attendance(practice_id, session)
+    return await get_admin_attendance(practice_id, session)
 
 
 @router.patch(

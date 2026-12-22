@@ -2,7 +2,7 @@
 // VELO Frontend -- how a Zoom meeting status reads (FE-262)
 // =============================================================================
 //
-// `zoom_meeting_status` of GET /admin/practices/{id}/zoom-attendance, as the
+// `zoom_meeting_status` of GET /admin/practices/{id}/attendance, as the
 // web console shows it: a tone per status. The words live in the console's
 // catalogs.
 //

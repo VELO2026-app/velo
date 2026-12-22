@@ -36,7 +36,7 @@ import type {
   PracticeAnalyticsResponse,
   AudiencePreviewRequest,
   AudiencePreviewResponse,
-  ZoomEntryResolveResponse,
+  EntryResolveResponse,
   ZoomSdkJoinResponse,
 } from '@/api/types'
 import { path, raw } from '@/api/path'
@@ -185,7 +185,9 @@ export function retryZoomMeeting(practiceId: string): Promise<PracticeResponse> 
 }
 
 /**
- * T-35: ask the SERVER how the current user enters this practice right now.
+ * T-35: ask the SERVER how the current user enters this practice right now,
+ * and on which platform its meeting is (BE-400: one route for Zoom and meet;
+ * it was GET .../zoom/resolve).
  *
  * The answer -- personal entry, host, not booked (guest), or an honest
  * waiting/failed/cancelled state -- is a decision, and it deliberately does
@@ -204,8 +206,8 @@ export function retryZoomMeeting(practiceId: string): Promise<PracticeResponse> 
  *   exactly here, and the caller must render an honest error rather than an
  *   empty screen.
  */
-export function resolveZoomEntry(practiceId: string): Promise<ZoomEntryResolveResponse> {
-  return api.get<ZoomEntryResolveResponse>(path`/api/v1/practices/${practiceId}/zoom/resolve`)
+export function resolveEntry(practiceId: string): Promise<EntryResolveResponse> {
+  return api.get<EntryResolveResponse>(path`/api/v1/practices/${practiceId}/entry`)
 }
 
 /**

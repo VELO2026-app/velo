@@ -366,6 +366,11 @@ async def _cancel_one(
     # raises -- refunds/cancellation must proceed regardless of Zoom.
     from app.modules.zoom.service import delete_meeting_for_practice
     await delete_meeting_for_practice(practice, session)
+    # BE-400: the meeting of meet the same way -- not created yet: never
+    # created; created: closed by the lifecycle worker after this commit
+    # (meet/service.py). No meet HTTP inside this transaction either.
+    from app.modules.meet.service import mark_meeting_cancelled
+    await mark_meeting_cancelled(practice, session)
 
     return refunded_count
 

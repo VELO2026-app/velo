@@ -11,7 +11,7 @@
   Data: `GET /admin/practices/{id}` (practice + the roster: every booking,
   cancelled ones too, each with the outcome of its session once the system has
   decided it, BE-245) and, once the Zoom tab is opened,
-  `GET /admin/practices/{id}/zoom-attendance` (per-booking minutes and the
+  `GET /admin/practices/{id}/attendance` (per-booking minutes and the
   rows Zoom could not match to a participant). Both are Colada queries
   (composables/queries/admin.ts). The API has no price and no reviews: the
   screen shows what the answers carry.
@@ -252,8 +252,8 @@
                 <template #cell-status="{ row }">
                   <BookingStatusBadge :status="row.status" />
                 </template>
-                <template #cell-zoom_minutes_present="{ row }">
-                  {{ row.zoom_minutes_present === null ? '—' : minutes(row.zoom_minutes_present) }}
+                <template #cell-minutes_present="{ row }">
+                  {{ row.minutes_present === null ? '—' : minutes(row.minutes_present) }}
                 </template>
                 <template #cell-attendance_decided_via="{ row }">
                   {{ decidedViaLabel(row.attendance_decided_via) }}
@@ -718,7 +718,7 @@ const zoomColumns = computed<ConsoleTableColumn[]>(() => [
   { key: 'user_name', label: t('console.practices.detail.zoom.columns.name') },
   { key: 'status', label: t('console.practices.detail.zoom.columns.status'), width: 150 },
   {
-    key: 'zoom_minutes_present',
+    key: 'minutes_present',
     label: t('console.practices.detail.zoom.columns.minutes'),
     width: 130,
   },

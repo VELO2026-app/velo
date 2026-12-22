@@ -17,7 +17,6 @@ import structlog
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
 from app.core.events.reminders import (
     PUBLISHED_ACT,
     schedule_master_practice_reminder,
@@ -278,7 +277,7 @@ async def generate_series_occurrences(
     # zoom/service.py's create_registrant_for_booking already anticipated
     # exactly this ("series-child edge case" in its own docstring) and
     # queues the registrant as pending until the meeting goes active.
-    from app.modules.zoom.models import ZoomMeeting, ZoomMeetingStatus
+    from app.modules.practices.meeting_platform import create_meeting_for_practice
 
     # SECURITY (C1): a 'groups' series restricts its audience to the
     # root's target custom groups, stored in PracticeAudienceGroup
@@ -314,16 +313,12 @@ async def generate_series_occurrences(
                 )
             )
         # BE-182: with the option `zoom` off a child gets no meeting row,
-        # as a published practice gets none (practices/service.py).
-        if settings.option_zoom:
-            session.add(
-                ZoomMeeting(
-                    practice_id=child.id,
-                    status=ZoomMeetingStatus.PENDING_CREATION.value,
-                )
-            )
+        # as a published practice gets none (practices/service.py). BE-308:
+        # the same one birth point picks the platform -- meet, Zoom (its
+        # meeting deferred to the retry poller) or none.
+        await create_meeting_for_practice(child, session, series_child=True)
         # BE-33: the master's own one-hour reminder, per OCCURRENCE. It is
-        # scheduled here for the same reason the ZoomMeeting row above is:
+        # scheduled here for the same reason the meeting row above is:
         # children are born SCHEDULED and never pass update_practice()'s
         # draft->scheduled branch, where the root's is wired. Hooking only
         # that branch would remind the master about the first session of a

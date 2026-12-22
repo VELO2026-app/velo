@@ -438,6 +438,10 @@
             "title": "Zoom",
             "hint": "Зустрічі практик у Zoom"
           },
+          "meet": {
+            "title": "Meet",
+            "hint": "Зустрічі практик у Meet"
+          },
           "telegram": {
             "title": "Telegram",
             "hint": "Бот і вхід через Telegram"

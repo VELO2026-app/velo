@@ -131,7 +131,7 @@ RUN rm -f /etc/nginx/conf.d/default.conf
 # the repo root since FE-116, so COPY paths carry the frontend/ prefix.
 ENV NGINX_ENVSUBST_TEMPLATE_DIR=/etc/nginx/templates \
     NGINX_ENVSUBST_OUTPUT_DIR=/usr/share/nginx/html \
-    NGINX_ENVSUBST_FILTER='^(API_BASE_URL|TELEGRAM_BOT_URL|DEFAULT_LANGUAGE|LANGUAGES|CURRENCY|OPTION_PAYMENTS|OPTION_SCHOOLS|OPTION_ZOOM|OPTION_TELEGRAM|OPTION_LLM|OPTION_LOGIN_EMAIL|OPTION_EMAIL|OPTION_EMAIL_OPEN|OPTION_LOGIN|OPTION_OAUTH|OPTION_POSTHOG|POSTHOG_KEY|POSTHOG_HOST)$'
+    NGINX_ENVSUBST_FILTER='^(API_BASE_URL|TELEGRAM_BOT_URL|DEFAULT_LANGUAGE|LANGUAGES|CURRENCY|OPTION_PAYMENTS|OPTION_SCHOOLS|OPTION_ZOOM|OPTION_MEET|OPTION_TELEGRAM|OPTION_LLM|OPTION_LOGIN_EMAIL|OPTION_EMAIL|OPTION_EMAIL_OPEN|OPTION_LOGIN|OPTION_OAUTH|OPTION_POSTHOG|POSTHOG_KEY|POSTHOG_HOST)$'
 COPY frontend/nginx/config.json.template /etc/nginx/templates/config.json.template
 # FE-155: instance part of the manifest (lang, description) at start.
 COPY --chmod=755 frontend/nginx/40-manifest-locale.sh /docker-entrypoint.d/40-manifest-locale.sh
@@ -141,11 +141,12 @@ COPY --chmod=755 frontend/nginx/40-manifest-locale.sh /docker-entrypoint.d/40-ma
 COPY frontend/nginx/00-pay-frame.conf /etc/nginx/conf.d/00-velo-pay-frame.conf
 COPY --chmod=755 frontend/nginx/45-pay-frame.sh /docker-entrypoint.d/45-pay-frame.sh
 
-# FE-491: PostHog's connect-src sources of the CSP, the same way: the map ships
-# empty and the entrypoint script writes the instance's PostHog address into
-# it, only with the option posthog on.
-COPY frontend/nginx/00-posthog.conf /etc/nginx/conf.d/00-velo-posthog.conf
-COPY --chmod=755 frontend/nginx/46-posthog.sh /docker-entrypoint.d/46-posthog.sh
+# FE-491, BE-308: the instance's connect-src sources of the CSP, the same way:
+# the map ships empty and the entrypoint script writes into it PostHog's
+# address with the option posthog on and meet's calls domain with the option
+# meet on.
+COPY frontend/nginx/00-connect-src.conf /etc/nginx/conf.d/00-velo-connect-src.conf
+COPY --chmod=755 frontend/nginx/46-connect-src.sh /docker-entrypoint.d/46-connect-src.sh
 
 # Copy our nginx config.
 COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf

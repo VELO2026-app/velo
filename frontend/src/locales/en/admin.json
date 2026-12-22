@@ -438,6 +438,10 @@
             "title": "Zoom",
             "hint": "Practice meetings in Zoom"
           },
+          "meet": {
+            "title": "Meet",
+            "hint": "Practice meetings in Meet"
+          },
           "telegram": {
             "title": "Telegram",
             "hint": "The bot and the Telegram sign-in"

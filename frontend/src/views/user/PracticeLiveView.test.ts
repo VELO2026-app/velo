@@ -123,10 +123,10 @@ vi.mock('@/composables/useToast', () => ({
 // boundary -- the decision under test on this side is what the screen RENDERS
 // for each kind, not how the ladder is computed (that lives in the backend's
 // resolve_zoom_entry and is proved by its own doubles).
-const resolveZoomEntry = vi.fn()
+const resolveEntry = vi.fn()
 const joinZoomSdk = vi.fn()
 vi.mock('@/api/practices', () => ({
-  resolveZoomEntry: (...args: Parameters<typeof resolveZoomEntry>) => resolveZoomEntry(...args),
+  resolveEntry: (...args: Parameters<typeof resolveEntry>) => resolveEntry(...args),
   joinZoomSdk: (...args: Parameters<typeof joinZoomSdk>) => joinZoomSdk(...args),
 }))
 
@@ -356,8 +356,8 @@ beforeEach(() => {
   openLink.mockReset()
   // Default: a booked user with a personal entry -- the ordinary case every
   // non-Zoom test in this file assumes. F4: the body carries `kind` only.
-  resolveZoomEntry.mockReset()
-  resolveZoomEntry.mockResolvedValue({ kind: 'personal' })
+  resolveEntry.mockReset()
+  resolveEntry.mockResolvedValue({ kind: 'personal' })
   joinZoomSdk.mockReset()
   joinZoomSdk.mockResolvedValue(ATTENDEE_JOIN)
   enterZoomMeeting.mockReset()
@@ -488,7 +488,7 @@ describe('PracticeLiveView', () => {
   // guard that policed it. Both are gone from this file because both are gone
   // from the screen: the manual rung was deleted with its column, and the
   // remaining decision -- personal / guest / host / pending / failed /
-  // cancelled -- is made by the server (GET /practices/{id}/zoom/resolve).
+  // cancelled -- is made by the server (GET /practices/{id}/entry).
   //
   // The https guard is not "dropped": every URL this screen can now open came
   // out of our own database via that endpoint, not out of a field a master
@@ -503,7 +503,7 @@ describe('PracticeLiveView', () => {
       // recorded enters with HIS entry, inside VELO.
       practicesState.selected = practice()
       bookingsState.bookings = [booking({ joined_at: '2026-07-20T10:00:00Z' })]
-      resolveZoomEntry.mockResolvedValue({ kind: 'personal' })
+      resolveEntry.mockResolvedValue({ kind: 'personal' })
       mount()
       await flush()
 
@@ -525,7 +525,7 @@ describe('PracticeLiveView', () => {
       // the app offers no guest entry; booking is where the entry comes from.
       practicesState.selected = practice()
       bookingsState.bookings = []
-      resolveZoomEntry.mockResolvedValue({ kind: 'guest' })
+      resolveEntry.mockResolvedValue({ kind: 'guest' })
       mount()
       await flush()
 
@@ -542,7 +542,7 @@ describe('PracticeLiveView', () => {
       'closed to this viewer (%s, the card is 404): the explanation replaces the card and every action (FE-447)',
       async (kind) => {
         practicesState.selectedGone = true
-        resolveZoomEntry.mockResolvedValue({ kind })
+        resolveEntry.mockResolvedValue({ kind })
         mount()
         await flush()
 
@@ -556,7 +556,7 @@ describe('PracticeLiveView', () => {
 
     it('a 404 card never takes away an entry the server gave', async () => {
       practicesState.selectedGone = true
-      resolveZoomEntry.mockResolvedValue({ kind: 'personal' })
+      resolveEntry.mockResolvedValue({ kind: 'personal' })
       mount()
       await flush()
 
@@ -567,7 +567,7 @@ describe('PracticeLiveView', () => {
     it('pending: honest wait, button disabled, nothing entered -- a confirmed booking is NEVER downgraded to a guest entry (that is what produced the false NO_SHOW)', async () => {
       practicesState.selected = practice()
       bookingsState.bookings = [booking()]
-      resolveZoomEntry.mockResolvedValue({ kind: 'pending' })
+      resolveEntry.mockResolvedValue({ kind: 'pending' })
       mount()
       await flush()
 
@@ -581,7 +581,7 @@ describe('PracticeLiveView', () => {
     it('failed: distinct from pending -- the permanent-failure copy, not the spinner copy', async () => {
       practicesState.selected = practice()
       bookingsState.bookings = [booking()]
-      resolveZoomEntry.mockResolvedValue({ kind: 'failed' })
+      resolveEntry.mockResolvedValue({ kind: 'failed' })
       mount()
       await flush()
 
@@ -595,7 +595,7 @@ describe('PracticeLiveView', () => {
       // start-ticket flow lived there). He now starts right here, inside VELO.
       practicesState.selected = practice()
       bookingsState.bookings = []
-      resolveZoomEntry.mockResolvedValue({ kind: 'host' })
+      resolveEntry.mockResolvedValue({ kind: 'host' })
       joinZoomSdk.mockResolvedValue(HOST_JOIN)
       mount()
       await flush()
@@ -617,7 +617,7 @@ describe('PracticeLiveView', () => {
     it('cancelled: honest state, no entry offered', async () => {
       practicesState.selected = practice()
       bookingsState.bookings = [booking()]
-      resolveZoomEntry.mockResolvedValue({ kind: 'cancelled' })
+      resolveEntry.mockResolvedValue({ kind: 'cancelled' })
       mount()
       await flush()
 
@@ -630,7 +630,7 @@ describe('PracticeLiveView', () => {
     it('unavailable: honest state, no «Войти» (a live booking whose entry will not come)', async () => {
       practicesState.selected = practice()
       bookingsState.bookings = [booking()]
-      resolveZoomEntry.mockResolvedValue({ kind: 'unavailable' })
+      resolveEntry.mockResolvedValue({ kind: 'unavailable' })
       mount()
       await flush()
 
@@ -639,10 +639,28 @@ describe('PracticeLiveView', () => {
       expect(enterBtn()).toBeNull()
     })
 
+    // BE-400: a practice on meet has no entry screen here yet (FE-197): the
+    // host and a booked participant both see the existing unavailable state,
+    // and the Zoom SDK is never asked.
+    it.each(['host', 'personal'] as const)(
+      'platform meet, %s: the unavailable state, no «Войти» / «Начать», no SDK',
+      async (kind) => {
+        practicesState.selected = practice()
+        bookingsState.bookings = [booking()]
+        resolveEntry.mockResolvedValue({ kind, platform: 'meet' })
+        mount()
+        await flush()
+
+        expect(emptyState()?.textContent).toContain('Вход в Zoom недоступен')
+        expect(enterBtn()).toBeNull()
+        expect(joinZoomSdk).not.toHaveBeenCalled()
+      },
+    )
+
     it('the resolve call 404s (a well-formed deep link naming a deleted practice): an honest error, NEVER an empty screen', async () => {
       practicesState.selected = practice()
       bookingsState.bookings = []
-      resolveZoomEntry.mockRejectedValue(new ApiResponseError(404, 'Not found', 'not_found'))
+      resolveEntry.mockRejectedValue(new ApiResponseError(404, 'Not found', 'not_found'))
       mount()
       await flush()
 
@@ -653,14 +671,14 @@ describe('PracticeLiveView', () => {
     it('the resolve call fails on the network / 5xx: a load error with Retry, NOT «not found» (FE-242)', async () => {
       practicesState.selected = practice()
       bookingsState.bookings = []
-      resolveZoomEntry.mockRejectedValueOnce(new ApiResponseError(503, 'down', 'server_error'))
+      resolveEntry.mockRejectedValueOnce(new ApiResponseError(503, 'down', 'server_error'))
       mount()
       await flush()
 
       expect(emptyState()?.textContent).toContain('Ошибка загрузки')
       expect(emptyState()?.textContent).not.toContain('Практика не найдена')
 
-      resolveZoomEntry.mockResolvedValue({ kind: 'personal' })
+      resolveEntry.mockResolvedValue({ kind: 'personal' })
       buttonByText('Повторить')?.click()
       await flush()
 
@@ -672,7 +690,7 @@ describe('PracticeLiveView', () => {
       mount()
       await flush()
 
-      expect(resolveZoomEntry).toHaveBeenCalledWith('p1')
+      expect(resolveEntry).toHaveBeenCalledWith('p1')
     })
   })
 
@@ -828,7 +846,7 @@ describe('PracticeLiveView', () => {
     it('the master zone requests no further pages', async () => {
       routeState.name = 'master-practice-live'
       practicesState.selected = practice()
-      resolveZoomEntry.mockResolvedValue({ kind: 'host' })
+      resolveEntry.mockResolvedValue({ kind: 'host' })
       bookingPages.hasMore = true
       mount()
       await flush()
@@ -911,13 +929,13 @@ describe('PracticeLiveView', () => {
       )
       mount()
       await flush()
-      resolveZoomEntry.mockResolvedValue({ kind: 'cancelled' })
+      resolveEntry.mockResolvedValue({ kind: 'cancelled' })
 
       enterBtn()?.click()
       await flush()
       await flush()
 
-      expect(resolveZoomEntry).toHaveBeenCalledTimes(2)
+      expect(resolveEntry).toHaveBeenCalledTimes(2)
       expect(toastInfo).toHaveBeenCalledWith('Состояние практики изменилось')
       expect(emptyState()?.textContent).toContain('Практика отменена')
       expect(enterZoomMeeting).not.toHaveBeenCalled()
@@ -971,7 +989,7 @@ describe('PracticeLiveView', () => {
     it('camera hint: shown where the host app blocks the camera and an entry is on screen', async () => {
       platformFlags.cameraBlocked = true
       practicesState.selected = practice()
-      resolveZoomEntry.mockResolvedValue({ kind: 'personal' })
+      resolveEntry.mockResolvedValue({ kind: 'personal' })
       mount()
       await flush()
 
@@ -981,7 +999,7 @@ describe('PracticeLiveView', () => {
     it('camera hint: the host too -- the master needs the camera most', async () => {
       platformFlags.cameraBlocked = true
       practicesState.selected = practice()
-      resolveZoomEntry.mockResolvedValue({ kind: 'host' })
+      resolveEntry.mockResolvedValue({ kind: 'host' })
       mount()
       await flush()
 
@@ -990,7 +1008,7 @@ describe('PracticeLiveView', () => {
 
     it('camera hint: NOT shown where the camera works, nor where there is no entry at all', async () => {
       platformFlags.cameraBlocked = false
-      resolveZoomEntry.mockResolvedValue({ kind: 'personal' })
+      resolveEntry.mockResolvedValue({ kind: 'personal' })
       mount()
       await flush()
       expect(text()).not.toContain('Чтобы включить камеру')
@@ -998,7 +1016,7 @@ describe('PracticeLiveView', () => {
       host?.remove()
 
       platformFlags.cameraBlocked = true
-      resolveZoomEntry.mockResolvedValue({ kind: 'cancelled' })
+      resolveEntry.mockResolvedValue({ kind: 'cancelled' })
       mount()
       await flush()
       expect(text()).not.toContain('Чтобы включить камеру')
@@ -1007,7 +1025,7 @@ describe('PracticeLiveView', () => {
     it('master zone: back goes to the master dashboard, and no student actions are shown', async () => {
       routeState.name = 'master-practice-live'
       practicesState.selected = practice()
-      resolveZoomEntry.mockResolvedValue({ kind: 'host' })
+      resolveEntry.mockResolvedValue({ kind: 'host' })
       mount()
       await flush()
 
@@ -1020,7 +1038,7 @@ describe('PracticeLiveView', () => {
       routeState.name = 'master-practice-live'
       practicesState.selected = practice()
       bookingsState.bookings = [booking()]
-      resolveZoomEntry.mockResolvedValue({ kind: 'personal' })
+      resolveEntry.mockResolvedValue({ kind: 'personal' })
       mount()
       await flush()
 

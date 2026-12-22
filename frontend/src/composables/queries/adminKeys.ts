@@ -62,7 +62,7 @@ export const adminKeys = {
    */
   practiceRecord: (practiceId: string) => ['admin', 'practice', practiceId, 'record'] as const,
   /**
-   * `GET /admin/practices/{id}/zoom-attendance` -- the practice's meeting
+   * `GET /admin/practices/{id}/attendance` -- the practice's meeting
    * status and attendance match. Under the practice's prefix.
    */
   practiceAttendance: (practiceId: string) =>

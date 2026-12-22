@@ -129,21 +129,22 @@ class Booking(UUIDMixin, TimestampMixin, Base):
         server_default=text("false"),
     )
 
-    # -- Zoom attendance (E21) --
-    # Nullable: populated only once the Zoom report has been ingested for
-    # this booking. NULL means "not decided via Zoom yet" -- the finalize
-    # choke point (bookings/service.py) falls back to the legacy join_at/
-    # checkin_skipped proxy above when this stays NULL, so a Zoom outage
-    # never leaves a booking undecided forever. Summed across every matched
-    # ZoomAttendanceSegment row (Zoom returns multiple rows per person on
-    # rejoin and does not sum them itself).
-    zoom_minutes_present: Mapped[int | None] = mapped_column(
+    # -- Attendance by the meeting (E21; BE-401: meet's feed too) --
+    # Nullable: populated only once the meeting's attendance was decided for
+    # this booking -- by Zoom's report (zoom/attendance_service.py) or by
+    # meet's feed (meet/attendance_service.py). NULL means "not decided by
+    # the meeting" -- the legacy join_at/checkin proxy above decided it, or
+    # nothing yet. Zoom: summed across every matched ZoomAttendanceSegment
+    # row (Zoom returns multiple rows per person on rejoin and does not sum
+    # them itself); meet: the union of the person's intervals between
+    # `entered` and `left`, so two devices do not count twice.
+    minutes_present: Mapped[int | None] = mapped_column(
         Integer, default=None,
     )
-    # 'zoom_report' | 'legacy_proxy' -- which mechanism actually decided
-    # attended/no_show for this booking. Not an enum type (matches this
-    # model's own `status` column convention -- plain string, validated in
-    # the service layer).
+    # 'zoom_report' | 'meet_feed' | 'legacy_proxy' -- which mechanism
+    # actually decided attended/no_show for this booking. Not an enum type
+    # (matches this model's own `status` column convention -- plain string,
+    # validated in the service layer).
     attendance_decided_via: Mapped[str | None] = mapped_column(
         String(20), default=None,
     )

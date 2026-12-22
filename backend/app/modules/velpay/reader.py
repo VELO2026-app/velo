@@ -73,11 +73,13 @@ logger = structlog.get_logger()
 # BE-311: the advisory-lock key of the reader of velpay's feed. A NAMED
 # constant, like the relay's (core/events/relay.py _RELAY_ADVISORY_LOCK_KEY
 # 4_701_047_000_047), the push listener's (core/comms_listener.py
-# _LISTENER_ADVISORY_LOCK_KEY 4_701_134_000_134) and the admin roster
-# lock's (users/service.py ADMIN_ROSTER_LOCK_KEY 4_701_202_000_202), which
-# name this one back: any other lock on this number would keep the reader
-# idle while held. Four advisory locks exist in this database; a new one
-# picks another number and says so in all four places. Beside them, in the
+# _LISTENER_ADVISORY_LOCK_KEY 4_701_134_000_134), the admin roster lock's
+# (users/service.py ADMIN_ROSTER_LOCK_KEY 4_701_202_000_202) and the reader
+# of meet's feed (meet/feed_reader.py _MEET_FEED_ADVISORY_LOCK_KEY
+# 4_701_401_000_401, BE-401), which name this one back: any other lock on
+# this number would keep the reader idle while held. Five advisory locks
+# exist in this database; a new one picks another number and says so in all
+# five places. Beside them, in the
 # two-int4 key space Postgres keeps apart from this one, the finance lock
 # of a company (finance/locks.py FINANCE_COMPANY_LOCK_CLASS 4_701_248,
 # BE-248).

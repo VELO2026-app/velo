@@ -219,14 +219,17 @@ describe('INSTANCE -- the URL seams read live (getter contract)', () => {
 })
 
 describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
-  it('the eleven options of primer.yaml, in its order', async () => {
+  it('the twelve options of primer.yaml, in its order', async () => {
     // BE-284: login, comms' sign-in module, joined the nine. BE-325: oauth,
     // comms' door of the AI clients, took the place of mcp (velo's own).
+    // BE-308: meet, the instance's meetings service, after zoom -- eleven were right
+    // until primer.yaml declared it.
     const { OPTION_NAMES } = await loadInstance()
     expect(OPTION_NAMES).toEqual([
       'payments',
       'schools',
       'zoom',
+      'meet',
       'telegram',
       'llm',
       'login_email',

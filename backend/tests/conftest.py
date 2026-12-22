@@ -88,6 +88,10 @@ async def setup_infrastructure():
     settings.practice_autofinalize_enabled = False
     settings.zoom_retry_enabled = False
     settings.zoom_report_enabled = False
+    # BE-400, BE-401: meet's three workers -- the tests drive them by hand.
+    settings.meet_lifecycle_enabled = False
+    settings.meet_feed_enabled = False
+    settings.meet_attendance_enabled = False
     settings.support_spam_purge_enabled = False  # BE-162 delivery 2
     # Phase 6 / T0: relay tests drive relay_pending_batch manually --
     # the same no-background-race rationale as the workers above.

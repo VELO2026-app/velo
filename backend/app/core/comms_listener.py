@@ -70,14 +70,16 @@ logger = structlog.get_logger()
 # BE-134: the advisory-lock key of the push listener. A NAMED constant, like
 # the relay's (core/events/relay.py _RELAY_ADVISORY_LOCK_KEY, which names
 # this one back): any other lock on this number would keep the listener
-# idle while held. Four advisory locks exist in this database -- the
+# idle while held. Five advisory locks exist in this database -- the
 # relay's, this one, the admin roster lock (users/service.py
-# ADMIN_ROSTER_LOCK_KEY 4_701_202_000_202, BE-202) and the reader of
-# velpay's feed (velpay/reader.py _READER_ADVISORY_LOCK_KEY
-# 4_701_311_000_311, BE-311); a new one picks another number and says so
-# in all four places. Beside them, in the two-int4 key space Postgres
-# keeps apart from this one, the finance lock of a company
-# (finance/locks.py FINANCE_COMPANY_LOCK_CLASS 4_701_248, BE-248).
+# ADMIN_ROSTER_LOCK_KEY 4_701_202_000_202, BE-202), the reader of velpay's
+# feed (velpay/reader.py _READER_ADVISORY_LOCK_KEY 4_701_311_000_311,
+# BE-311) and the reader of meet's feed (meet/feed_reader.py
+# _MEET_FEED_ADVISORY_LOCK_KEY 4_701_401_000_401, BE-401); a new one picks
+# another number and says so in all five places. Beside them, in the
+# two-int4 key space Postgres keeps apart from this one, the finance lock
+# of a company (finance/locks.py FINANCE_COMPANY_LOCK_CLASS 4_701_248,
+# BE-248).
 _LISTENER_ADVISORY_LOCK_KEY = 4_701_134_000_134
 
 CHANGES_PATH = "/api/v1/notifications/changes"

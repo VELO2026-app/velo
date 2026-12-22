@@ -10,6 +10,7 @@
     "payments": "${OPTION_PAYMENTS}",
     "schools": "${OPTION_SCHOOLS}",
     "zoom": "${OPTION_ZOOM}",
+    "meet": "${OPTION_MEET}",
     "telegram": "${OPTION_TELEGRAM}",
     "llm": "${OPTION_LLM}",
     "login_email": "${OPTION_LOGIN_EMAIL}",

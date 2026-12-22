@@ -59,7 +59,7 @@ _HOST_RE = re.compile(
 # The instance options velo declares (BE-182, protocol 5.2.3): primer.yaml
 # `options`, one passport flag each -- OPTION_<NAME>, field option_<name>.
 OPTIONS = (
-    "payments", "schools", "zoom", "telegram", "llm", "login_email",
+    "payments", "schools", "zoom", "meet", "telegram", "llm", "login_email",
     "email", "email_open", "login", "oauth",
 )
 
@@ -76,6 +76,13 @@ _OPTION_VARS: dict[str, tuple[str, ...]] = {
         "zoom_client_secret",
         "zoom_sdk_client_id",
         "zoom_sdk_client_secret",
+    ),
+    # BE-308: the instance's meet -- its API, its calls domain and the key
+    # velo calls it with (contract MEET API v1).
+    "meet": (
+        "meet_api_url",
+        "meet_calls_domain",
+        "meet_api_key",
     ),
     # velpay's seams (BE-310): velpay is installed only with payments on.
     "payments": (
@@ -142,6 +149,23 @@ _REQUIRED_NON_EMPTY = (
 )
 
 
+def _is_meet_api_url(value: str) -> bool:
+    """https://<host>, and nothing else (BE-308): no path, no trailing
+    slash, no query, fragment, port or userinfo; the host lowercase."""
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        return False
+    return (
+        parts.scheme == "https"
+        and value == f"https://{parts.netloc}"
+        and port is None
+        and "@" not in parts.netloc
+        and bool(_HOST_RE.match(parts.netloc))
+    )
+
+
 def _is_storage_endpoint(value: str) -> bool:
     """http or https, a host and a port, nothing else (BE-193)."""
     parts = urlsplit(value)
@@ -191,6 +215,10 @@ class Settings(BaseSettings):
     option_payments: OptionFlag
     option_schools: OptionFlag
     option_zoom: OptionFlag
+    # BE-308: meetings through the instance's meet (contract MEET API v1). A new meeting goes to meet while this is on, else to Zoom
+    # while `zoom` is on, else there is none (practices/service.py
+    # _create_meeting_for_practice).
+    option_meet: OptionFlag
     option_telegram: OptionFlag
     option_llm: OptionFlag
     option_login_email: OptionFlag
@@ -678,6 +706,62 @@ class Settings(BaseSettings):
     # may be off, hence a setting rather than a constant.
     zoom_report_max_pages: int = 200
 
+    # -- meet, the instance's meetings service (BE-308, BE-400, BE-401) --
+    # The passport's three values, under the option `meet` (_OPTION_VARS):
+    # required while it is on, neither checked nor read while it is off.
+    # meet_api_url: the base of meet's API, https://<host> and nothing more
+    # -- the version (/v1) is velo's (meet/client.py). meet_calls_domain:
+    # the host meet's calls live on (meet's domains.meet), lowercase; the
+    # host of every service_url meet hands out is checked against it, and
+    # the frontend's CSP lets the browser talk to it. meet_api_key: the
+    # Bearer key velo calls meet with; never logged.
+    meet_api_url: str
+    meet_calls_domain: str
+    meet_api_key: str
+    # Timeout of one call to meet, the feed's long poll excluded (its own
+    # wait is added to it, meet/client.py).
+    meet_http_timeout_seconds: float = 10.0
+    # The worker of the meetings' life (meet/lifecycle_poller.py): create,
+    # PATCH, close. Background worker toggle, as zoom_retry_enabled: tests
+    # turn it off and drive the worker by hand (conftest.py).
+    meet_lifecycle_enabled: bool = True
+    meet_lifecycle_poll_interval_seconds: int = 30
+    meet_lifecycle_max_backoff_seconds: int = 600
+    # Cap on MeetMeeting.retry_count, the convention of
+    # zoom_meeting_create_max_retries: past it the row stays visibly
+    # create_failed and the worker stops touching it. A 503 of meet counts
+    # like any other failure -- meet promises nothing about tomorrow.
+    meet_meeting_create_max_retries: int = 5
+    # The reader of meet's feed of events (meet/feed_reader.py), one for all
+    # the workers. Toggle as above. The long poll asks meet to hold an empty
+    # answer this many seconds (contract: 0-25); one page holds at most
+    # meet_feed_page_limit events (1-500). A failure pauses the reader,
+    # doubling from the first pause up to the ceiling; a refusal that is
+    # ours (401, 422) waits the ceiling at once.
+    meet_feed_enabled: bool = True
+    meet_feed_wait_seconds: int = Field(default=25, ge=0, le=25)
+    meet_feed_page_limit: int = Field(default=500, ge=1, le=500)
+    meet_feed_first_pause_seconds: int = 5
+    meet_feed_max_pause_seconds: int = 300
+    # The decider of attendance by the feed (meet/attendance_service.py).
+    # Runs WITHOUT the option too: it makes no call to meet, and a session
+    # of meet finalized while the option was on must still be decided --
+    # by the fallback at the deadline (BE-401). Toggle as above.
+    meet_attendance_enabled: bool = True
+    meet_attendance_poll_interval_seconds: int = 60
+    meet_attendance_max_backoff_seconds: int = 600
+    # How long after `closed` the decider waits for the events still on
+    # their way: meet's feed is in commit order, not in the order of `at`,
+    # and the `left` of people a close puts out may commit after it. The
+    # bound is zoom_attendance_decision_deadline_minutes after the end of
+    # the practice, the same as for Zoom: no `closed` by then -- the
+    # fallback.
+    meet_attendance_settle_minutes: int = 5
+    # Per-person fixed window on POST /practices/{id}/meet/entry, the
+    # numbers of sdk-join: every call reaches meet and mints an entry.
+    meet_entry_rate_limit_max_requests: int = 6
+    meet_entry_rate_limit_window_seconds: int = 60
+
     # -- Anonymous guest path, /z/{code}/guest (BE-66) --
     # Ceiling on generated guest names per practice. Regenerating keeps the
     # earlier names taken (owner ruling, no release path), so without a
@@ -837,6 +921,27 @@ class Settings(BaseSettings):
                     "scheme, port, path or userinfo, e.g. 'app.example.com'"
                 )
             setattr(self, name, value.lower())
+
+        # BE-308: meet's values while the option is on. The API's base is
+        # https://<host> with no path -- not even /v1, which is velo's --
+        # no trailing slash, query, fragment, port or userinfo; the calls
+        # domain a bare host, already lowercase (refused, not lowered: it
+        # is compared with the host of every service_url meet hands out);
+        # the key not blank.
+        if self.option_meet:
+            if not _is_meet_api_url(self.meet_api_url):
+                raise ValueError(
+                    f"MEET_API_URL={self.meet_api_url!r} is not https://<host> "
+                    "with nothing after it, e.g. 'https://api.meet.example.com'"
+                )
+            if not _HOST_RE.match(self.meet_calls_domain):
+                raise ValueError(
+                    f"MEET_CALLS_DOMAIN={self.meet_calls_domain!r} is not a "
+                    "lowercase host name: no scheme, port, path or userinfo, "
+                    "e.g. 'meet.example.com'"
+                )
+            if not self.meet_api_key.strip():
+                raise ValueError("MEET_API_KEY is blank")
 
         # BE-193: the storage's URL is http(s)://host:port and nothing more.
         # A bare host:port (compose without its scheme), a path or userinfo

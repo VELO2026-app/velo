@@ -72,8 +72,8 @@ from app.modules.admin.practices.schemas import (
     AdminPracticeDetailResponse,
     AdminPracticeListItem,
     AdminRosterEntry,
-    AdminZoomAttendanceResponse,
-    AdminZoomBookingAttendance,
+    AdminAttendanceResponse,
+    AdminBookingAttendance,
     AdminZoomUnmatchedRow,
     PaginatedAdminPracticesResponse,
 )
@@ -536,13 +536,14 @@ async def _tell_master_of_price(practice: Practice, session: AsyncSession) -> No
 # -- Zoom attendance (E21 step G, PROMPT №521) --
 
 
-async def get_admin_zoom_attendance(
+async def get_admin_attendance(
     practice_id: UUID,
     session: AsyncSession,
-) -> AdminZoomAttendanceResponse:
-    """Per-booking Zoom-derived attendance totals + the raw unmatched bucket
-    for reconciliation. Not masked (E21 plan sec 6/7) -- an authenticated
-    admin surface, unlike the throwaway probe script's chat-paste output.
+) -> AdminAttendanceResponse:
+    """Per-booking attendance by the meeting -- Zoom's report or meet's feed
+    (BE-401) -- and, for Zoom, the raw unmatched bucket, for reconciliation.
+    Not masked (E21 plan sec 6/7) -- an authenticated admin surface, unlike
+    the throwaway probe script's chat-paste output.
 
     Raises:
         NotFoundError: when the practice does not exist or is soft-deleted.
@@ -551,15 +552,21 @@ async def get_admin_zoom_attendance(
     if practice is None or practice.status == PracticeStatus.DELETED.value:
         raise NotFoundError("Practice not found")
 
+    from app.modules.meet.service import current_meeting
+
     zoom_meeting = (
         await session.execute(
             select(ZoomMeeting).where(ZoomMeeting.practice_id == practice_id)
         )
     ).scalar_one_or_none()
+    meet_meeting = (
+        await current_meeting(practice_id, session) if zoom_meeting is None else None
+    )
 
-    if zoom_meeting is None:
-        return AdminZoomAttendanceResponse(
+    if zoom_meeting is None and meet_meeting is None:
+        return AdminAttendanceResponse(
             practice_id=practice_id,
+            meeting_platform=None,
             zoom_meeting_status=None,
             report_ingested=False,
             bookings=[],
@@ -581,16 +588,28 @@ async def get_admin_zoom_attendance(
     ).all()
 
     bookings = [
-        AdminZoomBookingAttendance(
+        AdminBookingAttendance(
             booking_id=booking.id,
             user_id=booking.user_id,
             user_name=display_name(first_name, last_name),
             status=booking.status,
-            zoom_minutes_present=booking.zoom_minutes_present,
+            minutes_present=booking.minutes_present,
             attendance_decided_via=booking.attendance_decided_via,
         )
         for booking, first_name, last_name in booking_rows
     ]
+
+    if meet_meeting is not None:
+        return AdminAttendanceResponse(
+            practice_id=practice_id,
+            meeting_platform="meet",
+            zoom_meeting_status=None,
+            report_ingested=meet_meeting.attendance_decided_at is not None,
+            bookings=bookings,
+            unmatched=[],
+            unmatched_count=0,
+            last_sync_error=meet_meeting.last_sync_error,
+        )
 
     unmatched_rows = (
         await session.execute(
@@ -614,8 +633,9 @@ async def get_admin_zoom_attendance(
         for seg in unmatched_rows
     ]
 
-    return AdminZoomAttendanceResponse(
+    return AdminAttendanceResponse(
         practice_id=practice_id,
+        meeting_platform="zoom",
         zoom_meeting_status=zoom_meeting.status,
         report_ingested=zoom_meeting.report_ingested_at is not None,
         bookings=bookings,

@@ -283,7 +283,7 @@ class AttendanceResponse(BaseModel):
     items: list[AttendanceItemResponse]
     # E21 step G: size of the Zoom unmatched bucket, count only. Its raw rows
     # are not shown to the master -- they can be anyone who joined by the
-    # link, not a participant of his; admin/practices' zoom-attendance
+    # link, not a participant of his; admin/practices' attendance
     # endpoint has them. What he sees of his own participants is the items
     # above (email and companies under the setting of BE-397). 0 when
     # there's no Zoom meeting at all.

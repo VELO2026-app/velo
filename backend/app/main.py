@@ -132,6 +132,11 @@ from app.modules.zoom.models import (  # noqa: F401  # E21 + GT-21
     ZoomAttendanceSegment,
     ZoomGuestName,
 )
+from app.modules.meet.models import (  # noqa: F401  # BE-308
+    MeetEvent,
+    MeetFeedCursor,
+    MeetMeeting,
+)
 # Library module has no active models yet (Phase 9.2 stub).
 
 # Comms outbox relay (Phase 6 / T0; since T1 the ONLY notification
@@ -140,6 +145,9 @@ from app.core.comms_listener import run_listener  # BE-134
 from app.core.events.relay import run_relay  # Phase 6 / T0
 from app.core.events.resync import run_resyncs  # BE-325
 from app.modules.velpay.reader import reader_wanted, run_reader  # BE-311
+from app.modules.meet import attendance_service as meet_attendance  # BE-401
+from app.modules.meet import feed_reader as meet_feed  # BE-401
+from app.modules.meet import lifecycle_poller as meet_lifecycle  # BE-400
 from app.core.events.models import OutboxEvent  # noqa: F401  # Phase 6 / T0
 
 # Practice auto-finalizer (Batch 1).
@@ -180,6 +188,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     zoom_report_task: asyncio.Task | None = None
     spam_purge_task: asyncio.Task | None = None
     velpay_reader_task: asyncio.Task | None = None
+    meet_tasks: list[asyncio.Task] = []
     resync_task: asyncio.Task | None = None
     try:
         await init_redis()
@@ -282,6 +291,34 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             )
         else:
             logger.info("velpay_feed_reader_disabled")
+        # BE-400, BE-401: meet's three workers, gated like every worker here.
+        # The worker of the meetings' life and the reader of the feed run
+        # with the option `meet` on alone -- they call meet; the reader is
+        # one per worker, one active (meet/feed_reader.py). The decider of
+        # attendance runs without the option too: it calls nothing, and a
+        # session of meet finalized while the option was on still waits for
+        # its decision (meet/attendance_service.py).
+        for wanted, run, name in (
+            (
+                meet_lifecycle.worker_wanted(),
+                meet_lifecycle.run_meet_lifecycle_poller,
+                "meet_lifecycle",
+            ),
+            (
+                meet_feed.reader_wanted(),
+                meet_feed.run_meet_feed_reader,
+                "meet_feed_reader",
+            ),
+            (
+                meet_attendance.worker_wanted(),
+                meet_attendance.run_meet_attendance,
+                "meet_attendance",
+            ),
+        ):
+            if wanted:
+                meet_tasks.append(asyncio.create_task(run(), name=name))
+            else:
+                logger.info(f"{name}_disabled")
 
         logger.info(
             "app_started",
@@ -346,6 +383,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             velpay_reader_task.cancel()
             with suppress(asyncio.CancelledError):
                 await velpay_reader_task
+        for task in meet_tasks:
+            if not task.done():
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
 
         await close_redis()
         await dispose_engine()

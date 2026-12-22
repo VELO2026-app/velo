@@ -137,13 +137,15 @@ _CONNECTION_ERRORS = (RedisConnectionError, RedisTimeoutError, OSError)
 # BE-47: the advisory-lock key of the outbox relay. A NAMED constant, not a
 # literal at the call: any other pg_advisory_* lock on the same number in
 # this database would silence the relay for as long as it is held. The
-# number is this relay's alone. Three other advisory locks exist in this
+# number is this relay's alone. Four other advisory locks exist in this
 # database: the comms push listener's since BE-134,
 # core/comms_listener.py _LISTENER_ADVISORY_LOCK_KEY (4_701_134_000_134),
 # the admin roster lock since BE-202, users/service.py
-# ADMIN_ROSTER_LOCK_KEY (4_701_202_000_202), and the reader of velpay's
-# feed since BE-311, velpay/reader.py _READER_ADVISORY_LOCK_KEY
-# (4_701_311_000_311); none in the comms code (checked at BE-47). In the
+# ADMIN_ROSTER_LOCK_KEY (4_701_202_000_202), the reader of velpay's feed
+# since BE-311, velpay/reader.py _READER_ADVISORY_LOCK_KEY
+# (4_701_311_000_311), and the reader of meet's feed since BE-401,
+# meet/feed_reader.py _MEET_FEED_ADVISORY_LOCK_KEY (4_701_401_000_401);
+# none in the comms code (checked at BE-47). In the
 # two-int4 key space, which Postgres keeps apart from this one: the finance
 # lock of a company, finance/locks.py FINANCE_COMPANY_LOCK_CLASS
 # (4_701_248, BE-248). A new one picks another number and says so here.
