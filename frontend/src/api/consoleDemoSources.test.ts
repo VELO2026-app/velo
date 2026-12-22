@@ -3,15 +3,13 @@
 // =============================================================================
 //
 // api/supportExtras.ts and adminMasterExtras.ts (FE-369) have a source only in
-// a demo build: a normal build refuses and reads nothing. api/adminModeration.ts
-// adds to a real answer: a normal build gives it back as it came.
+// a demo build: a normal build refuses and reads nothing.
 // =============================================================================
 
 import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as adminApi from '@/api/admin'
-import * as moderation from '@/api/adminModeration'
 import * as extras from '@/api/supportExtras'
 import * as masters from '@/api/adminMasterExtras'
 import { DEMO_EXTRA } from '@/components/console/demo/demoData'
@@ -37,21 +35,12 @@ describe('a normal build', () => {
     for (const read of Object.values(vi.mocked(adminApi)))
       if (vi.isMockFunction(read)) expect(read).not.toHaveBeenCalled()
   })
-
-  it('adds no file to a method-change request', async () => {
-    const page = { items: [], total: 0, limit: 20, offset: 0 }
-    expect(await moderation.withAttachments(page)).toBe(page)
-  })
 })
 
 describe('the build matrix probe', () => {
   it('looks for a string every demo data module really uses', () => {
     expect(DEMO_EXTRA).toBe(EXTRAS_DEMO_MARKER)
-    for (const name of [
-      'requests/moderationDemo.ts',
-      'requests/supportDemo.ts',
-      'people/masterExtrasDemo.ts',
-    ]) {
+    for (const name of ['requests/supportDemo.ts', 'people/masterExtrasDemo.ts']) {
       const source = readFileSync(join(process.cwd(), 'src/components/console', name), 'utf8')
       expect(source, name).toContain('${DEMO_EXTRA}')
     }

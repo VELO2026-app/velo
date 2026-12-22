@@ -1010,8 +1010,7 @@
       "reason": "Complaint reason",
       "anyReason": "All reasons",
       "comment": "Master's comment",
-      "attachment": "Attachment",
-      "attachmentSize": "{size} MB"
+      "attachment": "Attachment"
     },
     "support": {
       "tabs": {

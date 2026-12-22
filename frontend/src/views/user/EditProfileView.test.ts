@@ -101,7 +101,12 @@ import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { catalogOf, TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
 import { useAuthStore } from '@/stores/auth'
 import { ApiResponseError } from '@/api/client'
-import type { MasterProfileResponse, MethodChangeRequest, UserResponse } from '@/api/types'
+import type {
+  MasterDocumentResponse,
+  MasterProfileResponse,
+  MethodChangeRequest,
+  UserResponse,
+} from '@/api/types'
 
 vi.mock('@/api/masters')
 vi.mock('@/api/users')
@@ -372,6 +377,7 @@ beforeEach(() => {
     .mockImplementation(async (body) => user(body as Partial<UserResponse>))
   vi.mocked(mastersApi.getMyMasterProfile).mockReset().mockResolvedValue(masterProfile())
   vi.mocked(mastersApi.submitMethodChangeRequest).mockReset().mockResolvedValue(masterProfile())
+  vi.mocked(mastersApi.getMyDocuments).mockReset().mockResolvedValue({ documents: [] })
   vi.mocked(mastersApi.updateMasterLanguages).mockReset().mockResolvedValue(masterProfile())
   vi.mocked(mastersApi.updateMasterBio)
     .mockReset()
@@ -722,7 +728,11 @@ describe('EditProfileView', () => {
       methodsSubmitBtn()?.click()
       await flush()
 
-      expect(mastersApi.submitMethodChangeRequest).toHaveBeenCalledWith(['Медитация', 'Йога'], '')
+      expect(mastersApi.submitMethodChangeRequest).toHaveBeenCalledWith(
+        ['Медитация', 'Йога'],
+        '',
+        null,
+      )
       expect(toastInfo).toHaveBeenCalledWith('Запрос на смену методов отправлен на проверку')
       // .vue:292 -- refetch so the pending badge appears on the fresh profile.
       expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(2)
@@ -760,6 +770,7 @@ describe('EditProfileView', () => {
       expect(mastersApi.submitMethodChangeRequest).toHaveBeenLastCalledWith(
         ['Медитация', 'Йога'],
         'Прошла обучение',
+        null,
       )
       expect(comment()?.value).toBe('')
     })
@@ -805,6 +816,100 @@ describe('EditProfileView', () => {
       await flush()
 
       expect(toastError).toHaveBeenCalledWith('Не удалось отправить запрос')
+    })
+  })
+
+  // The words of the document are the brand package's: the texts here are keys.
+  describe('master: the document of a method request (FE-518)', () => {
+    const KEY = 'user.screens.editProfile.methods.document'
+    const DIPLOMA: MasterDocumentResponse = {
+      id: 'd1',
+      title: 'Diploma',
+      institution: 'KNU',
+      year: 2015,
+      content_type: 'application/pdf',
+      size_bytes: 10,
+      status: 'on_review',
+      created_at: '2026-12-22T10:00:00Z',
+    }
+    const radio = (label: string): HTMLButtonElement | undefined =>
+      Array.from(host?.querySelectorAll<HTMLButtonElement>('.method-doc .v-radio') ?? []).find(
+        (el) => el.textContent?.trim() === label,
+      )
+    const consent = (): HTMLButtonElement | null =>
+      host?.querySelector<HTMLButtonElement>('.method-doc__consent .v-checkbox') ?? null
+
+    /** A master with a changed set and the documents open. */
+    async function openDocuments(): Promise<void> {
+      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
+        masterProfile({ methods: ['Медитация'], method_change_request: null }),
+      )
+      vi.mocked(mastersApi.getMyDocuments).mockResolvedValue({ documents: [DIPLOMA] })
+      useAuthStore().user = user({ role: 'master' })
+      mount()
+      await flush()
+      methodChip('Йога')?.click()
+      requireButton(`${KEY}.add`).click()
+      await vi.waitFor(() => expect(radio('Diploma, KNU, 2015')).toBeDefined())
+    }
+
+    it('is not sent without the consent, and goes with the request once it is given', async () => {
+      await openDocuments()
+      radio('Diploma, KNU, 2015')?.click()
+      await flush()
+
+      methodsSubmitBtn()?.click()
+      await flush()
+      expect(mastersApi.submitMethodChangeRequest).not.toHaveBeenCalled()
+      expect(text()).toContain(`${KEY}.consentRequired`)
+
+      consent()?.click()
+      await flush()
+      methodsSubmitBtn()?.click()
+      await flush()
+      expect(mastersApi.submitMethodChangeRequest).toHaveBeenCalledExactlyOnceWith(
+        ['Медитация', 'Йога'],
+        '',
+        'd1',
+      )
+      // Sent: the next request starts with none, and the list is read again.
+      expect(consent()).toBeNull()
+      expect(mastersApi.getMyDocuments).toHaveBeenCalledTimes(2)
+    })
+
+    it('asks for no consent when the master takes the document back', async () => {
+      await openDocuments()
+      radio('Diploma, KNU, 2015')?.click()
+      await flush()
+      radio(`${KEY}.none`)?.click()
+      await flush()
+      expect(consent()).toBeNull()
+
+      methodsSubmitBtn()?.click()
+      await flush()
+      expect(mastersApi.submitMethodChangeRequest).toHaveBeenCalledExactlyOnceWith(
+        ['Медитация', 'Йога'],
+        '',
+        null,
+      )
+    })
+
+    it('a document an admin deleted meanwhile is let go, with its own words', async () => {
+      await openDocuments()
+      radio('Diploma, KNU, 2015')?.click()
+      await flush()
+      consent()?.click()
+      vi.mocked(mastersApi.submitMethodChangeRequest).mockRejectedValueOnce(
+        new ApiResponseError(404, 'Document not found', 'document_not_found'),
+      )
+      vi.mocked(mastersApi.getMyDocuments).mockResolvedValue({ documents: [] })
+      await flush()
+
+      methodsSubmitBtn()?.click()
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledWith('education.viewer.gone'))
+      await vi.waitFor(() => expect(radio('Diploma, KNU, 2015')).toBeUndefined())
+      expect(consent()).toBeNull()
+      expect(methodsSubmitBtn()?.disabled).toBe(false)
     })
   })
 

@@ -1,0 +1,186 @@
+<!--
+  VELO Frontend -- MethodChangeDocument (FE-518, BE-258)
+
+  The education document a master sends with a request to change methods:
+  optional, one. Closed until asked for, so the profile form reads no documents
+  on its own. Open, it offers what the server holds of the master's (drafts and
+  documents sent before; after a refusal the same certificate goes again) and
+  the form of a new one, which is picked as soon as it is uploaded. A draft can
+  be deleted here; a document sent before cannot, an admin changes it.
+
+  The consent to process the documents is the application's, and so is its
+  rule: asked for with a document, and the caller sends none without it.
+
+  v-model -- the id of the picked document, null for none;
+  v-model:consent -- the consent is given;
+  v-model:busy -- an upload or a deletion is on its way: nothing is to be sent.
+
+  The words are the brand package's (texts/ui); the core has none.
+-->
+
+<template>
+  <VButton v-if="!opened" variant="outline" block data-testid="method-document-add" @click="open">
+    {{ t('user.screens.editProfile.methods.document.add') }}
+  </VButton>
+
+  <section v-else class="method-doc" aria-labelledby="method-document-title">
+    <h3 id="method-document-title" ref="titleEl" class="method-doc__title" tabindex="-1">
+      {{ t('user.screens.editProfile.methods.document.title') }}
+    </h3>
+    <p class="method-doc__hint">{{ t('user.screens.editProfile.methods.document.hint') }}</p>
+
+    <VLoader v-if="loading" size="sm" />
+    <LoadErrorState v-if="failed || refreshFailed" @retry="retry" />
+
+    <VRadioGroup
+      v-if="documents?.length"
+      class="method-doc__list"
+      :model-value="picked ?? NONE"
+      :options="options"
+      :disabled="busy"
+      aria-labelledby="method-document-title"
+      @update:model-value="picked = $event === NONE ? null : $event"
+    />
+    <VButton
+      v-if="pickedDraft"
+      size="sm"
+      variant="ghost"
+      :disabled="busy"
+      data-testid="method-document-remove"
+      @click="onRemove(pickedDraft.id)"
+    >
+      {{ t('masterScreens.masterApply.document.remove', { name: pickedDraft.title }) }}
+    </VButton>
+
+    <EducationDocumentForm
+      v-model:busy="busy"
+      v-model:problem="problem"
+      :send="send"
+      :upload-label="t('user.screens.editProfile.methods.document.upload')"
+    />
+    <VFieldError :message="problem" size="lg" />
+
+    <template v-if="picked">
+      <VCard class="method-doc__consent" padding="none">
+        <VCheckbox v-model="consent">
+          {{ t('masterScreens.masterApply.step3.docsConsent') }}
+        </VCheckbox>
+      </VCard>
+      <VFieldError :message="error" size="lg" />
+    </template>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue'
+import { useQueryCache } from '@pinia/colada'
+import { deleteMyDocument, uploadMyDocument } from '@/api/masters'
+import type { DocumentCaption } from '@/api/masters'
+import EducationDocumentForm from '@/components/shared/EducationDocumentForm.vue'
+import LoadErrorState from '@/components/shared/LoadErrorState.vue'
+import { VButton, VCard, VCheckbox, VFieldError, VLoader, VRadioGroup } from '@/components/ui'
+import { patchMyDocuments, useMyDocuments } from '@/composables/queries/educationDocuments'
+import { t } from '@/locales'
+import { documentRefusal } from '@/utils/educationDocuments'
+
+/** The radio value of "no document"; an id is never empty. */
+const NONE = ''
+
+defineProps<{
+  /** The caller's own message about the consent. */
+  error: string
+}>()
+
+const picked = defineModel<string | null>({ required: true })
+const consent = defineModel<boolean>('consent', { required: true })
+const busy = defineModel<boolean>('busy', { required: true })
+
+const queryCache = useQueryCache()
+const opened = ref(false)
+const { documents, loading, failed, refreshFailed, retry } = useMyDocuments(opened)
+
+const problem = ref('')
+const titleEl = ref<HTMLElement | null>(null)
+
+const options = computed(() => [
+  { value: NONE, label: t('user.screens.editProfile.methods.document.none') },
+  ...(documents.value ?? []).map((doc) => ({
+    value: doc.id,
+    label: `${doc.title}, ${doc.institution}, ${doc.year}`,
+  })),
+])
+
+const pickedDraft = computed(() =>
+  documents.value?.find((doc) => doc.id === picked.value && doc.status === 'draft'),
+)
+
+// The button that had the focus is gone: the focus goes to what it opened.
+async function open(): Promise<void> {
+  opened.value = true
+  await nextTick()
+  titleEl.value?.focus()
+}
+
+// An admin deleted the picked document meanwhile: the list read again has none.
+watch(documents, (list) => {
+  if (picked.value && list && !list.some((doc) => doc.id === picked.value)) picked.value = null
+})
+
+async function send(file: File, caption: DocumentCaption): Promise<void> {
+  const added = await uploadMyDocument(file, caption)
+  patchMyDocuments(queryCache, (held) => [...held, added])
+  picked.value = added.id
+}
+
+async function onRemove(id: string): Promise<void> {
+  if (busy.value) return
+  busy.value = true
+  problem.value = ''
+  try {
+    await deleteMyDocument(id)
+    patchMyDocuments(queryCache, (held) => held.filter((doc) => doc.id !== id))
+    picked.value = null
+  } catch (e) {
+    problem.value = documentRefusal(e)
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<style scoped>
+.method-doc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.method-doc__title {
+  margin: 0;
+  font-size: var(--velo-fs-16);
+  font-weight: inherit;
+  color: var(--velo-text-primary);
+}
+
+.method-doc__title:focus {
+  outline: none;
+}
+
+.method-doc__hint {
+  margin: 0;
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-secondary);
+  line-height: 1.4;
+}
+
+/* A diploma's name is long, and it is what the master looks for: it wraps. */
+.method-doc__list :deep(.v-radio__label) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.method-doc__consent {
+  padding: var(--space-3);
+}
+</style>

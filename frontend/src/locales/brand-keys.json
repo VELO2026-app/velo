@@ -123,6 +123,12 @@
     "console.settings.instance.option.meet.title",
     "console.settings.instance.option.meet.hint",
     "user.screens.editProfile.methods.comment.label",
-    "user.screens.editProfile.methods.comment.placeholder"
+    "user.screens.editProfile.methods.comment.placeholder",
+    "user.screens.editProfile.methods.document.add",
+    "user.screens.editProfile.methods.document.title",
+    "user.screens.editProfile.methods.document.hint",
+    "user.screens.editProfile.methods.document.none",
+    "user.screens.editProfile.methods.document.upload",
+    "user.screens.editProfile.methods.document.consentRequired"
   ]
 }

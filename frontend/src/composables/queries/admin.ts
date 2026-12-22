@@ -29,8 +29,8 @@
 //     builds only likewise);
 //   - the prices and rates (api/financePrices.ts) and the schools and
 //     companies with their people and limits (api/adminCompanies.ts);
-//   - the files of the method requests and the support answer times
-//     (api/adminModeration.ts, supportExtras.ts: demo builds only likewise);
+//   - the support answer times (api/supportExtras.ts: demo builds only
+//     likewise);
 //   - what the console shows about a master beyond the API
 //     (api/adminMasterExtras.ts: demo builds only likewise);
 //   - reports and payouts: the complaints tab, one report, the payout
@@ -159,7 +159,6 @@ import {
   type PracticeFilters,
   type UserFilters,
 } from '@/api/adminListFilters'
-import { withAttachments } from '@/api/adminModeration'
 import { getSupportResponseFigures } from '@/api/supportExtras'
 import {
   getAdminSupportMessages,
@@ -1792,8 +1791,7 @@ export const adminMethodRequestsQuery = defineInfiniteQueryOptions(() => ({
   key: adminKeys.methodRequests(),
   query: async ({ pageParam }: { pageParam: number }) => {
     const [res] = await Promise.all([
-      // A demo build adds the master's attachment (FE-271).
-      getMethodChangeRequests(ADMIN_METHOD_REQUESTS_PAGE_SIZE, pageParam).then(withAttachments),
+      getMethodChangeRequests(ADMIN_METHOD_REQUESTS_PAGE_SIZE, pageParam),
       // The first page only: later pages render from the catalog it loaded.
       pageParam === 0 ? primeTaxonomy() : undefined,
     ])
