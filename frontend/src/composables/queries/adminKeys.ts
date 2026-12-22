@@ -187,6 +187,11 @@ export const adminKeys = {
   /** `GET /admin/masters/{id}` -- one master's full application / profile. */
   master: (userId: string) => ['admin', 'master', userId] as const,
   /**
+   * `GET /admin/masters/{id}/groups` -- the master's groups, for the audience
+   * of the master's practice an admin edits (BE-404). Under the master's prefix.
+   */
+  masterGroups: (userId: string) => ['admin', 'master', userId, 'groups'] as const,
+  /**
    * `GET /admin/masters/{id}/revoke-preview` -- what revoking would leave
    * behind. NOT under the master's prefix: a verdict invalidates the detail,
    * and a preview refetched after the revoke would only answer 409 (the

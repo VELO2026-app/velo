@@ -30,6 +30,7 @@ export function usePracticeSearch() {
       upcoming: useQuery(() => consolePracticesCountQuery('upcoming')),
       past: useQuery(() => consolePracticesCountQuery('past')),
       all: useQuery(() => consolePracticesCountQuery('all')),
+      draft: useQuery(() => consolePracticesCountQuery('draft')),
     }
     return {
       bar: defineAsyncComponent(() => import('@/components/console/demo/PracticeFilterBar.vue')),
