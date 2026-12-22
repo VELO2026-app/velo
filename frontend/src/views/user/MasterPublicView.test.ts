@@ -711,6 +711,100 @@ describe('MasterPublicView', () => {
   })
 
   // ===========================================================================
+  describe("the About text in the client's language (FE-487, BE-394)", () => {
+    const OWN = 'Практикую медитацію 10 років.'
+    const TRANSLATED = 'Практикую медитацию 10 лет.'
+
+    function bioText(): string {
+      return (content()?.querySelector('.master-public__bio')?.textContent ?? '').trim()
+    }
+    function note(): HTMLElement | null {
+      return content()?.querySelector<HTMLElement>('.master-public__bio-note') ?? null
+    }
+    function toggle(): HTMLButtonElement | null {
+      return note()?.querySelector<HTMLButtonElement>('button') ?? null
+    }
+    async function mountWith(overrides: Partial<MasterPublicResponse>): Promise<void> {
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(masterProfile(overrides))
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(page([]))
+      mount()
+      await flush()
+    }
+
+    it('a translation: shows it with the note and «Показать оригинал»; the switch goes to the own words and back', async () => {
+      await mountWith({ bio: OWN, bio_translated: TRANSLATED })
+
+      expect(bioText()).toBe(TRANSLATED)
+      expect(note()?.textContent).toContain('Переведено автоматически')
+      expect(toggle()?.textContent?.trim()).toBe('Показать оригинал')
+
+      toggle()?.click()
+      await flush()
+      expect(bioText()).toBe(OWN)
+      expect(note()?.textContent).not.toContain('Переведено автоматически')
+      expect(toggle()?.textContent?.trim()).toBe('Показать перевод')
+
+      toggle()?.click()
+      await flush()
+      expect(bioText()).toBe(TRANSLATED)
+      expect(toggle()?.textContent?.trim()).toBe('Показать оригинал')
+    })
+
+    it('no translation (same language, not ready, failed -- all null): the own words, no note, no switch', async () => {
+      await mountWith({ bio: OWN, bio_translated: null })
+
+      expect(bioText()).toBe(OWN)
+      expect(note()).toBeNull()
+    })
+
+    it('an empty translation counts as none', async () => {
+      await mountWith({ bio: OWN, bio_translated: '' })
+
+      expect(bioText()).toBe(OWN)
+      expect(note()).toBeNull()
+    })
+
+    it('no About text: neither the text nor the note, even with a stray translation', async () => {
+      await mountWith({ bio: null, bio_translated: TRANSLATED })
+
+      expect(content()?.querySelector('.master-public__bio')).toBeNull()
+      expect(note()).toBeNull()
+    })
+
+    it('the English interface reads the note and the switch in English', async () => {
+      await setLocale('en')
+      try {
+        await mountWith({ bio: OWN, bio_translated: 'I have practised meditation for 10 years.' })
+
+        expect(note()?.textContent).toContain('Translated automatically')
+        expect(toggle()?.textContent?.trim()).toBe('Show original')
+        toggle()?.click()
+        await flush()
+        expect(bioText()).toBe(OWN)
+        expect(toggle()?.textContent?.trim()).toBe('Show translation')
+      } finally {
+        await setLocale('ru')
+      }
+    })
+
+    it('another master on the same screen opens on the translation again', async () => {
+      await mountWith({ bio: OWN, bio_translated: TRANSLATED })
+      toggle()?.click()
+      await flush()
+      expect(bioText()).toBe(OWN)
+
+      vi.mocked(mastersApi.getPublicMaster).mockResolvedValue(
+        masterProfile({ user_id: 'm2', bio: 'Інший текст.', bio_translated: 'Другой текст.' }),
+      )
+      routeParams.id = 'm2'
+      await flush()
+
+      expect(bioText()).toBe('Другой текст.')
+      expect(toggle()?.textContent?.trim()).toBe('Показать оригинал')
+    })
+  })
+
+  // ===========================================================================
   describe('the ladder', () => {
     it('loading starts true from setup itself: the loader shows on the very first render, zero ticks after mount()', () => {
       vi.mocked(mastersApi.getPublicMaster).mockReturnValue(new Promise(() => {}))

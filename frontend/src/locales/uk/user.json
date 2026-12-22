@@ -365,6 +365,11 @@
         "moodAria": "Оцінка практики від 1 до 10"
       },
       "masterPublic": {
+        "bio": {
+          "translated": "Перекладено автоматично",
+          "showOriginal": "Показати оригінал",
+          "showTranslation": "Показати переклад"
+        },
         "role": {
           "switchCta": "Змінити роль",
           "chooseTitle": "Виберіть роль",
