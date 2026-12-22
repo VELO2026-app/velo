@@ -56,6 +56,9 @@
 | `platform/browser-login.ts` | Вход в браузере: метка браузера, разбор возврата из Telegram    |
 | `platform/session-token.ts` | Носитель токена: localStorage вне Telegram, sessionStorage в нём |
 | `platform/zoom-sdk.ts`   | Zoom внутри приложения (Meeting SDK, client view, Стендалон Ф4): ленивая загрузка, `init`/`join`, выход через `leaveUrl` |
+| `platform/meet-lib.ts`   | Библиотека звонков meet: ленивая загрузка, узкие типы, хранилище в памяти. Версия следует за сервером meet (FE-197) |
+| `platform/meet-media.ts` | Камера, микрофон и динамик этого устройства для звонка meet        |
+| `platform/meet-call.ts`  | Одна сессия звонка meet: события библиотеки → факты нашего экрана  |
 | `platform/index.ts`      | Автодетект: `window.Telegram?.WebApp` → telegram, иначе standalone |
 
 Интерфейс `Platform`:
@@ -84,6 +87,12 @@ interface Platform {
 VELO -- экран практики берёт у сервера параметры `POST /practices/{id}/zoom/sdk-join`
 и передаёт их Meeting SDK (`platform/zoom-sdk.ts`). `cameraBlockedByHost()` --
 подсказка «Чтобы включить камеру, откройте VELO с рабочего стола» в Telegram на iOS.
+
+Сессия с `platform: "meet"` идёт в нашем экране звонка (`views/user/meetCall/MeetCall.vue`, FE-197):
+проверка камеры и микрофона → вход (`POST /practices/{id}/meet/entry`, новый на каждый вход и
+переподключение, не хранится и не логируется) → ожидание ведущего → звонок. Что делать дальше,
+решает одно место, `composables/useMeetCall.ts`; устройства ведёт `composables/useMeetMedia.ts`.
+Тексты экрана живут только в пакетах брендов (`locales/brand-keys.json`).
 
 ### 1.3. Структура проекта
 
@@ -184,7 +193,7 @@ frontend/
 /user/practices/:id         → PracticeDetailView         (name: practice-detail)
 /user/masters/:id           → MasterPublicView           (name: user-master-public)
 /user/booking-confirmed/:practiceId → BookingConfirmedView (activeTab: Календарь)
-/user/practice-live/:practiceId → PracticeLiveView      (name: practice-live -- экран 14, live-сессия + Zoom)
+/user/practice-live/:practiceId → PracticeLiveView      (name: practice-live -- экран 14, live-сессия: Zoom или звонок meet)
 /user/bookings              → MyBookingsView
 /user/ai-summary            → AiSummaryView              (name: user-ai-summary -- экран 16, заглушка, ждёт AI-бэк юзера)
 /user/checkin/:practiceId   → CheckinView
@@ -424,7 +433,7 @@ user/master; admin → все три; обычный юзер → пусто/н�
 | ------------------------ | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 10/11 Dashboard          | `views/user/UserDashboardView.vue`                           | белые карточки `--velo-bg-card-solid`, алерты, карточка ближайшей практики, AI-блок (тоггл Неделя/Месяц + mood). `nearestIsLive` + `openNearest()`: live → practice-live, иначе practice-detail. `[FE-11]` колокольчик уведомлений — 5-й кнопкой в таб-доке user-зоны (`UserShell.tabs`; `TabItem.badge` → точка-присутствие 10px с белым кольцом 1px в `VTabBar`, эксперимент владельца): точка только при `unread > 0` из `stores/notifications.ts` (refresh на mount шелла; инбокс применяет серверный бейдж после load/mark-read/mark-all; цифры-счётчика нет по решению владельца), тап → `user-inbox` (`UserInboxView`); на самом дашборде колокольчика нет. `[FE-12]` диплинки живут в `UserInboxView`: тап = отметить прочитанным + переход (`open_thread` → `user-chat` прямо в диалог, `open_practice`/`confirm_waitlist` → `practice-detail`, `open_feedback`/`open_wallet` → свои экраны, `msg.*` без action → список сообщений); слайдер Все/Сообщения/Мероприятия/Другое — все вкладки видны сразу, без прокрутки (`VSegmentTrack fit`)                                                                                                                                                                                                                                                                                                                                                           |
 | 12/13 Check-in + Success | `views/user/CheckinView.vue` (+ `shared/FormShell.vue`)      | mood-лица `IconMood*`, success `IconCheck`. `onBack()` → `router.back()` (фикс петли 12↔15)                                                                                                                                                                                                                                                                                                                                                    |
-| 14 Practice-Live         | `views/user/PracticeLiveView.vue`                            | Zoom внутри VELO (Meeting SDK, Ф4): по ответу `zoom/resolve` -- «Войти» (ученик, `sdk-join` -> SDK), «Начать» (мастер-владелец), «Вы не записаны» + «К практике» (гость), честные состояния; «Check-in», «Покинуть» -- только ученику; подсказка про камеру в Telegram iOS. Выход -- `leaveUrl`: ученик -> отзыв, мастер -> его главная. Достижим из дашбордов ученика и мастера |
+| 14 Practice-Live         | `views/user/PracticeLiveView.vue`                            | Zoom внутри VELO (Meeting SDK, Ф4): по ответу `zoom/resolve` -- «Войти» (ученик, `sdk-join` -> SDK), «Начать» (мастер-владелец), «Вы не записаны» + «К практике» (гость), честные состояния; «Check-in», «Покинуть» -- только ученику; подсказка про камеру в Telegram iOS. Выход -- `leaveUrl`: ученик -> отзыв, мастер -> его главная. Достижим из дашбордов ученика и мастера. Сессия на meet (FE-197): те же кнопки открывают `views/user/meetCall/MeetCall.vue` поверх экрана (проверка камеры, ожидание ведущего, звонок, итог), после звонка те же два экрана |
 | 15 Practice Detail       | `views/user/PracticeDetailView.vue`                          | каталог + booked + бронь (после Батча 6 — единый экран). Hero/master в `PracticeHeroCard`/`MasterCard`. Поглотил бывший «Бронирование» (экран 18): строка «Статус» (`VBadge` по `myAnyBooking` — любой статус, вкл. cancelled/no_show) и кнопка «Zoom» внизу экрана (FE-413: подтверждённая бронь, пока практика не закончилась; ведёт на `practice-live`). Заголовок «Моя практика» при любой брони; «Забронировать» скрыт для attended/no_show. `myBooking`/`booked` (активные статусы) и check-in/feedback не тронуты |
 | 16 AI-summary            | `views/user/AiSummaryView.vue`                               | честная заглушка "в разработке" (`IconBrain`). Персонального AI-саммари юзера на бэке НЕТ                                                                                                                                                                                                                                                                                                                                                      |
 | 17 My reservations       | `views/user/MyBookingsView.vue` (+ `shared/BookingCard.vue`) | две секции Предстоящие/Прошедшие. Деление по правилу B (24ч-потолок + статус completed/cancelled, как дашборд), реактивный clock 60с. Бейдж "В эфире" приоритетнее today/tomorrow; live сортируются вверх (`upcomingRank`). Даты в TZ зрителя (`calendarDate(d, tz)` ← `useViewerTimezone`). Тап ведёт на `practice-detail` по `practice_id` (Батч 6)                                                                                          |

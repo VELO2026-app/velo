@@ -71,6 +71,15 @@ allowBuilds:
 # no-invalid-position-declaration: every inline style="..." in a template is
 # reported as a root-level declaration (23 false errors). Forcing one copy
 # fixes it; the floor is the version that was current when this was found.
+#
+# FE-197, the call library of meet. frontend/package.json takes lib-jitsi-meet
+# from its official GitHub release (npm holds only a third party's old build);
+# the lockfile pins its integrity. We import the self-contained UMD file
+# (dist/umd), which already carries all 15 dependencies, so none is installed:
+# `-` drops a dependency. strophe.js among them is a URL dependency of a
+# dependency, which pnpm refuses anyway (blockExoticSubdeps). The version moves
+# together with the meet server, by hand: after a bump compare this list with
+# the package's `dependencies`.
 overrides:
   serialize-javascript: 7.1.3
   postcss: ^8.5.32
@@ -78,3 +87,18 @@ overrides:
   'js-beautify>glob': ^14.0.6
   'editorconfig>minimatch': ^11.0.10
   '@typescript-eslint/typescript-estree@~8.56.0>minimatch': ^11.0.10
+  'lib-jitsi-meet>@jitsi/js-utils': '-'
+  'lib-jitsi-meet>@jitsi/logger': '-'
+  'lib-jitsi-meet>@jitsi/precall-test': '-'
+  'lib-jitsi-meet>@jitsi/rtcstats': '-'
+  'lib-jitsi-meet>@testrtc/watchrtc-sdk': '-'
+  'lib-jitsi-meet>async-es': '-'
+  'lib-jitsi-meet>base64-js': '-'
+  'lib-jitsi-meet>current-executing-script': '-'
+  'lib-jitsi-meet>emoji-regex': '-'
+  'lib-jitsi-meet>jwt-decode': '-'
+  'lib-jitsi-meet>lodash-es': '-'
+  'lib-jitsi-meet>sdp-transform': '-'
+  'lib-jitsi-meet>strophe.js': '-'
+  'lib-jitsi-meet>uuid': '-'
+  'lib-jitsi-meet>webrtc-adapter': '-'

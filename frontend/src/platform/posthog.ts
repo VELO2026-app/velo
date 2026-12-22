@@ -23,9 +23,9 @@
 //   - the attributes of an element that may hold a name (`title`,
 //     `aria-label`, `href`, `data-*` ...): a recording keeps only those that
 //     draw the layout (maskAttribute), autocapture keeps none;
-//   - Zoom: nothing at all leaves while the meeting holds the page
-//     (MEETING_CLASS on <html>, platform/zoom-sdk.ts): no recording, no taps,
-//     no heatmap points; its root is blocked in any case;
+//   - a meeting, on Zoom or on meet: nothing at all leaves while it holds the
+//     page (MEETING_CLASS on <html>, platform/zoom-sdk.ts; MEET_CALL_CLASS,
+//     platform/dom.ts): no recording, no taps, no heatmap points;
 //   - the address's query and fragment (a Telegram launch carries the
 //     person's data in the fragment, a screen may carry a name in the query,
 //     a sign-in link its code): every URL that leaves -- a value or the key
@@ -53,6 +53,7 @@ import type { CaptureResult, PostHogConfig } from 'posthog-js'
 import type { AnalyticsPersonSource } from './analytics'
 import type { PosthogTarget } from './instance'
 import { host } from './host'
+import { MEET_CALL_CLASS } from './dom'
 import { MEETING_CLASS } from './zoom-sdk'
 
 /** Marks a block whose content a recording never has (posthog-js's own class). */
@@ -294,7 +295,7 @@ export interface PosthogDriver {
   dropHeatmapPoints(): void
 }
 
-/** Where follow() learns that a Zoom meeting holds the page. */
+/** Where follow() learns that a meeting holds the page. */
 export interface MeetingWatch {
   /** True while the meeting holds the page. */
   active(): boolean
@@ -302,11 +303,12 @@ export interface MeetingWatch {
   observe(changed: () => void): void
 }
 
-/** The meeting as platform/zoom-sdk.ts marks it: MEETING_CLASS on <html>. */
+/** The meeting as its screen marks it on <html>: MEETING_CLASS (Zoom), MEET_CALL_CLASS (meet). */
 function hostMeetingWatch(): MeetingWatch {
   const root = host.document.documentElement
   return {
-    active: () => root.classList.contains(MEETING_CLASS),
+    active: () =>
+      root.classList.contains(MEETING_CLASS) || root.classList.contains(MEET_CALL_CLASS),
     observe: (changed) => {
       new MutationObserver(changed).observe(root, { attributes: true, attributeFilter: ['class'] })
     },
@@ -315,12 +317,12 @@ function hostMeetingWatch(): MeetingWatch {
 
 /**
  * The gate of sending: shut while the account in the app has a role that is
- * not recorded (any but `user` and `master`), and while a Zoom meeting holds
+ * not recorded (any but `user` and `master`), and while a meeting holds
  * the page (its taps and heatmap points never leave). Read live, at the
  * moment each event leaves. A signed-out visitor passes, anonymous.
  *
  * @param person - the signed-in person, read reactively
- * @param meeting - whether Zoom holds the page
+ * @param meeting - whether a meeting holds the page
  */
 export function sendGate(person: AnalyticsPersonSource, meeting: MeetingWatch): SendGate {
   return {
@@ -338,7 +340,7 @@ export function sendGate(person: AnalyticsPersonSource, meeting: MeetingWatch): 
  *
  * @param driver - PostHog
  * @param person - the signed-in person, read reactively
- * @param meeting - whether Zoom holds the page
+ * @param meeting - whether a meeting holds the page
  */
 export function follow(
   driver: PosthogDriver,
