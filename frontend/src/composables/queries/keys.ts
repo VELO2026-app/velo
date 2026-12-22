@@ -120,6 +120,8 @@ export const keys = {
     /** `GET /masters/me/reviews?attention=true&period=` -- the needs-attention reviews of one calendar period. */
     attentionReviews: (period: 'week' | 'month' | 'quarter') =>
       ['masters', 'me', 'reviews', 'attention', period] as const,
+    /** `GET /masters/me/documents` -- my education documents, drafts included. */
+    documents: () => ['masters', 'me', 'documents'] as const,
     /** Prefix of every master's public page (an admin's edit reaches them). */
     publicAll: () => ['masters', 'public'] as const,
     /** `GET /masters/{id}` -- a master's public page. */

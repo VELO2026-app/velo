@@ -140,6 +140,8 @@ export interface RequestOptions {
    * otherwise), never with ApiTimeoutError.
    */
   signal?: AbortSignal
+  /** The answer is a file: resolve with its Blob. A refusal is still read as JSON. */
+  blob?: boolean
 }
 
 // -- Token management (separate from Pinia to avoid circular imports) --
@@ -307,7 +309,7 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
 
   let data: unknown
   try {
-    data = await response.json()
+    data = await (options.blob && response.ok ? response.blob() : response.json())
   } catch {
     if (signal?.aborted) throw abortReason(signal)
     throw withRequestId(

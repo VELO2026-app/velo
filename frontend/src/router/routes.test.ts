@@ -193,6 +193,7 @@ describe('route table: access requirements (meta.requires, router/guards.ts)', (
       'master-security',
       'master-notifications',
       'master-timezone',
+      'master-education',
       'master-support',
       'master-messages',
       'master-chat',

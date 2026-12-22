@@ -114,6 +114,15 @@
           >
             <template #icon><IconGlobe :size="20" /></template>
           </VMenuRow>
+          <!-- FE-405: where the instance asks masters for the documents. With
+               the setting off the profile is as it was. -->
+          <VMenuRow
+            v-if="settings.education_document_required"
+            :label="t('education.title')"
+            @click="onEducation"
+          >
+            <template #icon><IconFile :size="20" /></template>
+          </VMenuRow>
         </div>
       </div>
 
@@ -183,10 +192,12 @@ import {
   IconFinance,
   IconBell,
   IconGlobe,
+  IconFile,
   IconSupport,
   IconLogout,
   IconLock,
 } from '@/components/icons'
+import { useAppSettings } from '@/composables/queries/appSettings'
 import { useMasterProfile } from '@/composables/queries/master'
 import { useAuthStore } from '@/stores/auth'
 import { getChatUnreadSummary } from '@/api/chats'
@@ -207,6 +218,7 @@ const { profile: masterProfile } = useMasterProfile(() => authStore.role === 'ma
 const paymentsEnabled = isOptionEnabled('payments')
 // FE-281: the «login_email» instance option owns the sign-in and security row.
 const loginEmailEnabled = isOptionEnabled('login_email')
+const settings = useAppSettings()
 
 const displayName = computed(
   () =>
@@ -275,6 +287,9 @@ function onNotifications(): void {
 }
 function onTimezoneSettings(): void {
   void router.push({ name: 'master-timezone' })
+}
+function onEducation(): void {
+  void router.push({ name: 'master-education' })
 }
 function onSupport(): void {
   void router.push({ name: 'master-support' })

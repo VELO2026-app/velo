@@ -525,7 +525,9 @@ for (const [file, refs] of refsByFile) {
   const zones = new Map()
   for (const ref of refs) {
     const zone = zoneOfRoot.get(ref.split('.')[0])
-    if (zone) zones.set(zone, [...(zones.get(zone) ?? []), ref])
+    // A brand key comes with the instance's texts package, which is merged over
+    // every catalog and waits for no zone (applyInstanceOverrides).
+    if (zone && !brandKeys.has(ref)) zones.set(zone, [...(zones.get(zone) ?? []), ref])
   }
   for (const [zone, keys] of zones) {
     if (mayRead(file, zone)) continue

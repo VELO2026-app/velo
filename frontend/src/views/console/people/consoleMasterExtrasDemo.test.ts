@@ -50,6 +50,8 @@ import '@/components/console/people/MasterPracticesTab.vue'
 
 vi.mock('@/api/admin')
 vi.mock('@/api/taxonomy')
+// The education documents card asks whether the instance wants them (FE-406): no answer.
+vi.mock('@/api/adminSettings', () => ({ getAdminSettings: () => new Promise(() => {}) }))
 vi.mock('@/api/topics', () => ({ getAdminTopics: vi.fn(async () => ({ topics: [] })) }))
 // The profile form reads the instance's settings (BE-393): no answer, the start values hold.
 vi.mock('@/api/settings', () => ({ getAppSettings: () => new Promise(() => {}) }))

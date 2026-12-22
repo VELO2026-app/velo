@@ -269,6 +269,7 @@ const ADMIN_EXPECTED: Record<AdminMutationName, Domain[]> = {
     'schoolLists',
     'masterPublic',
   ],
+  changeMasterDocuments: ['adminMaster', 'masterPublic'],
   editMasterFields: [
     'adminMasters',
     'adminMaster',

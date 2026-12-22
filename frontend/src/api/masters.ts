@@ -10,6 +10,8 @@
 //   GET    /api/v1/masters/me/documents    -- my education documents (BE-137)
 //   POST   /api/v1/masters/me/documents    -- upload one, a draft until I apply
 //   DELETE /api/v1/masters/me/documents/{id}  -- delete a draft
+//   GET    /api/v1/masters/me/documents/{id}/file    -- the file of mine
+//   GET    /api/v1/masters/{id}/documents/{id}/file  -- a verified one, for a client
 //   GET    /api/v1/masters/me              -- my master profile (role=master)
 //   GET    /api/v1/masters/me/practices    -- my practices list (role=master)
 //   PATCH  /api/v1/masters/me/bio          -- the About text of my master profile (BE-391)
@@ -68,7 +70,17 @@ export interface DocumentCaption {
 }
 
 /** A 10 MB scan over a phone's link does not fit the default 15 seconds. */
-const UPLOAD_TIMEOUT_MS = 120_000
+export const DOCUMENT_TIMEOUT_MS = 120_000
+
+/** The multipart form of an upload: the caption's fields and the file. */
+export function documentForm(file: File, caption: DocumentCaption): FormData {
+  const body = new FormData()
+  body.append('title', caption.title)
+  body.append('institution', caption.institution)
+  body.append('year', String(caption.year))
+  body.append('file', file)
+  return body
+}
 
 /** My education documents with their statuses, drafts included (BE-137). */
 export function getMyDocuments(): Promise<MasterDocumentListResponse> {
@@ -84,14 +96,30 @@ export function uploadMyDocument(
   file: File,
   caption: DocumentCaption,
 ): Promise<MasterDocumentResponse> {
-  const body = new FormData()
-  body.append('title', caption.title)
-  body.append('institution', caption.institution)
-  body.append('year', String(caption.year))
-  body.append('file', file)
   return api.request<MasterDocumentResponse>('POST', '/api/v1/masters/me/documents', {
-    body,
-    timeoutMs: UPLOAD_TIMEOUT_MS,
+    body: documentForm(file, caption),
+    timeoutMs: DOCUMENT_TIMEOUT_MS,
+  })
+}
+
+/** The file of a document of mine, whatever its status (BE-137). */
+export function getMyDocumentFile(documentId: string): Promise<Blob> {
+  return api.request<Blob>('GET', path`/api/v1/masters/me/documents/${documentId}/file`, {
+    blob: true,
+    timeoutMs: DOCUMENT_TIMEOUT_MS,
+  })
+}
+
+/**
+ * The file of a master's verified document, for a client (BE-338).
+ *
+ * @throws ApiResponseError -- 404 `document_not_found` for every document a
+ *   client may not see: not verified, taken back, the setting off.
+ */
+export function getPublicDocumentFile(masterId: string, documentId: string): Promise<Blob> {
+  return api.request<Blob>('GET', path`/api/v1/masters/${masterId}/documents/${documentId}/file`, {
+    blob: true,
+    timeoutMs: DOCUMENT_TIMEOUT_MS,
   })
 }
 

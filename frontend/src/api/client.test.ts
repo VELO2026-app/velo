@@ -394,6 +394,25 @@ describe('api.request options: timeoutMs and signal (FE-157)', () => {
     expect(init.headers).toEqual({ Authorization: 'Bearer tok_1' })
   })
 
+  it('blob: the answer is the file; a refusal still brings its code (FE-405)', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('%PDF-', { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'document_not_found', message: 'x' }), {
+          status: 404,
+        }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const file = await api.request<Blob>('GET', '/file', { blob: true })
+    expect(await file.text()).toBe('%PDF-')
+    await expect(api.request('GET', '/file', { blob: true })).rejects.toMatchObject({
+      status: 404,
+      code: 'document_not_found',
+    })
+  })
+
   it('timeoutMs replaces the default 15 seconds', async () => {
     vi.useFakeTimers()
     hangingFetch()
