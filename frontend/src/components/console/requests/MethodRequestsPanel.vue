@@ -15,10 +15,9 @@
   list and the moderation badge at once; then the queue, the badge, the
   master and the catalog read again.
 
-  A request may carry the master's comment and a `document` (BE-258). The
-  document is not shown yet: only a demo build shows a file, an invented one
-  (MethodChangeEvidence, api/adminModeration.ts, FE-271). A role that
-  only views Moderation (FE-371, demo builds) reads the requests without the decisions.
+  A request may carry the master's comment and an education document (BE-258),
+  which opens from here (MethodChangeEvidence, FE-518). A role that only views
+  Moderation (FE-371, demo builds) reads the requests without the decisions.
 -->
 
 <template>

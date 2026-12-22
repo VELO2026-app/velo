@@ -1010,8 +1010,7 @@
       "reason": "Причина жалобы",
       "anyReason": "Все причины",
       "comment": "Комментарий мастера",
-      "attachment": "Вложение",
-      "attachmentSize": "{size} МБ"
+      "attachment": "Вложение"
     },
     "support": {
       "tabs": {
