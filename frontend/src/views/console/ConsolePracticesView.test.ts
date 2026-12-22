@@ -76,7 +76,7 @@ function newestFirst(count: number): AdminPracticeListItem[] {
   })
 }
 
-type Scope = 'all' | 'upcoming' | 'past'
+type Scope = 'all' | 'upcoming' | 'past' | 'draft'
 /** The backend: each scope's practices, newest first. */
 let server: Record<Scope, AdminPracticeListItem[]>
 
@@ -150,7 +150,7 @@ beforeEach(() => {
   width.medium = false
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
-  server = { upcoming: newestFirst(2), past: newestFirst(2), all: newestFirst(2) }
+  server = { upcoming: newestFirst(2), past: newestFirst(2), all: newestFirst(2), draft: [] }
   vi.mocked(adminApi.getAdminPractices)
     .mockReset()
     .mockImplementation(async (scope = 'all', limit = 20, offset = 0) => ({
@@ -225,7 +225,7 @@ describe('ConsolePracticesView', () => {
     // The active tab carries the answer's total; the others do not know theirs.
     expect(
       Array.from(host?.querySelectorAll('[role="tab"]') ?? []).map((el) => el.textContent?.trim()),
-    ).toEqual(['Предстоящие · 2', 'Прошедшие', 'Все'])
+    ).toEqual(['Предстоящие · 2', 'Прошедшие', 'Все', 'Черновики'])
   })
 
   it('pages the upcoming scope from the end: page 1 is the nearest, the last page the farthest', async () => {
@@ -299,6 +299,63 @@ describe('ConsolePracticesView', () => {
     })
     await flush()
     expect(rowTitles()).toEqual(['Прошлая практика'])
+  })
+
+  describe('the drafts of the masters (FE-506, BE-404)', () => {
+    /** A draft as the API lists it: its status is `draft`, not upcoming or past. */
+    function draft(n: number): AdminPracticeListItem {
+      return practice({ id: `d_${n}`, title: `Черновик ${n}`, status: 'draft' })
+    }
+
+    it('a tab lists them, as the API does, newest created first, and a row opens the draft', async () => {
+      server.draft = [draft(3), draft(2), draft(1)]
+      await mount()
+
+      tab('Черновики').click()
+      await flush()
+
+      expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('draft', 20, 0)
+      expect(router.currentRoute.value.query).toEqual({ scope: 'draft' })
+      // Not turned around like the upcoming scope: the API's order is the order of creation.
+      expect(rowTitles()).toEqual(['Черновик 3', 'Черновик 2', 'Черновик 1'])
+      expect(tab('Черновики · 3').getAttribute('aria-selected')).toBe('true')
+
+      host?.querySelectorAll<HTMLElement>('[data-testid="console-table-row"]')[2]?.click()
+      await flush()
+      expect(router.currentRoute.value.name).toBe('console-practices-detail')
+      expect(router.currentRoute.value.params.id).toBe('d_1')
+    })
+
+    it('are paged as the API lists them: a page button loads its offset', async () => {
+      server.draft = Array.from({ length: 45 }, (_, i) => draft(45 - i))
+      await mount('/admin/practices?scope=draft')
+
+      expect(summary()).toBe('Показано 1–20 из 45')
+      pageButton(2)?.click()
+      await flush()
+
+      expect(adminApi.getAdminPractices).toHaveBeenLastCalledWith('draft', 20, 20)
+      expect(router.currentRoute.value.query).toEqual({ scope: 'draft', page: '2' })
+      expect(rowTitles()[0]).toBe('Черновик 25')
+    })
+
+    it('none says so in its own words, not that there are no practices', async () => {
+      await mount('/admin/practices?scope=draft')
+
+      expect(host?.textContent).toContain('Черновиков пока нет')
+      expect(host?.textContent).not.toContain('Практик здесь пока нет')
+    })
+
+    it('are not on the other tabs', async () => {
+      server.draft = [draft(1)]
+      await mount()
+
+      expect(rowTitles()).toEqual(['Практика 1', 'Практика 2'])
+      expect(vi.mocked(adminApi.getAdminPractices).mock.calls.map(([scope]) => scope)).toEqual([
+        'upcoming',
+        'upcoming',
+      ])
+    })
   })
 
   it('one page of results: the summary, no page buttons', async () => {

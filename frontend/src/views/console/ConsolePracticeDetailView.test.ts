@@ -33,7 +33,12 @@ import { useAuthStore } from '@/stores/auth'
 import type { ServiceKindResponse } from '@/api/serviceKinds'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
 import { ApiResponseError } from '@/api/client'
-import type { AdminPracticeDetailResponse, AdminRosterEntry, PracticeResponse } from '@/api/types'
+import type {
+  AdminPracticeDetailResponse,
+  AdminRosterEntry,
+  GroupListResponse,
+  PracticeResponse,
+} from '@/api/types'
 
 vi.mock('@/api/admin')
 // The kinds of the catalog (FE-396); the practice's own and the admin's change of it.
@@ -161,6 +166,26 @@ function recordOf(overrides: Partial<PracticeResponse> = {}): PracticeResponse {
     updated_at: null,
     currency: 'PLN',
     ...overrides,
+  }
+}
+
+/**
+ * The master's groups as the admin's route lists them (BE-404): the two every
+ * master has, the master's own (`g_1`, `g_2`, ...) between them. The own
+ * groups are as many as the names given.
+ */
+function groupsOf(...own: string[]): GroupListResponse {
+  return {
+    items: [
+      { id: 'students', kind: 'students', name: 'Ученики', members_count: 4 },
+      ...own.map((name, i) => ({
+        id: `g_${i + 1}`,
+        kind: 'custom' as const,
+        name,
+        members_count: 2,
+      })),
+      { id: 'deleted', kind: 'deleted', name: 'Удалённые', members_count: 1 },
+    ],
   }
 }
 
@@ -316,6 +341,10 @@ beforeEach(() => {
   vi.mocked(actsApi.getMasterStudentsForAdmin)
     .mockReset()
     .mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 })
+  // A new answer on every read, as the wire gives.
+  vi.mocked(actsApi.getMasterGroupsForAdmin)
+    .mockReset()
+    .mockImplementation(async () => groupsOf('Утро', 'Вечер'))
   vi.mocked(actsApi.previewAudienceForMaster).mockReset()
   vi.mocked(actsApi.cancelPracticeForMaster).mockReset()
   vi.mocked(actsApi.deletePracticeForMaster).mockReset().mockResolvedValue()
@@ -1209,9 +1238,9 @@ describe('ConsolePracticeDetailView: service kind', () => {
 })
 
 describe('ConsolePracticeDetailView: edit, cancel, delete (FE-492)', () => {
-  /** Serve the record; a later change of it is what the next read answers. */
+  /** Serve the record, a new object on every read; a later change of it is what the next read answers. */
   function serveRecord(record: PracticeResponse): void {
-    vi.mocked(actsApi.getAdminPracticeRecord).mockResolvedValue(record)
+    vi.mocked(actsApi.getAdminPracticeRecord).mockImplementation(async () => ({ ...record }))
   }
   function upcoming(): void {
     vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
@@ -1328,6 +1357,30 @@ describe('ConsolePracticeDetailView: edit, cancel, delete (FE-492)', () => {
     expect(toastError).not.toHaveBeenCalled()
   })
 
+  it('a draft is not a finished practice, whatever its date says: no attendance figures', async () => {
+    // The detail says "past" of a draft by its date; only the record says "draft".
+    vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+      detail({ status: 'past', booked: 0, attended: 0, roster: [] }),
+    )
+    serveRecord(recordOf({ status: 'draft', scheduled_at: '2026-03-02T07:00:00Z' }))
+    await mount()
+
+    expect(stateText()).toBe('Черновик')
+    expect(statValues()).toEqual({ Записано: '0', Свободно: '15' })
+  })
+
+  it('deleting a draft after a deep link goes to the drafts of the list', async () => {
+    upcoming()
+    serveRecord(recordOf({ status: 'draft' }))
+    await mount()
+
+    await click(act('delete'))
+    await click(dialogButton('Удалить'))
+
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('console-practices'))
+    expect(router.currentRoute.value.query).toEqual({ scope: 'draft' })
+  })
+
   it('a finished or a cancelled practice offers nothing', async () => {
     serveRecord(recordOf({ status: 'cancelled' }))
     await mount()
@@ -1351,20 +1404,34 @@ describe('ConsolePracticeDetailView: edit, cancel, delete (FE-492)', () => {
     )
   })
 
-  it('a role that only views the practices reads no record and has no acts', async () => {
+  it('a role that only views the practices reads the record for its status, and has no acts', async () => {
     // The role's levels come with the demo build.
     vi.stubGlobal('__FINANCE_DEMO__', true)
     mockRoleLevels({ practices: 'view' })
     upcoming()
+    serveRecord(recordOf({ status: 'draft' }))
     await mount()
     await roleLevelsReceived()
     await flush()
-    vi.mocked(actsApi.getAdminPracticeRecord).mockClear()
-    await refetchInBackground(adminKeys.practiceAll())
 
-    expect(actsApi.getAdminPracticeRecord).not.toHaveBeenCalled()
+    expect(actsApi.getAdminPracticeRecord).toHaveBeenCalledWith('p_1')
+    expect(stateText()).toBe('Черновик')
     expect(act('edit')).toBeNull()
-    expect(act('cancel')).toBeNull()
+    expect(act('delete')).toBeNull()
+  })
+
+  it('a role that only views the practices is not offered to load the acts again', async () => {
+    vi.stubGlobal('__FINANCE_DEMO__', true)
+    mockRoleLevels({ practices: 'view' })
+    upcoming()
+    vi.mocked(actsApi.getAdminPracticeRecord).mockImplementation(() =>
+      Promise.reject(new Error('down')),
+    )
+    await mount()
+    await roleLevelsReceived()
+    await flush()
+
+    expect(host?.querySelector('[data-testid="practice-acts-retry"]')).toBeNull()
   })
 
   it('a failed read of the record is told once and can be asked again', async () => {
@@ -1512,18 +1579,248 @@ describe('ConsolePracticeDetailView: edit, cancel, delete (FE-492)', () => {
     })
   })
 
-  it('a stored «specific groups» audience is named and kept by a save of other fields', async () => {
-    upcoming()
-    serveRecord(recordOf({ audience_kind: 'groups', audience_group_names: ['Утро'] }))
-    vi.mocked(actsApi.editPracticeForMaster).mockResolvedValue(recordOf())
-    await mount()
-    await openEdit()
-    expect(form()?.textContent).toContain('Только группы: Утро')
+  describe('the master’s groups (FE-506, BE-404)', () => {
+    /** The groups of the audience block, in the order drawn, with whether each is chosen. */
+    const chips = (): [string, boolean][] =>
+      Array.from(audienceBlock()?.querySelectorAll<HTMLElement>('.v-chip') ?? []).map((chip) => [
+        chip.textContent?.trim() ?? '',
+        chip.classList.contains('v-chip--active'),
+      ])
+    const chip = (name: string): HTMLElement | undefined =>
+      Array.from(audienceBlock()?.querySelectorAll<HTMLElement>('.v-chip') ?? []).find(
+        (el) => el.textContent?.trim() === name,
+      )
+    /** A practice stored for the groups of the master named. */
+    function forGroups(...names: string[]): PracticeResponse {
+      return recordOf({ audience_kind: 'groups', audience_group_names: names })
+    }
 
-    await type('Название', 'Вечерняя')
-    await save()
+    it('a stored «specific groups» audience shows its groups chosen and is kept by a save of other fields', async () => {
+      upcoming()
+      serveRecord(forGroups('Утро'))
+      vi.mocked(actsApi.editPracticeForMaster).mockResolvedValue(recordOf())
+      await mount()
+      await openEdit()
 
-    expect(actsApi.editPracticeForMaster).toHaveBeenCalledWith('p_1', { title: 'Вечерняя' })
+      // The groups are the master's, read by the admin's route.
+      expect(actsApi.getMasterGroupsForAdmin).toHaveBeenCalledWith('u_master')
+      expect(chips()).toEqual([
+        ['Утро', true],
+        ['Вечер', false],
+      ])
+
+      await type('Название', 'Вечерняя')
+      await save()
+
+      expect(actsApi.editPracticeForMaster).toHaveBeenCalledWith('p_1', { title: 'Вечерняя' })
+      expect(actsApi.previewAudienceForMaster).not.toHaveBeenCalled()
+    })
+
+    it('another group chosen is checked by its id, and sent', async () => {
+      upcoming()
+      serveRecord(forGroups('Утро'))
+      vi.mocked(actsApi.previewAudienceForMaster).mockResolvedValue({ stranded_count: 0 })
+      vi.mocked(actsApi.editPracticeForMaster).mockResolvedValue(forGroups('Утро', 'Вечер'))
+      await mount()
+      await openEdit()
+
+      await click(chip('Вечер'))
+      await save()
+
+      const audience = { audience_kind: 'groups', group_ids: ['g_1', 'g_2'] }
+      expect(actsApi.previewAudienceForMaster).toHaveBeenCalledWith('p_1', audience)
+      expect(actsApi.editPracticeForMaster).toHaveBeenCalledWith('p_1', audience)
+    })
+
+    it('a public practice is given to groups: none chosen is refused, one chosen is sent', async () => {
+      upcoming()
+      serveRecord(recordOf())
+      vi.mocked(actsApi.previewAudienceForMaster).mockResolvedValue({ stranded_count: 0 })
+      vi.mocked(actsApi.editPracticeForMaster).mockResolvedValue(forGroups('Вечер'))
+      await mount()
+      await openEdit()
+
+      await click(radio(openForm(), 'Конкретные группы'))
+      expect(chips()).toEqual([
+        ['Утро', false],
+        ['Вечер', false],
+      ])
+      await save()
+      expect(audienceBlock()?.textContent).toContain('Выберите хотя бы одну группу')
+      expect(actsApi.editPracticeForMaster).not.toHaveBeenCalled()
+
+      await click(chip('Вечер'))
+      await save()
+
+      expect(actsApi.editPracticeForMaster).toHaveBeenCalledWith('p_1', {
+        audience_kind: 'groups',
+        group_ids: ['g_2'],
+      })
+    })
+
+    it('the group of the master’s own called «Ученики» is the one chosen, the system group is not offered', async () => {
+      upcoming()
+      serveRecord(forGroups('Ученики'))
+      vi.mocked(actsApi.getMasterGroupsForAdmin).mockResolvedValue(groupsOf('Ученики', 'Вечер'))
+      vi.mocked(actsApi.previewAudienceForMaster).mockResolvedValue({ stranded_count: 0 })
+      vi.mocked(actsApi.editPracticeForMaster).mockResolvedValue(forGroups('Ученики', 'Вечер'))
+      await mount()
+      await openEdit()
+
+      expect(chips()).toEqual([
+        ['Ученики', true],
+        ['Вечер', false],
+      ])
+
+      await click(chip('Вечер'))
+      await save()
+
+      // `g_1` is the own group; the system one has the id `students`.
+      expect(actsApi.editPracticeForMaster).toHaveBeenCalledWith('p_1', {
+        audience_kind: 'groups',
+        group_ids: ['g_1', 'g_2'],
+      })
+    })
+
+    it.each<[string, Partial<PracticeResponse>]>([
+      [
+        'a «Личная»',
+        {
+          practice_type: 'one_on_one',
+          audience_kind: 'addressee',
+          addressee_user_id: 'u_one',
+          max_participants: 1,
+        },
+      ],
+      ['an occurrence of a series', { practice_type: 'series', parent_practice_id: 'p_root' }],
+      ['a school’s practice', { school_id: 's_1', school_name: 'Тихая вода' }],
+    ])('are not read for %s: its audience is not the master’s groups', async (_, stored) => {
+      upcoming()
+      serveRecord(recordOf(stored))
+      await mount()
+      await openEdit()
+
+      expect(actsApi.getMasterGroupsForAdmin).not.toHaveBeenCalled()
+    })
+
+    it('an occurrence of a series for groups saves other fields: its groups are the series’', async () => {
+      upcoming()
+      serveRecord(
+        recordOf({
+          practice_type: 'series',
+          parent_practice_id: 'p_root',
+          audience_kind: 'groups',
+          audience_group_names: ['Утро'],
+        }),
+      )
+      vi.mocked(actsApi.editPracticeForMaster).mockResolvedValue(recordOf())
+      await mount()
+      await openEdit()
+
+      await type('Название', 'Вечерняя')
+      await save()
+
+      expect(actsApi.editPracticeForMaster).toHaveBeenCalledWith('p_1', { title: 'Вечерняя' })
+    })
+
+    it('a failed read is an error in the picker; the other fields still save', async () => {
+      upcoming()
+      serveRecord(forGroups('Утро'))
+      vi.mocked(actsApi.getMasterGroupsForAdmin).mockImplementation(() =>
+        Promise.reject(new Error('down')),
+      )
+      vi.mocked(actsApi.editPracticeForMaster).mockResolvedValue(recordOf())
+      await mount()
+      await openEdit()
+
+      expect(chips()).toEqual([])
+      expect(audienceBlock()?.textContent).toContain('Ошибка загрузки')
+
+      // The groups were not read: the stored ones are not asked about.
+      await type('Название', 'Вечерняя')
+      await save()
+
+      expect(actsApi.editPracticeForMaster).toHaveBeenCalledWith('p_1', { title: 'Вечерняя' })
+    })
+
+    it('Retry reads the groups again', async () => {
+      upcoming()
+      serveRecord(forGroups('Утро'))
+      vi.mocked(actsApi.getMasterGroupsForAdmin).mockImplementationOnce(() =>
+        Promise.reject(new Error('down')),
+      )
+      await mount()
+      await openEdit()
+      expect(chips()).toEqual([])
+
+      await click(
+        Array.from(audienceBlock()?.querySelectorAll('button') ?? []).find(
+          (b) => b.textContent?.trim() === 'Повторить',
+        ),
+      )
+
+      expect(actsApi.getMasterGroupsForAdmin).toHaveBeenCalledTimes(2)
+      expect(chips()).toEqual([
+        ['Утро', true],
+        ['Вечер', false],
+      ])
+    })
+
+    it('a refetch over the groups shown that fails is told once; the groups stay', async () => {
+      upcoming()
+      serveRecord(forGroups('Утро'))
+      await mount()
+      await openEdit()
+      vi.mocked(actsApi.getMasterGroupsForAdmin).mockImplementation(() =>
+        Promise.reject(new Error('down')),
+      )
+
+      await refetchInBackground(adminKeys.masterGroups('u_master'))
+      await refetchInBackground(adminKeys.masterGroups('u_master'))
+
+      expect(toastError).toHaveBeenCalledTimes(1)
+      expect(toastError).toHaveBeenCalledWith('Не удалось загрузить группы')
+      expect(chips()).toEqual([
+        ['Утро', true],
+        ['Вечер', false],
+      ])
+    })
+
+    it('a background read that brings a new group keeps what was chosen', async () => {
+      upcoming()
+      serveRecord(forGroups('Утро'))
+      await mount()
+      await openEdit()
+      await click(chip('Вечер'))
+
+      vi.mocked(actsApi.getMasterGroupsForAdmin).mockImplementation(async () =>
+        groupsOf('Утро', 'Вечер', 'Ночь'),
+      )
+      await refetchInBackground(adminKeys.masterGroups('u_master'))
+
+      expect(chips()).toEqual([
+        ['Утро', true],
+        ['Вечер', true],
+        ['Ночь', false],
+      ])
+    })
+
+    it('a background read of the record that changes it keeps its groups chosen', async () => {
+      upcoming()
+      serveRecord(forGroups('Утро'))
+      await mount()
+      await openEdit()
+
+      // The record names its groups by name only: the ids are found again.
+      serveRecord({ ...forGroups('Утро'), title: 'Другое название' })
+      await refetchInBackground(adminKeys.practiceRecord('p_1'))
+
+      expect(titleValue()).toBe('Другое название')
+      expect(chips()).toEqual([
+        ['Утро', true],
+        ['Вечер', false],
+      ])
+    })
   })
 
   it('a «Личная» names its booked person from the roster and keeps them', async () => {
@@ -1812,6 +2109,21 @@ describe('ConsolePracticeDetailView: edit, cancel, delete (FE-492)', () => {
     expect(toastError).toHaveBeenCalledTimes(1)
     expect(toastError.mock.calls[0]?.[0]).not.toContain('Остальное сохранено')
     expect(form()).not.toBeNull()
+  })
+
+  it('a price refused for a booking meanwhile says so in words (BE-404)', async () => {
+    upcoming()
+    serveRecord(recordOf())
+    vi.mocked(actsApi.setPracticePriceForMaster).mockRejectedValue(
+      new ApiResponseError(400, 'Cannot change price with active bookings', 'active_bookings'),
+    )
+    await mount()
+    await openEdit()
+
+    await makePaid('25')
+    await save()
+
+    expect(toastError).toHaveBeenCalledWith('Цену нельзя изменить, пока есть записи')
   })
 
   it('a catalog refusal reads next to its field, not as a toast', async () => {

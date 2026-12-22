@@ -964,8 +964,8 @@
         "liveNow": "Now",
         "liveBadge": "Live",
         "zoomPreparing": "The Zoom entry is still being prepared",
-        "inMinutes": "in {n} min",
-        "inHours": "in {n} h",
+        "inMinutes": "in {n} min",
+        "inHours": "in {n} h",
         "findPractice": "Find a practice",
         "zoomFailed": "Failed to create the meeting — contact the master",
         "zoomUnavailable": "Zoom is unavailable"

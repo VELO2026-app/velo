@@ -181,6 +181,9 @@ export const ERROR_CODES = [
   'bad_request',
   'internal_error',
   'validation_error',
+  // FE-192: a 5xx refusal -- raised by auth for comms or Redis (502/503), and
+  // assigned by api/client.ts to any 5xx in FastAPI's `{detail}` shape.
+  'service_unavailable',
 ] as const
 
 /** A backend error code the errors catalog covers. */

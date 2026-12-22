@@ -326,6 +326,7 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
   // F-03: Backend has two error formats:
   //   VeloError (4xx):  { error: "bad_request", message: "Insufficient balance" }
   //   Pydantic 422:     { detail: [{ loc, msg, type }, ...] }
+  //   HTTPException:    { detail: "..." } (any status, 5xx included; FE-192)
   //
   // Normalise both to ApiResponseError with:
   //   .detail = human-readable string (for toast)
@@ -362,10 +363,26 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
     new ApiResponseError(
       response.status,
       suffixWithRequestId(detail, requestId),
-      'validation_error',
+      detailErrorCode(response.status),
       Array.isArray(rawDetail) ? rawDetail : undefined,
     ),
   )
+}
+
+/**
+ * The code of a `{detail}` refusal (FastAPI's own shape), by its HTTP status.
+ *
+ * @remarks
+ * FE-192: only a 422 is a refusal of what was typed. A 5xx with `detail`
+ * (an HTTPException such as core/comms.py's 502) means a service did not
+ * answer, so it takes `service_unavailable` (the code the backend's own
+ * VeloErrors use for the same case). Any other status keeps the default
+ * `unknown`: the caller's own fallback text is closer than either phrase.
+ */
+function detailErrorCode(status: number): string {
+  if (status === 422) return 'validation_error'
+  if (status >= 500) return 'service_unavailable'
+  return 'unknown'
 }
 
 /** Attach the response's request id to an error built from it (ApiResponseError.traceId). */

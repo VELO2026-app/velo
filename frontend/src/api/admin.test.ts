@@ -245,6 +245,11 @@ const CASES: Array<[name: string, call: Call, sent: Sent]> = [
     () => admin.getAdminPractices(),
     ['get', '/api/v1/admin/practices?scope=all&limit=20&offset=0'],
   ],
+  [
+    'the drafts of the masters, second page (BE-404)',
+    () => admin.getAdminPractices('draft', 20, 20),
+    ['get', '/api/v1/admin/practices?scope=draft&limit=20&offset=20'],
+  ],
   ['a practice', () => admin.getAdminPracticeDetail('p1'), ['get', '/api/v1/admin/practices/p1']],
   [
     'its Zoom attendance',

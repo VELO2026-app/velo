@@ -23,6 +23,13 @@
   status, and `?edit=1` puts the edit form in place of the card. Nobody acts on
   his own practice here (the server refuses): he does it as its master.
 
+  A draft (FE-506, BE-404) is found on the "Drafts" tab of the list. The detail
+  gives it a status by time, as if it were published (upcoming or past); only
+  the record says "draft", so a draft is not counted as a finished practice
+  (no attendance figures, no reviews) and a way back leads to the drafts. The
+  record is a read, so every role reads it, for the status; only a role that
+  manages the practices gets the acts.
+
   The participants tab is PracticeRosterCard (FE-358): the status of each
   booking, or, where the outcomes are decided, the client, the outcome and the
   cancellation, a filter by whether the session is charged for, and an
@@ -75,7 +82,7 @@
         @deleted="backToList"
       />
       <VButton
-        v-else-if="practice && recordFailed"
+        v-else-if="practice && recordFailed && manages('practices')"
         variant="outline"
         size="sm"
         data-testid="practice-acts-retry"
@@ -476,16 +483,19 @@ function minutes(n: number): string {
   return `${n} ${t('common.duration.min')}`
 }
 
-const isPast = computed(() => practice.value?.status === 'past')
-
 // -- Edit, cancel, delete (FE-492) --------------------------------------------
-// The record is read only for a role that manages the practices: it is what the
-// acts and the real status need, and the server refuses its write to anyone else.
+// The record is what the acts and the real status need. It is a read (BE-404),
+// so every role reads it for the status; the acts are for a role that manages
+// the practices (`actable`).
 const recordQuery = useQuery(() => ({
   ...adminPracticeRecordQuery(practiceId),
-  enabled: manages('practices') && !removing.value,
+  enabled: !removing.value,
 }))
 const record = computed(() => recordQuery.data.value ?? null)
+// The detail's status is by time, a draft's too: the record's one tells a draft,
+// which has not happened, past or not.
+const isDraft = computed(() => record.value?.status === 'draft')
+const isPast = computed(() => practice.value?.status === 'past' && !isDraft.value)
 const { failed: recordFailed } = screenQueryState(recordQuery)
 // Told only over a card shown: a practice that is not there is said by the card.
 onFailedRequest(recordQuery, (e) => {
@@ -501,9 +511,14 @@ const ownPractice = computed(
   () => record.value !== null && record.value.master_id === authStore.user?.id,
 )
 // The master's own acts by status; a finished or cancelled practice has none.
+// A role that only views the practices has none either.
 const actable = computed(() => {
   const status = record.value?.status
-  return !ownPractice.value && (status === 'draft' || status === 'scheduled' || status === 'live')
+  return (
+    manages('practices') &&
+    !ownPractice.value &&
+    (status === 'draft' || status === 'scheduled' || status === 'live')
+  )
 })
 
 // What the badge names: the real status once the record is read, else the
@@ -767,7 +782,7 @@ function backToList(): void {
   }
   void router.push({
     name: 'console-practices',
-    query: { scope: isPast.value ? 'past' : 'upcoming' },
+    query: { scope: isDraft.value ? 'draft' : isPast.value ? 'past' : 'upcoming' },
   })
 }
 </script>
