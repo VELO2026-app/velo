@@ -72,8 +72,10 @@
 # support.ticket_released (BE-162 delivery 2). And three for a third:
 # practice.cancelled, practice.rescheduled, practice.cancelled_by_curator
 # (BE-171, owner ruling 2026-10-22) -- the person waits for exactly this
-# news, and missing it means coming to a cancelled practice. Each says why
-# beside its record. Every other type declares nothing and takes comms'
+# news, and missing it means coming to a cancelled practice. BE-407 adds
+# three for the same reasons: practice.moved_to_zoom to the people, and
+# practice.moved_to_zoom_admins, practice.zoom_busy_admins to the admins --
+# the session is now. Each says why beside its record. Every other type declares nothing and takes comms'
 # default, `respect` -- the default is never written out. bypass does NOT
 # pass a mute: a muted category stays silent at any hour. comms takes the
 # value when it ACCEPTS a job: jobs accepted before a profile change keep
@@ -507,6 +509,35 @@ types:
     delivery: first_with_address
 
   practice.cancelled_by_admin:
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+    recipient_schedule: bypass
+
+  # -- BE-407: a session moved from meet to Zoom by its psychologist,
+  #    before it or while it runs. Three types:
+  #    moved_to_zoom -- "the session goes on in Zoom, press Enter", to every
+  #      person booked; category bookings, as practice.rescheduled: the same
+  #      news of where the practice is;
+  #    moved_to_zoom_admins -- "a session was moved to Zoom", to
+  #      group:admins; no category, as master.application_received;
+  #    zoom_busy_admins -- "a move was refused: Zoom is busy", to
+  #      group:admins; no category.
+  #    All three at any hour (BE-171's reason, and support.message_received's
+  #    for the admins): the session is now -- held for the morning, the news
+  #    would come after it. --
+
+  practice.moved_to_zoom:
+    category: bookings
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+    recipient_schedule: bypass
+
+  practice.moved_to_zoom_admins:
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+    recipient_schedule: bypass
+
+  practice.zoom_busy_admins:
     channels: [in_app, telegram, email]
     delivery: first_with_address
     recipient_schedule: bypass

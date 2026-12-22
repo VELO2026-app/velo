@@ -181,6 +181,8 @@ async def ingest_report_for_meeting(
     zoom_meeting: ZoomMeeting,
     practice: Practice,
     session: AsyncSession,
+    *,
+    decide: bool = True,
 ) -> bool:
     """Pull both report variants, prefer the richer one, write every row to
     zoom_attendance_segments verbatim (the audit trail -- never filtered),
@@ -230,6 +232,12 @@ async def ingest_report_for_meeting(
     outage, so it is logged calmly -- but still returns False: whether 3001
     can also mean "still running" or "report not ready yet" is unmeasured,
     and closing the practice on it could erase a real verdict.
+
+    decide=False (BE-407): the report is stored -- segments and
+    report_ingested_at -- and no booking is decided. For a practice that
+    had a meeting of meet too (handed to Zoom after it was made): its
+    bookings are decided by meet/attendance_service.py over both
+    platforms, each by its own count (zoom_seconds_by_user below).
     """
     try:
         with_registrant_id = await get_participants_report(
@@ -295,6 +303,15 @@ async def ingest_report_for_meeting(
                 source="report",
             )
         )
+
+    if not decide:
+        zoom_meeting.report_ingested_at = datetime.now(UTC)
+        logger.info(
+            "zoom_report_ingested_undecided",
+            practice_id=str(practice.id),
+            segments=len(matches),
+        )
+        return True
 
     seconds_by_registrant = sum_seconds_by_registrant(matches)
     threshold_seconds = attendance_threshold_seconds(practice.duration_minutes)
@@ -411,6 +428,49 @@ async def ingest_report_for_meeting(
         without_link_bookings_decided=without_link,
     )
     return True
+
+
+async def zoom_seconds_by_user(
+    zoom_meeting: ZoomMeeting,
+    session: AsyncSession,
+) -> dict[UUID, int]:
+    """Seconds present per user by the STORED report of the meeting
+    (ingest_report_for_meeting with decide=False), Zoom's own count: the
+    segments of every STUDENT registrant summed (sum_seconds_by_registrant),
+    and only of the registrants Zoom could see -- a zoom_registrant_id and
+    an entry token (BE-72: without them zero seconds back nothing, so the
+    person is absent from the answer, not 0)."""
+    registrants = (
+        (
+            await session.execute(
+                select(ZoomRegistrant).where(
+                    ZoomRegistrant.zoom_meeting_id == zoom_meeting.id,
+                    ZoomRegistrant.role == ZoomRegistrantRole.STUDENT.value,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    seen = {
+        r.id: r.user_id
+        for r in registrants
+        if r.zoom_registrant_id and registrant_entry_token(r) is not None
+    }
+    totals: dict[UUID, int] = {user_id: 0 for user_id in seen.values()}
+    segments = (
+        await session.execute(
+            select(
+                ZoomAttendanceSegment.matched_registrant_row_id,
+                ZoomAttendanceSegment.duration_seconds,
+            ).where(ZoomAttendanceSegment.zoom_meeting_id == zoom_meeting.id)
+        )
+    ).all()
+    for registrant_id, seconds in segments:
+        user_id = seen.get(registrant_id)
+        if user_id is not None:
+            totals[user_id] += int(seconds or 0)
+    return totals
 
 
 # Zoom's "Meeting does not exist" on the report endpoint: the meeting never

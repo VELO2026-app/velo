@@ -30,6 +30,18 @@
 # Zoom's; minutes_present and attendance_decided_via='meet_feed' on the
 # booking.
 #
+# TWO PLATFORMS (BE-407, owner at the gate: "the platforms are
+# independent"). A session moved to Zoom after its meeting of meet was made
+# (by its psychologist, or by an admin) has people on both: its Zoom report
+# is only stored by zoom/report_poller.py (ingest_report_for_meeting,
+# decide=False) and the bookings are decided here. A person is attended when
+# the threshold is reached on ONE platform, by that platform's own count:
+# meet's feed (the union below) or Zoom's report (zoom_seconds_by_user, its
+# own rules). The two times are never added. The decider waits for meet's
+# `closed` plus the settle window AND for Zoom's report; at the deadline it
+# decides by whichever of the two has its data, and by the fallback when
+# neither has.
+#
 # Interval rules, each event by its `at`, per meeting (generation):
 #   - entered: one more connection of the person; left: one fewer (never
 #     below none -- a `left` without an `entered` is skipped);
@@ -54,10 +66,14 @@ from app.core.database import get_session_factory
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.bookings.outcome_models import SessionOutcome
 from app.modules.bookings.outcome_service import record_session_outcome
-from app.modules.meet.models import MeetEvent, MeetMeeting
+from app.modules.meet.models import HANDED_TO_ZOOM, MeetEvent, MeetMeeting
 from app.modules.meet.service import current_meeting
 from app.modules.practices.models import Practice, PracticeStatus
-from app.modules.zoom.attendance_service import attendance_threshold_seconds
+from app.modules.zoom.attendance_service import (
+    attendance_threshold_seconds,
+    zoom_seconds_by_user,
+)
+from app.modules.zoom.models import ZoomMeeting, ZoomMeetingStatus
 
 logger = structlog.get_logger()
 
@@ -163,9 +179,17 @@ async def presence_seconds(
     return {person: union_seconds(iv) for person, iv in per_person.items()}, dropped
 
 
-async def decide_by_feed(practice: Practice, session: AsyncSession) -> int:
-    """Decide every CONFIRMED booking of the practice by the feed. The
-    caller holds the practice FOR UPDATE. Returns the number decided."""
+async def decide_by_platforms(
+    practice: Practice,
+    session: AsyncSession,
+    *,
+    feed: bool,
+    zoom_meeting: ZoomMeeting | None,
+) -> int:
+    """Decide every CONFIRMED booking of the practice by the platforms that
+    have their data (module header, TWO PLATFORMS): meet's feed when `feed`,
+    Zoom's stored report when `zoom_meeting`. The caller holds the practice
+    FOR UPDATE. Returns the number decided."""
     bookings = (
         (
             await session.execute(
@@ -182,20 +206,31 @@ async def decide_by_feed(practice: Practice, session: AsyncSession) -> int:
     )
     if not bookings:
         return 0
-    seconds, dropped = await presence_seconds(practice, session)
-    if dropped:
-        logger.warning(
-            "meet_attendance_open_tail_dropped",
-            practice_id=str(practice.id),
-            tails=dropped,
-        )
+    meet_seconds: dict[str, int] = {}
+    if feed:
+        meet_seconds, dropped = await presence_seconds(practice, session)
+        if dropped:
+            logger.warning(
+                "meet_attendance_open_tail_dropped",
+                practice_id=str(practice.id),
+                tails=dropped,
+            )
+    zoom_seconds: dict[UUID, int] = {}
+    if zoom_meeting is not None:
+        zoom_seconds = await zoom_seconds_by_user(zoom_meeting, session)
     threshold = attendance_threshold_seconds(practice.duration_minutes)
     outcomes: list[tuple[UUID, UUID, str]] = []
     for booking in bookings:
-        total = seconds.get(str(booking.user_id), 0)
-        attended = total >= threshold
-        booking.minutes_present = total // 60
-        booking.attendance_decided_via = "meet_feed"
+        on_meet = meet_seconds.get(str(booking.user_id), 0)
+        on_zoom = zoom_seconds.get(booking.user_id, 0)
+        if feed and on_meet >= threshold:
+            attended, via = True, "meet_feed"
+        elif zoom_meeting is not None and on_zoom >= threshold:
+            attended, via = True, "zoom_report"
+        else:
+            attended, via = False, "meet_feed" if feed else "zoom_report"
+        booking.minutes_present = max(on_meet, on_zoom) // 60
+        booking.attendance_decided_via = via
         booking.status = (
             BookingStatus.ATTENDED.value if attended else BookingStatus.NO_SHOW.value
         )
@@ -221,6 +256,23 @@ async def decide_by_feed(practice: Practice, session: AsyncSession) -> int:
     return len(outcomes)
 
 
+async def _zoom_used(row: MeetMeeting, session: AsyncSession) -> ZoomMeeting | None:
+    """The practice's meeting of Zoom when the session went on there (its
+    current row of meet handed to Zoom) and Zoom can give a report -- not
+    a stub meeting of the suite (bookings/service.py _finalize_practice_core
+    reads it the same way)."""
+    if row.status not in HANDED_TO_ZOOM or settings.is_zoom_stub:
+        return None
+    return (
+        await session.execute(
+            select(ZoomMeeting).where(
+                ZoomMeeting.practice_id == row.practice_id,
+                ZoomMeeting.status == ZoomMeetingStatus.ACTIVE.value,
+            )
+        )
+    ).scalar_one_or_none()
+
+
 def _deadline(practice: Practice) -> datetime:
     return practice.scheduled_at + timedelta(
         minutes=practice.duration_minutes
@@ -230,7 +282,9 @@ def _deadline(practice: Practice) -> datetime:
 
 async def decide_one(practice_id: UUID) -> str | None:
     """Decide one practice, if its time has come. Own transaction; returns
-    'feed', 'fallback', or None (nothing done)."""
+    how: 'feed' (meet's feed alone), 'platforms' (the feed and Zoom's
+    report), 'zoom' (Zoom's report alone, at the deadline), 'fallback', or
+    None (nothing done)."""
     from app.modules.zoom.attendance_service import apply_legacy_proxy_fallback
 
     async with get_session_factory()() as session:
@@ -248,9 +302,25 @@ async def decide_one(practice_id: UUID) -> str | None:
             return None
         now = datetime.now(UTC)
         settle = timedelta(minutes=settings.meet_attendance_settle_minutes)
-        if row.closed_at is not None and row.closed_at + settle <= now:
-            decided = await decide_by_feed(practice, session)
-            how = "feed"
+        # meet has its data when its current meeting closed and settled --
+        # or when the session went to Zoom before meet made the current
+        # one: nothing more will come from meet. A current row not made
+        # yet and on meet still waits (for its `closed`, or the deadline).
+        feed = (row.status in HANDED_TO_ZOOM and row.meet_meeting_id is None) or (
+            row.closed_at is not None and row.closed_at + settle <= now
+        )
+        zoom = await _zoom_used(row, session)
+        zoom_ready = zoom is not None and zoom.report_ingested_at is not None
+        if feed and (zoom is None or zoom_ready):
+            decided = await decide_by_platforms(
+                practice, session, feed=True, zoom_meeting=zoom
+            )
+            how = "feed" if zoom is None else "platforms"
+        elif now >= _deadline(practice) and (feed or zoom_ready):
+            decided = await decide_by_platforms(
+                practice, session, feed=feed, zoom_meeting=zoom if zoom_ready else None
+            )
+            how = "feed" if not zoom_ready else ("platforms" if feed else "zoom")
         elif now >= _deadline(practice):
             decided = await apply_legacy_proxy_fallback(practice, session)
             how = "fallback"

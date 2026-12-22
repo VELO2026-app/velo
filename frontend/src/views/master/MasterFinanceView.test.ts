@@ -47,8 +47,9 @@ vi.mock('vue-router', () => ({
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
+const toastInfo = vi.fn()
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ error: toastError, success: toastSuccess, info: vi.fn() }),
+  useToast: () => ({ error: toastError, success: toastSuccess, info: toastInfo }),
 }))
 
 // Pinned: the real one derives from the auth profile, and the zone feeds
@@ -194,6 +195,7 @@ beforeEach(() => {
   back.mockReset()
   toastError.mockReset()
   toastSuccess.mockReset()
+  toastInfo.mockReset()
 })
 
 afterEach(() => {
@@ -430,7 +432,7 @@ describe('MasterFinanceView', () => {
       button('Запросить вывод')?.click()
       await flush()
 
-      expect(mastersApi.createWithdrawal).toHaveBeenCalledWith(9999)
+      expect(mastersApi.createWithdrawal).toHaveBeenCalledWith(9999, expect.any(String))
     })
   })
 
@@ -491,7 +493,7 @@ describe('MasterFinanceView', () => {
       button('Запросить вывод')?.click()
       await flush()
 
-      expect(mastersApi.createWithdrawal).toHaveBeenCalledWith(10000)
+      expect(mastersApi.createWithdrawal).toHaveBeenCalledWith(10000, expect.any(String))
       expect(toastSuccess).toHaveBeenCalledWith(
         'Запрос на вывод отправлен. Ожидайте решения администратора.',
       )
@@ -560,6 +562,167 @@ describe('MasterFinanceView', () => {
 
       resolve(withdrawal('w1'))
       await flush()
+    })
+
+    describe('one attempt, one Idempotency-Key (FE-255)', () => {
+      const LOST = new TypeError('Failed to fetch')
+
+      /** The [amount, key] pairs the screen sent, in order. */
+      function sent(): [number, string][] {
+        return vi.mocked(mastersApi.createWithdrawal).mock.calls
+      }
+
+      async function request(amount?: string): Promise<void> {
+        if (amount !== undefined) typeAmount(amount)
+        await flush()
+        button('Запросить вывод')?.click()
+        await flush()
+      }
+
+      it('a retry after a lost answer sends the SAME key -- never a second payout', async () => {
+        vi.mocked(mastersApi.createWithdrawal).mockRejectedValueOnce(LOST)
+        mount()
+        await flush()
+
+        await request('100')
+        await request()
+
+        expect(sent()).toEqual([
+          [10000, expect.any(String)],
+          [10000, sent()[0]?.[1]],
+        ])
+        expect(toastSuccess).toHaveBeenCalledTimes(1)
+      })
+
+      it('a changed amount after a lost answer is a new request: a NEW key', async () => {
+        vi.mocked(mastersApi.createWithdrawal).mockRejectedValueOnce(LOST)
+        mount()
+        await flush()
+
+        await request('100')
+        await request('120')
+
+        expect(sent().map(([amount]) => amount)).toEqual([10000, 12000])
+        expect(sent()[1]?.[1]).not.toBe(sent()[0]?.[1])
+      })
+
+      it('the same amount after a success is a new request: a NEW key', async () => {
+        mount()
+        await flush()
+
+        await request('100')
+        await request('100')
+
+        expect(sent().map(([amount]) => amount)).toEqual([10000, 10000])
+        expect(sent()[1]?.[1]).not.toBe(sent()[0]?.[1])
+      })
+
+      it('the same amount after a refusal of the backend gets a NEW key', async () => {
+        vi.mocked(mastersApi.createWithdrawal).mockRejectedValueOnce(
+          new ApiResponseError(400, 'Insufficient available balance', 'bad_request'),
+        )
+        mount()
+        await flush()
+
+        await request('100')
+        await request()
+
+        expect(sent()).toHaveLength(2)
+        expect(sent()[1]?.[1]).not.toBe(sent()[0]?.[1])
+      })
+
+      it.each([
+        ['approved', 'Одобрен'],
+        ['rejected', 'Отклонён'],
+      ] as const)(
+        'a retry answered with an %s request says so, not "await the decision"',
+        async (status, label) => {
+          vi.mocked(mastersApi.createWithdrawal)
+            .mockRejectedValueOnce(LOST)
+            .mockResolvedValueOnce(withdrawal('w1', { amount_cents: 10000, status }))
+          mount()
+          await flush()
+
+          await request('100')
+          await request()
+
+          expect(toastInfo.mock.calls.map(([message]) => norm(message))).toEqual([
+            expect.stringMatching(new RegExp(`^100,00 .+: ${label}$`)),
+          ])
+          expect(toastSuccess).not.toHaveBeenCalled()
+        },
+      )
+    })
+
+    describe('a failure that may hide a landed request (FE-255)', () => {
+      beforeEach(async () => {
+        masterState.profile = { available_cents: 20000, frozen_cents: 0, payout: PAYPAL }
+        mount()
+        await flush()
+        vi.mocked(mastersApi.getMyWithdrawals).mockClear()
+      })
+
+      async function requestHundred(): Promise<void> {
+        typeAmount('100')
+        await flush()
+        button('Запросить вывод')?.click()
+        await flush()
+      }
+
+      it.each([
+        ['a lost answer', new TypeError('Failed to fetch')],
+        ['a 500', new ApiResponseError(500, 'boom', 'internal_error')],
+        ['a 409', new ApiResponseError(409, 'conflict', 'idempotency_conflict')],
+      ])('%s: shows the landed request and the balance it left', async (_, failure) => {
+        vi.mocked(mastersApi.createWithdrawal).mockRejectedValueOnce(failure)
+        vi.mocked(mastersApi.getMyWithdrawals).mockResolvedValue(
+          page([withdrawal('w1', { amount_cents: 10000 })]),
+        )
+        reloadProfile.mockImplementation(() => {
+          masterState.profile = { available_cents: 10000, frozen_cents: 10000, payout: PAYPAL }
+          return Promise.resolve({ status: 'success' })
+        })
+
+        await requestHundred()
+
+        expect(pick('.finance-view__history')).toContain('100,00')
+        expect(pick('.finance-view__balance-value')).toContain('100,00')
+        // The way to a second payout: another amount, refused, then 100 again.
+        // The fresh balance stops it at the form.
+        typeAmount('150')
+        await flush()
+        expect(button('Запросить вывод')?.disabled).toBe(true)
+      })
+
+      it('keeps the button locked until the history has answered', async () => {
+        let answer!: (value: ReturnType<typeof page>) => void
+        vi.mocked(mastersApi.createWithdrawal).mockRejectedValueOnce(new TypeError('lost'))
+        vi.mocked(mastersApi.getMyWithdrawals).mockReturnValue(
+          new Promise((resolve) => {
+            answer = resolve
+          }),
+        )
+
+        await requestHundred()
+        expect(amountField()?.value).toBe('100')
+        expect(host?.querySelector<HTMLButtonElement>('.finance-view__cta')?.disabled).toBe(true)
+
+        answer(page([]))
+        await flush()
+        expect(host?.querySelector<HTMLButtonElement>('.finance-view__cta')?.disabled).toBe(false)
+      })
+
+      it('a refusal of the backend wrote nothing: no re-read', async () => {
+        vi.mocked(mastersApi.createWithdrawal).mockRejectedValueOnce(
+          new ApiResponseError(400, 'Insufficient available balance', 'bad_request'),
+        )
+
+        await requestHundred()
+
+        expect(toastError).toHaveBeenCalledTimes(1)
+        expect(reloadProfile).not.toHaveBeenCalled()
+        expect(mastersApi.getMyWithdrawals).not.toHaveBeenCalled()
+      })
     })
   })
 

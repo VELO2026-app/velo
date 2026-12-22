@@ -457,9 +457,16 @@ async def test_a_failed_create_waits_for_its_retry_up_to_the_cap(
     client: AsyncClient,
     db_session: AsyncSession,
     fake: FakeMeet,
+    monkeypatch: pytest.MonkeyPatch,
     answer: httpx.Response,
     error: str,
 ) -> None:
+    """Every refusal of a creation leaves the row create_failed, retried up
+    to the cap. Until BE-372 the meeting had no next platform and this held
+    with Zoom on too; since BE-372 a 503 (meet down) hands the practice to
+    Zoom when Zoom is in the list (test_be372_meeting_platform_list.py), so
+    the cap is held with the option `zoom` off -- the list is meet alone."""
+    monkeypatch.setattr(settings, "option_zoom", False)
     master, _ = await _person(client, db_session, 82525, master=True)
     practice = await _practice(db_session, master)
     row = await _row(
@@ -839,7 +846,7 @@ async def test_a_meeting_not_created_yet(
     got = await client.get(
         f"{PRACTICES}/{practice.id}/entry", headers=auth_headers(token)
     )
-    assert got.json() == {"kind": expected, "platform": "meet"}
+    assert got.json() == {"kind": expected, "platform": "meet", "meeting_fallback": False}
     refused = await _enter(client, practice.id, token)
     assert (refused.status_code, refused.json()["error"]) == (409, "entry_not_joinable")
     assert fake.calls_to("POST", "/v1/meetings/") == []
@@ -858,7 +865,7 @@ async def test_a_cancelled_practice_on_meet_is_cancelled(
     got = await client.get(
         f"{PRACTICES}/{practice.id}/entry", headers=auth_headers(token)
     )
-    assert got.json() == {"kind": "cancelled", "platform": "meet"}
+    assert got.json() == {"kind": "cancelled", "platform": "meet", "meeting_fallback": False}
 
 
 # ===========================================================================

@@ -122,6 +122,16 @@ class InstanceSettings(Base):
     # default_language.
     support_language: Mapped[str] = mapped_column(String(8), nullable=False)
 
+    # -- The meetings' platforms (BE-372) --
+    # Where the list of platforms "meet, then Zoom" starts: a practice's
+    # meeting is made on the first platform of the list from here whose
+    # option is on, the next one if meet is down at the creation
+    # (practices/meeting_platform.py). 'meet' | 'zoom', a CHECK of the
+    # migration; starts 'meet'. Changed only by its own route
+    # (admin/settings/meeting_platform.py), which can move the scheduled
+    # practices too -- never by the PATCH of the settings.
+    meeting_platform_start: Mapped[str] = mapped_column(String(8), nullable=False)
+
     # -- The AI clients and the AI --
     mcp_tokens_max_active_per_user: Mapped[int] = _whole()
     # 0 closes the action to every AI client (ruling 38).

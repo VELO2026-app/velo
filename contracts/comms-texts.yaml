@@ -212,6 +212,18 @@ types:
     words: core
     variables: [practice_title, scheduled_at]
     from_comms: {email: [open_link, button_text]}
+  practice.moved_to_zoom:
+    words: core
+    variables: [master_name, practice_title]
+    from_comms: {email: [open_link, button_text]}
+  practice.moved_to_zoom_admins:
+    words: core
+    variables: [master_name, practice_title]
+    from_comms: {email: [open_link, button_text]}
+  practice.zoom_busy_admins:
+    words: core
+    variables: [master_name, practice_title]
+    from_comms: {email: [open_link, button_text]}
   practice.one_on_one_assigned:
     words: core
     variables: [master_name, practice_title, scheduled_at]

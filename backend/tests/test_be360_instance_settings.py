@@ -165,6 +165,7 @@ LATER_STARTS: dict[str, object] = {
     "bio_translation_daily_versions": 5,
     "education_document_required": False,
     "education_documents_public": False,
+    "meeting_platform_start": "meet",
 }
 
 APP_NAMES = {
@@ -424,12 +425,14 @@ async def test_the_store_holds_the_starting_values(
     support_translation_daily_limit and bio_translation_daily_versions
     (be409a1b2c3d, starting 50 and 5): 34. 34 was right until BE-338
     added education_document_required and education_documents_public
-    (be137a1b2c3d, both starting false, ruling 92): 36."""
+    (be137a1b2c3d, both starting false, ruling 92): 36. 36 was right until BE-372 added
+    meeting_platform_start (be372a1b2c3d, start 'meet'; shown here, changed
+    only by its own route): 37."""
     resp = await client.get(ADMIN_SETTINGS, headers=admin["h"])
     assert resp.status_code == 200, resp.text
     got = resp.json()
     assert set(got) == set(NAMES)
-    assert len(NAMES) == 36
+    assert len(NAMES) == 37
     assert {k: v for k, v in got.items() if k != "support_language"} == (
         STARTS | LATER_STARTS
     )
@@ -461,7 +464,11 @@ async def test_the_databases_bounds_are_the_codes_bounds() -> None:
     migration wrote its own snapshot as CHECKs. Read back from pg_constraint,
     the CHECKs say exactly what BOUNDS says -- a drift of either is red.
     Pair: there is a CHECK for every name, and the discounts' and the pairs'
-    are there too."""
+    are there too.
+
+    The count of CHECKs was BOUNDS, the discounts' and the four pairs' --
+    right until BE-372 added the CHECK of meeting_platform_start (its two
+    values, not bounds): one more, asserted by its text."""
     checks = await _constraints()
     found: dict[str, tuple[int, int]] = {}
     for name in BOUNDS:
@@ -482,7 +489,9 @@ async def test_the_databases_bounds_are_the_codes_bounds() -> None:
     for lower, higher, or_equal in PAIRS:
         sign = "<=" if or_equal else "<"
         assert f"{lower} {sign} {higher}" in pairs, (lower, higher)
-    assert len(checks) == len(BOUNDS) + 1 + 4
+    start = checks["ck_instance_settings_meeting_platform_start"]
+    assert "'meet'" in start and "'zoom'" in start
+    assert len(checks) == len(BOUNDS) + 1 + 4 + 1
 
 
 @pytest.mark.parametrize("name", sorted(BOUNDS))

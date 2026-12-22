@@ -4,13 +4,31 @@
 #
 # Background asyncio.Task of the lifespan (main.py), with the option `meet`
 # on and its own switch (meet_lifecycle_enabled, off in the suite). Each
-# cycle, three phases, each row in its own transactions:
+# cycle, four phases, each row in its own transactions:
 #
 #   1. CREATE every current meeting not created yet (pending_creation, or
-#      create_failed under the cap);
-#   2. PATCH every created one whose practice changed (patch_seq ahead of
+#      create_failed under the cap) -- THE CREATION'S ROUND (BE-372): from
+#      the list's start as it stands now (practices/meeting_platform.py):
+#        - start meet: meet is called; meet down (no answer, 503, another
+#          5xx -- plan decision 73) and Zoom next in the list -> the
+#          practice is handed to Zoom (fell_back, practices/
+#          meeting_handover.py); Zoom down too -> the round is over, the row
+#          create_failed, and the next cycle starts the round again from
+#          the start. 401, 422 and the other refusals of meet are not "meet
+#          down" (owner at the gate, В-г): create_failed, no fallback;
+#        - start zoom (moved since the row was born, "new only"): no call to
+#          meet, the practice is handed to Zoom (transferred: an admin's
+#          act, not a fallback);
+#   2. TRANSFER every practice an admin's move of the start sent to the
+#      other platform (meeting_transfers, admin/settings/meeting_platform.py);
+#   3. PATCH every created one whose practice changed (patch_seq ahead of
 #      patched_seq);
-#   3. CLOSE every created one whose practice was cancelled (close_pending).
+#   4. CLOSE every created one whose practice was cancelled, or handed to
+#      Zoom (close_pending) -- a moved one not before its close_after.
+#
+# A commit that gives this worker work wakes it in its process at once
+# (core/wakeup.py): a publication, a change, a cancel, a handover, a move of
+# the start.
 #
 # NO LOCK ACROSS AN HTTP CALL. A phase reads the row (FOR UPDATE, briefly)
 # and the practice, commits, calls meet, then writes the outcome in a new
@@ -35,13 +53,20 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 import structlog
-from sqlalchemy import select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import wakeup
 from app.core.config import settings
 from app.core.database import get_session_factory
+from app.core.instance_settings import read_instance_settings
 from app.modules.meet import client as meet
-from app.modules.meet.models import MeetMeeting, MeetMeetingStatus
+from app.modules.meet.models import (
+    HANDED_TO_ZOOM,
+    MeetingTransfer,
+    MeetMeeting,
+    MeetMeetingStatus,
+)
 from app.modules.meet.service import (
     creation_key,
     current_meeting,
@@ -49,6 +74,7 @@ from app.modules.meet.service import (
     meeting_places,
     new_meeting_row,
 )
+from app.modules.practices.meeting_handover import mark_is_free
 from app.modules.practices.models import Practice, PracticeStatus
 
 logger = structlog.get_logger()
@@ -73,27 +99,31 @@ async def run_meet_lifecycle_poller() -> None:
     ceiling = settings.meet_lifecycle_max_backoff_seconds
     interval = base
     logger.info("meet_lifecycle_started", poll_interval=base, max_backoff=ceiling)
-    while True:
-        try:
-            interval = base if await poll_cycle() else min(interval * 2, ceiling)
-        except asyncio.CancelledError:
-            logger.info("meet_lifecycle_stopped")
-            return
-        except Exception:
-            logger.exception("meet_lifecycle_error")
-            interval = ceiling
-        try:
-            await asyncio.sleep(interval)
-        except asyncio.CancelledError:
-            logger.info("meet_lifecycle_stopped")
-            return
+    with wakeup.Alarm(wakeup.MEET) as alarm:
+        while True:
+            try:
+                interval = base if await poll_cycle() else min(interval * 2, ceiling)
+            except asyncio.CancelledError:
+                logger.info("meet_lifecycle_stopped")
+                return
+            except Exception:
+                logger.exception("meet_lifecycle_error")
+                interval = ceiling
+            try:
+                if await alarm.sleep(interval):
+                    interval = base
+            except asyncio.CancelledError:
+                logger.info("meet_lifecycle_stopped")
+                return
 
 
 async def poll_cycle() -> bool:
-    """One cycle of the three phases. True if any row was worked on."""
+    """One cycle of the four phases. True if any row was worked on."""
     worked = 0
     for row_id in await _claim(_creatable()):
         worked += await create_one(row_id)
+    for practice_id in await _claim_transfers():
+        worked += await transfer_one(practice_id)
     for row_id in await _claim(_patchable()):
         worked += await patch_one(row_id)
     for row_id in await _claim(_closable()):
@@ -128,6 +158,7 @@ def _creatable():
             ]
         ),
         MeetMeeting.retry_count < settings.meet_meeting_create_max_retries,
+        mark_is_free(),
         _is_current(),
     )
 
@@ -144,10 +175,23 @@ def _patchable():
 
 def _closable():
     return select(MeetMeeting.id).where(
-        MeetMeeting.status == MeetMeetingStatus.ACTIVE.value,
+        MeetMeeting.status.in_(_CLOSABLE_STATUSES),
         MeetMeeting.close_pending.is_(True),
+        or_(
+            MeetMeeting.close_after.is_(None),
+            MeetMeeting.close_after <= datetime.now(UTC),
+        ),
         MeetMeeting.close_attempts < settings.meet_meeting_create_max_retries,
     )
+
+
+# A row whose meeting of meet is closed by this worker when marked: of a
+# cancelled practice, or of one handed to Zoom by a move or a transfer.
+_CLOSABLE_STATUSES = (
+    MeetMeetingStatus.ACTIVE.value,
+    MeetMeetingStatus.MOVED.value,
+    MeetMeetingStatus.TRANSFERRED.value,
+)
 
 
 async def _claim(stmt) -> list[UUID]:
@@ -252,6 +296,17 @@ async def record_creation(
         # Written by the other creator of this generation (the entry route
         # or the worker): meet gave it one meeting.
         return row
+    if row.status in HANDED_TO_ZOOM:
+        # Handed to Zoom during the call (BE-372, BE-407): the practice's
+        # meeting is Zoom's now, nothing is written. A meeting meet made
+        # for it meanwhile closes by its own term.
+        if isinstance(outcome, meet.Meeting):
+            logger.warning(
+                "meet_meeting_created_after_handover",
+                practice_id=str(plan.practice_id),
+                generation=plan.generation,
+            )
+        return None
     if isinstance(outcome, meet.Meeting):
         practice = await session.get(Practice, plan.practice_id, populate_existing=True)
         cancelled = row.status == MeetMeetingStatus.CANCELLED.value or (
@@ -330,10 +385,65 @@ async def claim_creation(
     return await plan_creation(session, row)
 
 
+def meet_is_down(outcome: object) -> bool:
+    """Whether a creation's outcome is meet down -- the one case the round
+    goes on to the next platform (plan decision 73; owner at the gate, В-г:
+    401, 422 and meet's other refusals below 500 are not)."""
+    if isinstance(outcome, meet.MeetUnavailableError):
+        return outcome.meet_is_down
+    if isinstance(outcome, meet.MeetRefusalError):
+        return outcome.status >= 500
+    return False
+
+
+async def _round_platforms() -> list[str]:
+    """The creation's round as the list stands now (meeting_platform.py)."""
+    from app.modules.practices.meeting_platform import platform_list
+
+    async with get_session_factory()() as session:
+        start = (await read_instance_settings(session)).meeting_platform_start
+        await session.rollback()
+    return platform_list(start)
+
+
+async def _hand_to_zoom(row_id: UUID, to_status: str) -> int:
+    """The round's step to Zoom for the row's practice."""
+    from app.modules.practices.meeting_handover import hand_over
+
+    async with get_session_factory()() as session:
+        row = await session.get(MeetMeeting, row_id)
+        practice_id = row.practice_id if row is not None else None
+        await session.rollback()
+    if practice_id is None:
+        return 0
+    done = await hand_over(
+        practice_id,
+        from_statuses=(
+            MeetMeetingStatus.PENDING_CREATION.value,
+            MeetMeetingStatus.CREATE_FAILED.value,
+        ),
+        to_status=to_status,
+    )
+    logger.info(
+        "meet_creation_round_to_zoom",
+        practice_id=str(practice_id),
+        how=to_status,
+        outcome=done,
+    )
+    return 1
+
+
 async def create_one(row_id: UUID) -> int:
-    """One creation attempt. 1 when attempted (whatever the outcome)."""
+    """One creation attempt -- one round of the list (module header). 1
+    when attempted (whatever the outcome)."""
     factory = get_session_factory()
     try:
+        # The list from a start of 'zoom' with the option `zoom` off is
+        # empty: a row born on meet is then created on meet, its platform
+        # at its birth -- the worker runs only with `meet` on.
+        platforms = await _round_platforms()
+        if platforms and platforms[0] == "zoom":
+            return await _hand_to_zoom(row_id, MeetMeetingStatus.TRANSFERRED.value)
         async with factory() as session:
             plan = await claim_creation(session, row_id)
             await session.commit()
@@ -346,10 +456,157 @@ async def create_one(row_id: UUID) -> int:
         async with factory() as session:
             await record_creation(session, plan, outcome)
             await session.commit()
+        if meet_is_down(outcome) and "zoom" in platforms:
+            await _hand_to_zoom(row_id, MeetMeetingStatus.FELL_BACK.value)
         return 1
     except Exception:
         logger.exception("meet_meeting_create_error", row_id=str(row_id))
         return 0
+
+
+# ---------------------------------------------------------------------------
+# Transfer (an admin's move of the start, BE-372)
+# ---------------------------------------------------------------------------
+
+
+async def _claim_transfers() -> list[UUID]:
+    """The practices waiting for an admin's move, the oldest first."""
+    try:
+        async with get_session_factory()() as session:
+            ids = list(
+                (
+                    await session.execute(
+                        select(MeetingTransfer.practice_id)
+                        .order_by(MeetingTransfer.requested_at.asc())
+                        .with_for_update(skip_locked=True)
+                    )
+                ).scalars()
+            )
+            await session.rollback()
+            return ids
+    except Exception:
+        logger.exception("meet_transfer_claim_error")
+        return []
+
+
+async def _drop_transfer(session: AsyncSession, practice_id: UUID) -> None:
+    await session.execute(
+        delete(MeetingTransfer).where(MeetingTransfer.practice_id == practice_id)
+    )
+
+
+async def _transfer_decision(
+    session: AsyncSession, practice_id: UUID
+) -> tuple[str | None, str]:
+    """(the target, or None to drop the row; why), read in `session`."""
+    from app.modules.practices.meeting_platform import meeting_platform, platform_on
+
+    transfer = await session.get(MeetingTransfer, practice_id, populate_existing=True)
+    if transfer is None:
+        return None, "gone"
+    practice = await session.get(Practice, practice_id, populate_existing=True)
+    if (
+        practice is None
+        or practice.status != PracticeStatus.SCHEDULED.value
+        or practice.scheduled_at <= datetime.now(UTC)
+    ):
+        return None, "started_or_gone"
+    if not platform_on(transfer.target):
+        return None, "platform_off"
+    platform = await meeting_platform(practice_id, session)
+    if platform is None or platform == transfer.target:
+        return None, "already_there"
+    row = await current_meeting(practice_id, session)
+    if row is not None and row.status == MeetMeetingStatus.MOVED.value:
+        return None, "moved_by_master"
+    return transfer.target, "go"
+
+
+async def transfer_one(practice_id: UUID) -> int:
+    """One admin's move of one practice. 1 when attempted."""
+    from app.modules.practices.meeting_handover import hand_over
+
+    factory = get_session_factory()
+    try:
+        async with factory() as session:
+            target, why = await _transfer_decision(session, practice_id)
+            if target is None:
+                await _drop_transfer(session, practice_id)
+                await session.commit()
+                logger.info(
+                    "meet_transfer_dropped", practice_id=str(practice_id), why=why
+                )
+                return 1
+            await session.rollback()
+        if target == "meet":
+            return await _transfer_to_meet(practice_id)
+
+        async def _done(record_session: AsyncSession) -> None:
+            await _drop_transfer(record_session, practice_id)
+
+        done = await hand_over(
+            practice_id,
+            from_statuses=(
+                MeetMeetingStatus.PENDING_CREATION.value,
+                MeetMeetingStatus.CREATE_FAILED.value,
+                MeetMeetingStatus.ACTIVE.value,
+            ),
+            to_status=MeetMeetingStatus.TRANSFERRED.value,
+            after_record=_done,
+        )
+        if done != "done":
+            await _transfer_failed(practice_id, done)
+        logger.info("meet_transfer_to_zoom", practice_id=str(practice_id), outcome=done)
+        return 1
+    except Exception:
+        logger.exception("meet_transfer_error", practice_id=str(practice_id))
+        return 0
+
+
+async def _transfer_failed(practice_id: UUID, outcome: str) -> None:
+    """A move to Zoom that did not happen: Zoom down counts against the cap
+    (then the practice stays on meet, the row dropped); a cancelled
+    practice drops the row; a handover under way elsewhere is waited for."""
+    async with get_session_factory()() as session:
+        transfer = await session.get(MeetingTransfer, practice_id, with_for_update=True)
+        if transfer is None:
+            await session.rollback()
+            return
+        if outcome in ("practice_cancelled", "not_waiting", "lost"):
+            await _drop_transfer(session, practice_id)
+        elif outcome == "zoom_failed":
+            transfer.attempts += 1
+            if transfer.attempts >= settings.zoom_meeting_create_max_retries:
+                logger.warning("meet_transfer_given_up", practice_id=str(practice_id))
+                await _drop_transfer(session, practice_id)
+        await session.commit()
+
+
+async def _transfer_to_meet(practice_id: UUID) -> int:
+    """A practice on Zoom moved to meet: under the practice's lock, a new
+    row of meet waiting for its creation -- the next generation of the
+    practice's rows (meet/models.py header). Its row of Zoom stays as it is
+    (practices/meeting_platform.py header); the creation is this worker's
+    next cycle, woken by the commit. No HTTP here."""
+    async with get_session_factory()() as session:
+        practice = (
+            await session.execute(
+                select(Practice).where(Practice.id == practice_id).with_for_update()
+            )
+        ).scalar_one_or_none()
+        target, why = await _transfer_decision(session, practice_id)
+        if practice is None or target != "meet":
+            await _drop_transfer(session, practice_id)
+            await session.commit()
+            logger.info("meet_transfer_dropped", practice_id=str(practice_id), why=why)
+            return 1
+        row = await current_meeting(practice_id, session, lock=True)
+        session.add(new_meeting_row(practice_id, row.generation + 1 if row else 1))
+        await _drop_transfer(session, practice_id)
+        wakeup.wake_after_commit(session, wakeup.MEET)
+        await session.commit()
+    logger.info("meet_transfer_to_meet", practice_id=str(practice_id))
+    return 1
 
 
 # ---------------------------------------------------------------------------
@@ -433,7 +690,12 @@ async def close_one(row_id: UUID) -> int:
     try:
         async with factory() as session:
             row = await _locked_row(session, row_id)
-            if row is None or not row.close_pending or row.meet_meeting_id is None:
+            if (
+                row is None
+                or not row.close_pending
+                or row.meet_meeting_id is None
+                or (row.close_after is not None and row.close_after > datetime.now(UTC))
+            ):
                 await session.rollback()
                 return 0
             meeting_id = row.meet_meeting_id

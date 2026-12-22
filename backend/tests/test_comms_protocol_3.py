@@ -745,6 +745,8 @@ class TestProfileV2:
         # (its rights and the roles' grants); the key set stays exact.
         assert set(doc) == {"version", "types", "oauth"}
         assert doc["version"] == 2
+        # 72 since BE-407 (practice.moved_to_zoom / _moved_to_zoom_admins /
+        # _zoom_busy_admins);
         # 69 since BE-394 (masters.translate_bio, the fourth llm type);
         # 68 since BE-398 (practice.edited_by_admin / _cancelled_by_admin /
         # _deleted_by_admin);
@@ -767,7 +769,7 @@ class TestProfileV2:
         # (practice_created_for_master); 39 after BE-59 B1 (member_demoted);
         # 38 after BE-59 A (master_verification_required,
         # master_offer_closed); 36 before.
-        assert len(doc["types"]) == 69
+        assert len(doc["types"]) == 72
 
     def test_every_record_is_closed(self) -> None:
         """An unknown key refuses comms startup; only x-... is tolerated.
@@ -861,9 +863,11 @@ class TestProfileV2:
         # (practice.price_set_by_admin), +1 BE-373
         # (practice.created_by_admin), +4 BE-368 (practice.one_on_one_*), +3
         # BE-398 (practice.edited_by_admin / _cancelled_by_admin /
-        # _deleted_by_admin). The llm types are not for people and have no
-        # telegram to lose: test_the_llm_types_are_the_two_translations_and_voice.
-        assert len(velo) == 57
+        # _deleted_by_admin), +3 BE-407 (practice.moved_to_zoom /
+        # _moved_to_zoom_admins / _zoom_busy_admins). The llm types are not
+        # for people and have no telegram to lose:
+        # test_the_llm_types_are_the_two_translations_and_voice.
+        assert len(velo) == 60
         assert sorted(comms_own) == [
             "msg.participant_message",
             "msg.support_message",
@@ -983,6 +987,9 @@ BYPASS_TYPES = {
     "practice.rescheduled",
     "practice.cancelled_by_curator",
     "practice.cancelled_by_admin",
+    "practice.moved_to_zoom",
+    "practice.moved_to_zoom_admins",
+    "practice.zoom_busy_admins",
 }
 
 
@@ -1012,7 +1019,7 @@ class TestRecipientSchedule:
         by .github/workflows/comms-texts.yml)."""
         _strict(_profile_dir() / "types.yaml")
 
-    def test_exactly_the_eleven_types_bypass_the_schedule(self) -> None:
+    def test_exactly_the_bypass_types_bypass_the_schedule(self) -> None:
         """The set of types that go at any hour, written out whole.
 
         Until BE-172 it was four -- the three reminders and the waitlist
@@ -1033,7 +1040,12 @@ class TestRecipientSchedule:
         recipient_schedule). Eleven -- and the test said eleven, rightly.
         BE-398 added the twelfth, practice.cancelled_by_admin, for BE-171's
         reason: the master must not come to a practice an admin cancelled,
-        as to one the curator cancelled.
+        as to one the curator cancelled -- and the test said twelve,
+        rightly. BE-407 added three, for both reasons at once: a session
+        moved to Zoom while it runs -- practice.moved_to_zoom to its people
+        (BE-171's), practice.moved_to_zoom_admins and
+        practice.zoom_busy_admins to the admins (support.message_received's).
+        Fifteen.
         """
         types = _strict(_profile_dir() / "types.yaml")["types"]
         declaring = {k for k, v in types.items() if "recipient_schedule" in v}
@@ -1044,8 +1056,8 @@ class TestRecipientSchedule:
             assert types[key]["recipient_schedule"] == "bypass", key
         # Pair: everyone else declares nothing, and is there.
         others = set(types) - BYPASS_TYPES
-        assert len(BYPASS_TYPES) == 12
-        assert len(others) == len(types) - 12 > 0
+        assert len(BYPASS_TYPES) == 15
+        assert len(others) == len(types) - 15 > 0
         for key in others:
             assert "recipient_schedule" not in types[key], key
 

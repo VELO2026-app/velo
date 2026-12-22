@@ -289,6 +289,7 @@ async def test_a_second_request_leaves_its_draft_a_draft(
         (b"GIF89a", "document_type_unsupported"),
         (PDF + b"0" * documents_service.MAX_FILE_BYTES, "document_too_large"),
     ],
+    ids=["empty", "gif", "too-large"],
 )
 async def test_a_masters_wrong_file(
     client: AsyncClient, ira: dict, bucket: FakeStorage,  # noqa: F811

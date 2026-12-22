@@ -191,7 +191,23 @@ async def _process_one(practice_id) -> bool:
                 minutes=practice.duration_minutes
                 + settings.zoom_attendance_decision_deadline_minutes,
             )
-            if datetime.now(UTC) >= deadline:
+            # BE-407: a practice that had a meeting of meet made (handed to
+            # Zoom after it -- the psychologist's move, an admin's) is
+            # decided by meet's decider over both platforms
+            # (meet/attendance_service.py): here its report is only stored,
+            # and at the deadline nothing is done -- the decider applies
+            # the fallback itself.
+            from app.modules.meet.service import has_created_meet_meeting
+
+            decides_here = not await has_created_meet_meeting(practice.id, session)
+            if not decides_here:
+                if datetime.now(UTC) >= deadline:
+                    await session.rollback()
+                    return False
+                await ingest_report_for_meeting(
+                    zoom_meeting, practice, session, decide=False
+                )
+            elif datetime.now(UTC) >= deadline:
                 await apply_legacy_proxy_fallback(practice, session)
             else:
                 await ingest_report_for_meeting(zoom_meeting, practice, session)

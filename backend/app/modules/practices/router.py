@@ -13,6 +13,8 @@
 #   POST   /api/v1/practices/{id}/zoom/sdk-join   -- Meeting SDK join parameters
 #                                                    (Standalone F4)
 #   POST   /api/v1/practices/{id}/meet/entry      -- an entry of meet (BE-400)
+#   POST   /api/v1/practices/{id}/meeting/move-to-zoom -- the psychologist moves
+#                                                    his session to Zoom (BE-407)
 #   GET    /api/v1/practices/{id}                 -- get by id (any auth user)
 #   PATCH  /api/v1/practices/{id}                 -- update (master or school curator)
 #   DELETE /api/v1/practices/{id}                 -- soft delete draft (master|curator)
@@ -48,7 +50,8 @@
 #   literal multi-segment route is left: GET ""/POST "" (0 segments) vs
 #   GET/PATCH/DELETE "/{practice_id}" (1 segment) differ in segment count,
 #   and every "/{practice_id}/..." route (cancel, zoom/retry, entry,
-#   zoom/sdk-join, meet/entry) starts with the same parameter, so their literal tails
+#   zoom/sdk-join, meet/entry, meeting/move-to-zoom) starts with the same
+#   parameter, so their literal tails
 #   alone tell them apart.
 # =============================================================================
 
@@ -72,7 +75,7 @@ from app.core.app_links import (
     telegram_url,
 )
 from app.core.config import settings
-from app.core.database import get_db_reader, get_db_session
+from app.core.database import get_db_reader, get_db_session, get_session_factory
 from app.core.exceptions import BadRequestError, NotFoundError
 from app.core.middleware import client_ip
 from app.core.options import option_dependency
@@ -97,6 +100,8 @@ from app.modules.practices.schemas import (
     CancelPracticeRequest,
     CreatePracticeRequest,
     EntryResolveResponse,
+    GuestMeetEntryRequest,
+    GuestMeetEntryResponse,
     MeetEntryResponse,
     PaginatedPracticesResponse,
     PracticeResponse,
@@ -126,6 +131,13 @@ logger = structlog.get_logger()
 
 router = APIRouter(
     prefix="/api/v1/practices", tags=["practices"],
+)
+
+# BE-410: the JSON a guest's screen of the frontend asks, anonymous. Apart
+# from `router` (whose every route knows who is asking) and from
+# `public_router` (HTML at the root, the /z/ pages).
+guest_router = APIRouter(
+    prefix="/api/v1/guest/practices", tags=["guest"],
 )
 
 
@@ -371,12 +383,19 @@ async def retry_zoom_meeting_endpoint(
     await attempt_zoom_meeting_create(meeting, practice, session)
     await session.flush()
     await session.refresh(meeting)
+    # BE-372: a practice born on Zoom and moved to meet by an admin keeps
+    # its row of Zoom -- its platform is read from the rows, not assumed.
+    from app.modules.practices.meeting_platform import (
+        meeting_fallback,
+        meeting_platform,
+    )
 
     return practice_to_response(
         practice, user.first_name,
         zoom_public_link_visible=True,
         zoom_meeting_status=meeting.status,
-        meeting_platform="zoom",
+        meeting_platform=await meeting_platform(practice.id, session),
+        meeting_fallback=await meeting_fallback(practice.id, session),
         # BE-404: whoever runs the practice sees who a «Личная» is for.
         addressee_name=await addressee_name_of(practice, session),
     )
@@ -432,7 +451,57 @@ async def resolve_entry_endpoint(
 
     resolution = await resolve_entry(practice, user, session)
     return EntryResolveResponse(
-        kind=resolution.kind.value, platform=resolution.platform,
+        kind=resolution.kind.value,
+        platform=resolution.platform,
+        meeting_fallback=resolution.fallback,
+    )
+
+
+# ------------------------------------------------------------------
+# BE-407: the psychologist moves his session from meet to Zoom -- before it
+# or during it, for good (no way back, a repeat makes no second meeting).
+# The whole act is practices/meeting_handover.py move_to_zoom: the licence
+# checked at Zoom first, Zoom's meeting made with no lock held, then one
+# short transaction; the people are told, the meeting of meet is closed
+# meet_move_close_delay_seconds later. The answer is the caller's own
+# entry, as GET /entry gives it: the psychologist goes straight to Zoom.
+# ------------------------------------------------------------------
+@router.post(
+    "/{practice_id}/meeting/move-to-zoom",
+    response_model=EntryResolveResponse,
+)
+async def move_to_zoom_endpoint(
+    practice_id: UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_reader),
+) -> EntryResolveResponse:
+    """Move THIS practice of the caller's to Zoom.
+
+    404 for a practice that does not exist or is draft/deleted; 403 when
+    the caller is not its master; 409 practice_cancelled / practice_over /
+    zoom_unavailable (the option `zoom` off) / move_in_progress / zoom_busy
+    (the licence is taken by another session -- the admins are told); 503
+    zoom_unreachable (Zoom did not answer: nothing moved, try again). A
+    practice on Zoom already answers 200 and moves nothing."""
+    from app.modules.meet.entry import resolve_entry
+    from app.modules.practices.meeting_handover import move_to_zoom
+    from app.modules.zoom.service import is_publicly_resolvable
+
+    practice = (
+        await session.execute(select(Practice).where(Practice.id == practice_id))
+    ).scalar_one_or_none()
+    if practice is None or not is_publicly_resolvable(practice):
+        raise NotFoundError("Practice not found")
+    await move_to_zoom(practice_id, user, session)
+    # The reader's snapshot predates the move's commits: a fresh one.
+    async with get_session_factory()() as fresh:
+        practice = await fresh.get(Practice, practice_id)
+        resolution = await resolve_entry(practice, user, fresh)
+        await fresh.rollback()
+    return EntryResolveResponse(
+        kind=resolution.kind.value,
+        platform=resolution.platform,
+        meeting_fallback=resolution.fallback,
     )
 
 
@@ -637,8 +706,12 @@ async def update_practice_endpoint(
     # A4 V2 (PROMPT №572): so a master publishing a draft (creating the Zoom
     # meeting) sees "готовится" immediately instead of a stale None.
     zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
-    from app.modules.practices.meeting_platform import meeting_platform
+    from app.modules.practices.meeting_platform import (
+        meeting_fallback,
+        meeting_platform,
+    )
     platform = await meeting_platform(practice.id, session)
+    fallback = await meeting_fallback(practice.id, session)
     audience_group_names = await group_names_for_practice(practice, session)
     school_name = await school_name_for_practice(
         practice, session,
@@ -651,6 +724,7 @@ async def update_practice_endpoint(
         zoom_public_link_visible=is_owner,
         zoom_meeting_status=zoom_meeting_status,
         meeting_platform=platform,
+        meeting_fallback=fallback,
         audience_group_names=audience_group_names,
         school_name=school_name,
         audience_unavailable=audience_unavailable,
@@ -723,13 +797,18 @@ async def delete_practice_endpoint(
     # (E21 fires on publish only) -- always None here, fetched anyway for
     # consistency.
     zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
-    from app.modules.practices.meeting_platform import meeting_platform
+    from app.modules.practices.meeting_platform import (
+        meeting_fallback,
+        meeting_platform,
+    )
     platform = await meeting_platform(practice.id, session)
+    fallback = await meeting_fallback(practice.id, session)
     return practice_to_response(
         practice, master_first_name,
         zoom_public_link_visible=is_owner,
         zoom_meeting_status=zoom_meeting_status,
         meeting_platform=platform,
+        meeting_fallback=fallback,
         # BE-404: the master or the curator runs it.
         addressee_name=await addressee_name_of(practice, session),
     )
@@ -789,8 +868,12 @@ async def cancel_practice_endpoint(
     # A4 V2 (PROMPT №572): will read 'deleted' after the cancel above --
     # correctly distinct from create_failed/pending_creation.
     zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
-    from app.modules.practices.meeting_platform import meeting_platform
+    from app.modules.practices.meeting_platform import (
+        meeting_fallback,
+        meeting_platform,
+    )
     platform = await meeting_platform(practice.id, session)
+    fallback = await meeting_fallback(practice.id, session)
     if is_owner:
         master_first_name = user.first_name
     else:
@@ -801,6 +884,7 @@ async def cancel_practice_endpoint(
         zoom_public_link_visible=is_owner,
         zoom_meeting_status=zoom_meeting_status,
         meeting_platform=platform,
+        meeting_fallback=fallback,
         # BE-404: the master or the curator runs it.
         addressee_name=await addressee_name_of(practice, session),
     )
@@ -938,13 +1022,16 @@ async def public_practice_landing_endpoint(
 
     og_description = f"{when}. Мастер: {master_name}."
 
-    # BE-400 (owner decision 17): a practice on meet lets no guest in from
-    # this page -- guests of a meet call are BE-410. The page offers the app and
-    # no guest button; /z/{code}/guest answers its "unavailable" page (Zoom's
-    # ladder finds no Zoom meeting -> PENDING -> guest_entry NONE).
-    from app.modules.meet.service import has_meet_meeting
+    # BE-400 (owner decision 17), BE-410: a practice on meet lets no guest in
+    # from this page -- a guest of a meet call enters through the frontend's
+    # screen (POST /api/v1/guest/practices/{code}/meet/entry); the button
+    # here waits for that screen's path (FE-197; gate В-б). The page offers
+    # the app and no guest button; /z/{code}/guest answers its
+    # "unavailable" page (_guest_meeting). By the platform, not by a row
+    # of meet: a practice handed to Zoom (BE-372, BE-407) is Zoom's here.
+    from app.modules.practices.meeting_platform import meeting_platform
 
-    if await has_meet_meeting(practice.id, session):
+    if await meeting_platform(practice.id, session) == "meet":
         return public_page(
             title=practice.title,
             message=f"{practice.title}\n{when}",
@@ -1089,12 +1176,23 @@ async def _guest_meeting(
     resolve_zoom_entry with user=None stays the gate -- anonymity is
     structural there.
     """
+    from app.modules.practices.meeting_platform import meeting_platform
     from app.modules.zoom.service import (
+        GuestEntry,
         GuestEntryKind,
         guest_entry,
         resolve_zoom_entry,
     )
 
+    # BE-372: a practice on meet may hold a row of Zoom from its birth (born
+    # on Zoom, moved to meet by an admin -- meeting_platform.py header): no
+    # guest is sent to that sleeping meeting.
+    if await meeting_platform(practice.id, session) == "meet":
+        return (
+            GuestEntry(kind=GuestEntryKind.NONE),
+            None,
+            _guest_unavailable_page(practice, code),
+        )
     resolution = await resolve_zoom_entry(practice, None, session)
     entry = await guest_entry(practice, resolution, session)
     if entry.kind == GuestEntryKind.NONE:
@@ -1281,3 +1379,49 @@ async def public_practice_guest_enter_endpoint(
     if url is None:
         return _guest_unavailable_page(practice, code)
     return _to_zoom(url, status.HTTP_303_SEE_OTHER)
+
+
+# ------------------------------------------------------------------
+# BE-410: a guest enters a practice's meeting of meet -- anonymous JSON for
+# the frontend's guest screen (the call needs the frontend's call library,
+# FE-197, so it is no page of /z/). The rule and the entry are meet/entry.py
+# enter_meet_as_guest: Zoom's circle of guests, as `participant`, the typed
+# name, the guest's own id kept across reconnects. Limited per source like
+# /z/{code}/guest's POST -- over the limit there is no entry to degrade to.
+# ------------------------------------------------------------------
+@guest_router.post(
+    "/{code}/meet/entry",
+    response_model=GuestMeetEntryResponse,
+    dependencies=[option_dependency("meet")],
+)
+async def guest_meet_entry_endpoint(
+    code: str,
+    body: GuestMeetEntryRequest,
+    response: Response,
+    session: AsyncSession = Depends(get_db_reader),
+) -> GuestMeetEntryResponse:
+    """meet's entry for a guest of the practice whose public code is `code`.
+
+    404 -- not a link (a malformed code, no such practice, a draft, a
+    «Личная»); 429 -- over the per-source limit; 422 guest_name_required --
+    no name; 409 guest_entry_unavailable -- the practice lets no guest in,
+    is over, is not on meet, or its meeting is not made yet; 409
+    meet_closed / meet_too_early / meet_full and 503 meeting_unavailable --
+    as POST /practices/{id}/meet/entry. guest_id: send it back on every
+    reconnect."""
+    from app.core.exceptions import TooManyRequestsError
+    from app.modules.meet.entry import enter_meet_as_guest
+
+    practice = await _load_public_practice(code, session)
+    if practice is None:
+        raise NotFoundError("Practice not found")
+    if await _guest_over_limit("enter", practice):
+        raise TooManyRequestsError("Too many entry requests. Please try again later.")
+    entry, guest_id = await enter_meet_as_guest(
+        practice,
+        typed_name=body.name,
+        guest_id=body.guest_id,
+        session=session,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return GuestMeetEntryResponse(**entry, guest_id=guest_id)

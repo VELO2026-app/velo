@@ -19,6 +19,11 @@
 #   - any other practice -> Zoom's own ladder, resolve_zoom_entry, as it
 #     stands -- its KNOWN CEILING (the option `zoom` off -> PENDING for a
 #     practice without a meeting) included; the marker stays there, once.
+#     A practice of meet handed to Zoom (BE-372, BE-407: its current row
+#     fell_back, moved or transferred) is one of them: platform zoom, and
+#     `fallback` true for fell_back and moved (meeting_fallback, FE-448) --
+#     the client in a meeting of meet that closes asks the ladder again and
+#     reads "the session went on in Zoom" from these two.
 #
 # THE ENTRY (enter_meet) -- POST /practices/{id}/meet/entry: a new entry of
 # meet on every press and every reconnect, nothing stored (owner decision
@@ -43,6 +48,7 @@
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
+from uuid import UUID, uuid4
 
 import structlog
 from sqlalchemy import select
@@ -61,7 +67,12 @@ from app.modules.meet.lifecycle_poller import (
     record_creation,
     send_creation,
 )
-from app.modules.meet.models import MeetMeeting, MeetMeetingStatus
+from app.modules.meet.models import (
+    FALLBACK_STATUSES,
+    HANDED_TO_ZOOM,
+    MeetMeeting,
+    MeetMeetingStatus,
+)
 from app.modules.meet.service import current_meeting, new_meeting_row
 from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.users.helpers import display_name
@@ -106,6 +117,7 @@ class EntryResolution:
     kind: ZoomEntryKind
     platform: str | None
     meeting: MeetMeeting | None = None
+    fallback: bool = False
 
 
 async def resolve_entry(
@@ -116,12 +128,14 @@ async def resolve_entry(
     """The ladder (module header). Draft and deleted practices are the
     callers' to refuse (is_publicly_resolvable), as for Zoom's."""
     row = await current_meeting(practice.id, session)
-    if row is None:
+    if row is None or row.status in HANDED_TO_ZOOM:
         zoom = await resolve_zoom_entry(practice, user, session)
         from app.modules.practices.meeting_platform import meeting_platform
 
         return EntryResolution(
-            kind=zoom.kind, platform=await meeting_platform(practice.id, session)
+            kind=zoom.kind,
+            platform=await meeting_platform(practice.id, session),
+            fallback=row is not None and row.status in FALLBACK_STATUSES,
         )
     if practice.status == PracticeStatus.CANCELLED.value:
         return EntryResolution(kind=ZoomEntryKind.CANCELLED, platform="meet")
@@ -328,12 +342,25 @@ async def enter_meet(
         )
     role = "host" if resolution.kind == ZoomEntryKind.HOST else "participant"
     name = await _display_name(practice, user, role, session)
-    meeting = resolution.meeting
+    return await _enter(
+        practice, resolution.meeting, participant_id=str(user.id), role=role, name=name
+    )
+
+
+async def _enter(
+    practice: Practice,
+    meeting: MeetMeeting,
+    *,
+    participant_id: str,
+    role: str,
+    name: str,
+) -> dict[str, Any]:
+    """Steps 2-5 of the module header, for a person or a guest."""
     for attempt in (1, 2):
         try:
             entry = await meet.create_entry(
                 meeting.meet_meeting_id,
-                participant_id=str(user.id),
+                participant_id=participant_id,
                 role=role,
                 display_name=name,
             )
@@ -349,3 +376,89 @@ async def enter_meet(
             raise _refusal_to_error(exc, practice.id) from None
         return checked_entry(entry, practice.id)
     raise _unavailable()
+
+
+# ---------------------------------------------------------------------------
+# A guest of meet (BE-410)
+# ---------------------------------------------------------------------------
+#
+# The same circle of practices as Zoom's guests (owner): a company event, or
+# a free practice open to everyone (zoom/service.py lets_guests_in), while
+# it still takes guests (scheduled or live, guest_naming_open). Into the
+# CURRENT meeting of meet, made: as `participant`, never `host`, under the
+# name the guest typed (required -- no generated names: zoom_guest_names
+# belong to a meeting of Zoom). The participant_id is opaque and the
+# guest's own, guest:<uuid4>: issued at the first entry and sent back by the
+# guest on every reconnect, so one guest is one person to meet -- one place
+# (contract §4: places by participant_id), not one per reconnect. A guest
+# is in no booking, so attendance never counts him
+# (attendance_service.py: by the user's id). Nothing is stored in velo.
+
+GUEST_ID_PREFIX = "guest:"
+
+
+def guest_participant_id(given: str | None) -> str:
+    """The guest's participant_id: the one he sent, when it is of the form
+    guest:<uuid4>; else a new one -- a value of another form is not his
+    to choose (it could be a person's id, and take his place in meet)."""
+    if given is not None and given.startswith(GUEST_ID_PREFIX):
+        try:
+            value = UUID(given[len(GUEST_ID_PREFIX) :])
+        except ValueError:
+            value = None
+        if (
+            value is not None
+            and value.version == 4
+            and given == f"{GUEST_ID_PREFIX}{value}"
+        ):
+            return given
+    return f"{GUEST_ID_PREFIX}{uuid4()}"
+
+
+def _guest_refused(reason: str) -> ConflictError:
+    return ConflictError(
+        f"No guest entry for this practice now ({reason})",
+        code="guest_entry_unavailable",
+    )
+
+
+async def enter_meet_as_guest(
+    practice: Practice,
+    *,
+    typed_name: str | None,
+    guest_id: str | None,
+    session: AsyncSession,
+) -> tuple[dict[str, Any], str]:
+    """meet's entry for a guest, and the guest's participant_id (block
+    header). `session` is a reader. Raises 422 guest_name_required, 409
+    guest_entry_unavailable (not a guests' practice, over, not on meet, its
+    meeting not made yet), and enter_meet's refusals of meet."""
+    from app.modules.zoom.service import (
+        guest_naming_open,
+        lets_guests_in,
+        normalize_typed_guest_name,
+    )
+
+    name = normalize_typed_guest_name(typed_name)
+    if name is None:
+        raise VeloError(
+            "The guest's name is required",
+            code="guest_name_required",
+            status_code=422,
+        )
+    if practice.status == PracticeStatus.CANCELLED.value or not guest_naming_open(
+        practice
+    ):
+        raise _guest_refused("over")
+    if not await lets_guests_in(practice, session):
+        raise _guest_refused("closed")
+    row = await current_meeting(practice.id, session)
+    if row is None or row.status in HANDED_TO_ZOOM:
+        raise _guest_refused("not_on_meet")
+    if row.status != MeetMeetingStatus.ACTIVE.value or row.close_pending:
+        raise _guest_refused("not_ready")
+    participant_id = guest_participant_id(guest_id)
+    entry = await _enter(
+        practice, row, participant_id=participant_id, role="participant", name=name
+    )
+    return entry, participant_id

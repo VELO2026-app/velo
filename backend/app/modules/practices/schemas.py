@@ -929,6 +929,11 @@ class PracticeResponse(BaseModel):
     # Tells the practice screen which entry route to take; the instance's
     # own platform is never sent.
     meeting_platform: Literal["zoom", "meet"] | None = None
+    # BE-372, BE-407: the meeting went to Zoom in place of meet -- meet was
+    # down at its creation, or the psychologist moved the session
+    # (practices/meeting_platform.py meeting_fallbacks; FE-448 shows it).
+    # False for an admin's move and for a practice born on Zoom.
+    meeting_fallback: bool = False
 
     # A4 V6 (PROMPT №572): True when create_practice returned an EXISTING
     # practice instead of creating a new one -- either the window-scoped
@@ -1013,6 +1018,8 @@ class PracticeSummary(BaseModel):
     zoom_meeting_status: str | None = None
     # BE-400: as PracticeResponse.meeting_platform; set by from_practice().
     meeting_platform: Literal["zoom", "meet"] | None = None
+    # BE-372, BE-407: as PracticeResponse.meeting_fallback.
+    meeting_fallback: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -1024,6 +1031,7 @@ class PracticeSummary(BaseModel):
         master_name: str | None = None,
         zoom_meeting_status: str | None = None,
         meeting_platform: str | None = None,
+        meeting_fallback: bool = False,
     ) -> "PracticeSummary":
         """Build a summary from a Practice ORM row -- the single construction
         point for all list-view consumers (bookings / waitlist / purchases).
@@ -1040,6 +1048,7 @@ class PracticeSummary(BaseModel):
         summary.master_name = master_name
         summary.zoom_meeting_status = zoom_meeting_status
         summary.meeting_platform = meeting_platform
+        summary.meeting_fallback = meeting_fallback
         return summary
 
 
@@ -1062,6 +1071,12 @@ class EntryResolveResponse(BaseModel):
 
     platform: where the practice's meeting is -- 'zoom', 'meet', or null
     (it has none). The same value as PracticeResponse.meeting_platform.
+
+    meeting_fallback (BE-372, BE-407): the same value as
+    PracticeResponse.meeting_fallback. A person in a meeting of meet that
+    closed asks this route again: platform 'zoom' with meeting_fallback
+    true -- the session went on in Zoom; platform 'meet' -- it is over.
+    POST .../meeting/move-to-zoom answers with this schema too.
     """
 
     kind: Literal[
@@ -1069,6 +1084,7 @@ class EntryResolveResponse(BaseModel):
         "unavailable",
     ]
     platform: Literal["zoom", "meet"] | None
+    meeting_fallback: bool = False
 
 
 class MeetEntryResponse(BaseModel):
@@ -1088,6 +1104,25 @@ class MeetEntryResponse(BaseModel):
     xmpp_domain: str
     muc_domain: str
     stun_urls: list[str]
+
+
+class GuestMeetEntryRequest(BaseModel):
+    """POST /api/v1/guest/practices/{code}/meet/entry (BE-410): the name the
+    guest typed (required -- normalize_typed_guest_name, as on Zoom's guest
+    page) and, on a reconnect, the guest_id the first entry gave."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(max_length=200)
+    guest_id: str | None = Field(default=None, max_length=64)
+
+
+class GuestMeetEntryResponse(MeetEntryResponse):
+    """meet's entry for a guest (MeetEntryResponse) and the guest's own id:
+    sent back on every reconnect, so the guest stays one person to meet --
+    one place, not one per reconnect (contract §4)."""
+
+    guest_id: str
 
 
 class ZoomSdkJoinResponse(BaseModel):

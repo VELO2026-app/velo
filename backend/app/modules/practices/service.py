@@ -1876,6 +1876,7 @@ def practice_to_response(
     zoom_public_link_visible: bool = False,
     zoom_meeting_status: str | None = None,
     meeting_platform: str | None = None,
+    meeting_fallback: bool = False,
     deduplicated: bool = False,
     audience_group_names: list[str] | None = None,
     school_name: str | None = None,
@@ -1947,6 +1948,8 @@ def practice_to_response(
     resp.zoom_meeting_status = zoom_meeting_status
     # BE-400: the platform of the meeting, read from its rows by the caller.
     resp.meeting_platform = meeting_platform
+    # BE-372, BE-407: went to Zoom in place of meet, read by the caller too.
+    resp.meeting_fallback = meeting_fallback
 
     # A4 V6 (PROMPT №572): True only on create_practice's two dedup-return
     # paths (see that function's own docstring). Every other caller of this
@@ -2213,8 +2216,12 @@ async def managed_practice_response(
 
     is_owner = practice.master_id == caller.id
     zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
-    from app.modules.practices.meeting_platform import meeting_platform
+    from app.modules.practices.meeting_platform import (
+        meeting_fallback,
+        meeting_platform,
+    )
     platform = await meeting_platform(practice.id, session)
+    fallback = await meeting_fallback(practice.id, session)
     audience_group_names = await group_names_for_practice(practice, session)
     school_name = await school_name_for_practice(practice, session)
     audience_unavailable = await school_audience_is_dark(practice, session)
@@ -2229,6 +2236,7 @@ async def managed_practice_response(
         zoom_public_link_visible=is_owner,
         zoom_meeting_status=zoom_meeting_status,
         meeting_platform=platform,
+        meeting_fallback=fallback,
         deduplicated=deduplicated,
         audience_group_names=audience_group_names,
         school_name=school_name,
@@ -2308,9 +2316,15 @@ async def create_practice(
     -- the admin's own (_ADMIN_CREATED).
     """
     # BE-360: the bounds of the settings first, where the schema checked
-    # them before -- ahead of the dedup and of every other check.
+    # them before -- ahead of the dedup and of every other check. BE-372: a
+    # practice that may be born published (for another master: a curator's
+    # or an admin's) holds the settings row FOR SHARE from here, before any
+    # other row (practices/meeting_platform.py, LOCK ORDER). One named for
+    # the caller himself is born a draft and holds it needlessly -- the
+    # cost of deciding before _effective_master_id_or_4xx takes its rows.
+    may_publish = as_admin or body.master_id is not None
     check_practice_bounds(
-        await read_instance_settings(session),
+        await read_instance_settings(session, lock="share" if may_publish else None),
         duration_minutes=body.duration_minutes,
         max_participants=body.max_participants,
         recurrence_count=(
@@ -2749,8 +2763,12 @@ async def get_practice_detail(
     # creation from create_failed, not just the owner.
     from app.modules.zoom.service import get_zoom_meeting_status
     zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
-    from app.modules.practices.meeting_platform import meeting_platform
+    from app.modules.practices.meeting_platform import (
+        meeting_fallback,
+        meeting_platform,
+    )
     platform = await meeting_platform(practice.id, session)
+    fallback = await meeting_fallback(practice.id, session)
     # P5 (PROMPT №594): needed by CheckinView.vue to compose "Вы не состоите
     # в группе «...»" client-side without a second round-trip -- see this
     # endpoint's own callers for the full message-mapping story.
@@ -2780,6 +2798,7 @@ async def get_practice_detail(
         zoom_public_link_visible=is_owner,
         zoom_meeting_status=zoom_meeting_status,
         meeting_platform=platform,
+        meeting_fallback=fallback,
         audience_group_names=audience_group_names,
         school_name=school_name,
         audience_unavailable=audience_unavailable,
@@ -2837,9 +2856,10 @@ async def _after_publish(
     # (would touch series_service.py), flagged rather than silently patched.
     # BE-182: with the option `zoom` off no meeting row is made -- the
     # practice is published without one (app/core/options.py).
-    # BE-308: the platform is picked at this one point -- meet with the
-    # option `meet` on, else Zoom with `zoom` on, else none
-    # (practices/meeting_platform.py).
+    # BE-308, BE-372: the platform is picked at this one point -- the first
+    # of the instance's list from its start whose option is on
+    # (practices/meeting_platform.py); the caller holds the settings row FOR
+    # SHARE (update_practice, create_practice).
     from app.modules.practices.meeting_platform import create_meeting_for_practice
     await create_meeting_for_practice(practice, session)
 
@@ -2948,10 +2968,17 @@ async def update_practice(
     school's; the act is audited and told to the master once per edit
     that wrote something (_ADMIN_EDITED).
     """
+    publishes = (
+        body.model_dump(exclude_unset=True).get("status")
+        == PracticeStatus.SCHEDULED.value
+    )
     # BE-360: the bounds of the settings first, where the schema checked
-    # them before -- the fields the body names only.
+    # them before -- the fields the body names only. BE-372: a publication
+    # holds the settings row FOR SHARE from here, before any other row
+    # (practices/meeting_platform.py, LOCK ORDER): its meeting is born on
+    # the list's start as it stands at the commit.
     check_practice_bounds(
-        await read_instance_settings(session),
+        await read_instance_settings(session, lock="share" if publishes else None),
         duration_minutes=body.duration_minutes,
         max_participants=body.max_participants,
     )
@@ -2969,10 +2996,6 @@ async def update_practice(
         managing_school = await _manager_of_practice_or_404(
             pre, user, session,
         )
-    publishes = (
-        body.model_dump(exclude_unset=True).get("status")
-        == PracticeStatus.SCHEDULED.value
-    )
     if managing_school is not None and publishes:
         await _lock_school_master_or_400(
             managing_school, pre.master_id, session,

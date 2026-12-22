@@ -23,9 +23,24 @@
 #   meet_feed_cursor -- one row: the bookmark of the feed, written in the
 #                      same transaction as the page it came with.
 #
-# A practice has ONE platform: the row of its meeting is born at one point
-# (practices/service.py create_meeting_for_practice), which picks meet or
-# Zoom by the options, never both.
+# A practice's meeting is born at one point
+# (practices/meeting_platform.py create_meeting_for_practice), on the first
+# platform of the instance's list that is on (BE-372). Later it may be
+# HANDED TO ZOOM -- the current row of meet then says how, and the
+# practice's platform is Zoom from that moment (meeting_platform.py):
+#   fell_back   -- meet was down at the creation, Zoom took the meeting
+#                  (plan decision 73; the creation's round, lifecycle
+#                  worker);
+#   moved       -- the session's psychologist moved it to Zoom (BE-407);
+#   transferred -- an admin moved the start of the list, "new and
+#                  scheduled" (BE-372).
+# A practice handed to Zoom by an admin comes back to meet the same way:
+# under the next generation, a new row waiting for its creation.
+#
+#   meeting_transfers -- the admin's moves still to be made: one row per
+#                        practice, the platform it goes to (BE-372). The
+#                        lifecycle worker makes them, no HTTP in the
+#                        admin's transaction.
 # =============================================================================
 
 import enum
@@ -68,6 +83,13 @@ class MeetMeetingStatus(enum.StrEnum):
                         lost it (404) or refused its creation key with other
                         parameters (409 creation_key_reused), and the next
                         generation took its place. Kept for the feed.
+    fell_back        -- meet was down at the creation and the meeting is
+                        Zoom's (module header); meet_meeting_id is NULL.
+    moved            -- the psychologist moved the session to Zoom; a
+                        meeting of meet already made is closed after
+                        close_after.
+    transferred      -- an admin moved it to Zoom; a meeting of meet already
+                        made is closed at once.
     """
 
     PENDING_CREATION = "pending_creation"
@@ -75,6 +97,23 @@ class MeetMeetingStatus(enum.StrEnum):
     CREATE_FAILED = "create_failed"
     CANCELLED = "cancelled"
     REPLACED = "replaced"
+    FELL_BACK = "fell_back"
+    MOVED = "moved"
+    TRANSFERRED = "transferred"
+
+
+# The statuses of a current row whose practice is on Zoom now.
+HANDED_TO_ZOOM = (
+    MeetMeetingStatus.FELL_BACK.value,
+    MeetMeetingStatus.MOVED.value,
+    MeetMeetingStatus.TRANSFERRED.value,
+)
+# Of them, the ones the frontend shows as "the session went to Zoom in place
+# of meet" (meeting_fallback, FE-448): an admin's move is not a fallback.
+FALLBACK_STATUSES = (
+    MeetMeetingStatus.FELL_BACK.value,
+    MeetMeetingStatus.MOVED.value,
+)
 
 
 class MeetMeeting(UUIDMixin, TimestampMixin, Base):
@@ -128,6 +167,21 @@ class MeetMeeting(UUIDMixin, TimestampMixin, Base):
         DateTime(timezone=True),
         default=None,
     )
+    # A handover to Zoom of this row is under way until then (BE-372,
+    # BE-407): whoever set it calls Zoom with no lock held and writes the
+    # outcome only while it is still his (practices/meeting_handover.py).
+    # Zoom has no idempotency key: two handovers at once would be two
+    # meetings of Zoom. A mark past its time is nobody's.
+    zoom_handover_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        default=None,
+    )
+    # A moved row's meeting of meet is closed not before this (BE-407: the
+    # link to Zoom first, then the people leave, then the close).
+    close_after: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        default=None,
+    )
 
     __table_args__ = (
         UniqueConstraint(
@@ -142,12 +196,12 @@ class MeetMeeting(UUIDMixin, TimestampMixin, Base):
         CheckConstraint("generation >= 1", name="ck_meet_meetings_generation"),
         CheckConstraint(
             "status IN ('pending_creation', 'active', 'create_failed', "
-            "'cancelled', 'replaced')",
+            "'cancelled', 'replaced', 'fell_back', 'moved', 'transferred')",
             name="ck_meet_meetings_status",
         ),
         CheckConstraint(
             "(status = 'active') = (meet_meeting_id IS NOT NULL) "
-            "OR status = 'replaced'",
+            "OR status IN ('replaced', 'moved', 'transferred')",
             name="ck_meet_meetings_active_id",
         ),
         CheckConstraint("patched_seq <= patch_seq", name="ck_meet_meetings_patch_seq"),
@@ -186,3 +240,31 @@ class MeetFeedCursor(Base):
     )
 
     __table_args__ = (CheckConstraint("id = 1", name="ck_meet_feed_cursor_one"),)
+
+
+class MeetingTransfer(Base):
+    """One practice an admin's move of the list's start sends to the other
+    platform (BE-372): made by the lifecycle worker, then deleted."""
+
+    __tablename__ = "meeting_transfers"
+
+    practice_id: Mapped[UUID] = mapped_column(
+        ForeignKey("practices.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    # 'meet' | 'zoom'. A second move before the worker came writes over it.
+    target: Mapped[str] = mapped_column(String(8))
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+    # Failed handovers to Zoom, capped at
+    # settings.zoom_meeting_create_max_retries: then the row is dropped and
+    # the practice stays where it is.
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+    __table_args__ = (
+        CheckConstraint(
+            "target IN ('meet', 'zoom')", name="ck_meeting_transfers_target"
+        ),
+    )

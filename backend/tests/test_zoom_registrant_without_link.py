@@ -281,7 +281,7 @@ async def test_resolver_answers_from_the_predicate(
     )
 
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"kind": kind, "platform": "zoom"}
+    assert resp.json() == {"kind": kind, "platform": "zoom", "meeting_fallback": False}
 
 
 @pytest.mark.asyncio

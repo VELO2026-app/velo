@@ -761,6 +761,10 @@ class Settings(BaseSettings):
     # numbers of sdk-join: every call reaches meet and mints an entry.
     meet_entry_rate_limit_max_requests: int = 6
     meet_entry_rate_limit_window_seconds: int = 60
+    # BE-407: a session moved to Zoom by its psychologist -- its meeting of
+    # meet is closed this long after the move, not at once: the link to
+    # Zoom reaches the people first, they leave, then the close (owner).
+    meet_move_close_delay_seconds: int = Field(default=120, ge=0)
 
     # -- Anonymous guest path, /z/{code}/guest (BE-66) --
     # Ceiling on generated guest names per practice. Regenerating keeps the

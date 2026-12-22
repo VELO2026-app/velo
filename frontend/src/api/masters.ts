@@ -28,6 +28,7 @@
 // =============================================================================
 
 import { api } from '@/api/client'
+import { postIdempotent } from '@/api/idempotent'
 import { buildQuery } from '@/api/utils'
 import type {
   ClaimMasterInviteResponse,
@@ -272,16 +273,27 @@ export function deletePayout(): Promise<void> {
 }
 
 /**
- * Create a withdrawal request. Returns 201 on success.
+ * Create a withdrawal request. Resolves with the request: a new one (201), or
+ * the one this key made before (200), as it stands now.
  *
  * @param amount_cents - Freezes amount_cents from available balance until
  *   admin decision. The minimum is the profile's min_withdrawal_cents.
+ * @param idempotencyKey - One key per attempt (createAttemptKeys): a retry
+ *   after a lost answer passes it again, so the money is asked for once.
  *
  * @throws ApiResponseError -- 400 when payout details are not configured
- *   first.
+ *   first; 409 `idempotency_conflict` when the key asked for another amount
+ *   before.
  */
-export function createWithdrawal(amount_cents: number): Promise<WithdrawalResponse> {
-  return api.post<WithdrawalResponse>('/api/v1/masters/me/withdraw', { amount_cents })
+export function createWithdrawal(
+  amount_cents: number,
+  idempotencyKey: string,
+): Promise<WithdrawalResponse> {
+  return postIdempotent<WithdrawalResponse>(
+    '/api/v1/masters/me/withdraw',
+    { amount_cents },
+    idempotencyKey,
+  )
 }
 
 /**

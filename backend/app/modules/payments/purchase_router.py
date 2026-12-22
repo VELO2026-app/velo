@@ -261,8 +261,12 @@ async def list_my_purchases_endpoint(
         if mid not in master_names:
             master_names[mid] = await get_master_display_name(mid, session)
     # BE-400: the platform of each practice's meeting, one query a table.
-    from app.modules.practices.meeting_platform import meeting_platforms
+    from app.modules.practices.meeting_platform import (
+        meeting_fallbacks,
+        meeting_platforms,
+    )
     platforms = await meeting_platforms([row[1].id for row in items], session)
+    fallbacks = await meeting_fallbacks([row[1].id for row in items], session)
 
     return PaginatedPurchasesResponse(
         items=[
@@ -289,6 +293,7 @@ async def list_my_purchases_endpoint(
                     practice,
                     master_name=master_names[practice.master_id],
                     meeting_platform=platforms.get(practice.id),
+                    meeting_fallback=practice.id in fallbacks,
                 ),
             )
             for p, practice in items

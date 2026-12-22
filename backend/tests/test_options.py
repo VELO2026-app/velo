@@ -195,9 +195,10 @@ CLOSED: dict[str, set[tuple[str, str]]] = {
         ("/api/v1/practices/{practice_id}/zoom/retry", "POST"),
         ("/api/v1/practices/{practice_id}/zoom/sdk-join", "POST"),
     },
-    # BE-400: the entry into a meeting of meet.
+    # BE-400: the entry into a meeting of meet; BE-410: a guest's.
     "meet": {
         ("/api/v1/practices/{practice_id}/meet/entry", "POST"),
+        ("/api/v1/guest/practices/{code}/meet/entry", "POST"),
     },
     # BE-271: the sign-up, sign-in and reset by email.
     "login_email": _routes(

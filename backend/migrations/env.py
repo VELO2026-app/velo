@@ -80,6 +80,7 @@ from app.modules.meet.models import (  # noqa: F401  # BE-308
     MeetEvent,
     MeetFeedCursor,
     MeetMeeting,
+    MeetingTransfer,  # BE-372
 )
 from app.modules.diary.models import (  # noqa: F401  # Phase 8.1-8.4 + redesign
     Checkin,

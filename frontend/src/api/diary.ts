@@ -180,9 +180,8 @@ export function getFeedback(id: string): Promise<FeedbackResponse> {
  *
  * `idempotencyKey` (optimistic composer): one key per logical entry, reused
  * on a retry of the same text -- the chat send's convention (the
- * `Idempotency-Key` header, api/chats.ts). The backend may not honour it yet
- * (BE ticket: dedup POST /api/v1/diary by Idempotency-Key); sending it costs
- * nothing and makes the retry safe the day it does.
+ * `Idempotency-Key` header, api/idempotent.ts). The backend answers a repeat
+ * of the key with the first entry (BE-243).
  */
 export function createDiaryEntry(
   body: CreateDiaryEntryRequest,
@@ -298,18 +297,28 @@ export function restoreDiaryEntry(id: string): Promise<DiaryEntryResponse> {
 /**
  * Record an activity that happened OUTSIDE velo (a home meditation, a massage).
  *
- * 201 with the created activity. The backend writes the activity AND its diary
- * event in one transaction, so a successful response means the NEXT
- * GET /api/v1/diary/feed already includes it -- callers refresh the feed
- * afterwards instead of inserting anything by hand.
+ * Resolves with the activity: a new one (201), or the one this key recorded
+ * before (200). `idempotencyKey` names the attempt (createAttemptKeys): a
+ * retry after a lost answer passes it again. The same key with another body
+ * is refused: 409 `idempotency_conflict`.
+ *
+ * The backend writes the activity AND its diary event in one transaction, so a
+ * successful response means the NEXT GET /api/v1/diary/feed already includes
+ * it -- callers refresh the feed afterwards instead of inserting anything by
+ * hand.
  *
  * Field-level 422s (future occurred_at, custom-name rules, length caps) arrive
  * as FastAPI loc arrays; api/client.ts keeps them on ApiResponseError.validation.
  */
 export function createExternalActivity(
   body: CreateExternalActivityRequest,
+  idempotencyKey: string,
 ): Promise<ExternalActivityResponse> {
-  return api.post<ExternalActivityResponse>('/api/v1/diary/external-activities', body)
+  return postIdempotent<ExternalActivityResponse>(
+    '/api/v1/diary/external-activities',
+    body,
+    idempotencyKey,
+  )
 }
 
 /**

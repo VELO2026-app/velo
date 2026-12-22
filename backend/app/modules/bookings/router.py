@@ -195,8 +195,12 @@ async def list_my_bookings_endpoint(
         [row[1].id for row in items], session,
     )
     # BE-400: the platform of each practice's meeting, one query a table.
-    from app.modules.practices.meeting_platform import meeting_platforms
+    from app.modules.practices.meeting_platform import (
+        meeting_fallbacks,
+        meeting_platforms,
+    )
     platforms = await meeting_platforms([row[1].id for row in items], session)
+    fallbacks = await meeting_fallbacks([row[1].id for row in items], session)
     # BE-345: who pays each booking of the page, one query.
     companies = await companies_of_bookings(session, [row[0].id for row in items])
 
@@ -228,6 +232,7 @@ async def list_my_bookings_endpoint(
                     master_name=master_names[practice.master_id],
                     zoom_meeting_status=zoom_meeting_statuses.get(practice.id),
                     meeting_platform=platforms.get(practice.id),
+                    meeting_fallback=practice.id in fallbacks,
                 ),
                 # T21-1: the M-3 gate, now the only one on this response --
                 # this booking is already this user's own (query is scoped to
@@ -291,8 +296,12 @@ async def list_my_upcoming_bookings_endpoint(
         [row[1].id for row in items], session,
     )
     # BE-400: the platform of each practice's meeting, one query a table.
-    from app.modules.practices.meeting_platform import meeting_platforms
+    from app.modules.practices.meeting_platform import (
+        meeting_fallbacks,
+        meeting_platforms,
+    )
     platforms = await meeting_platforms([row[1].id for row in items], session)
+    fallbacks = await meeting_fallbacks([row[1].id for row in items], session)
     # BE-345: who pays each booking of the page, one query.
     companies = await companies_of_bookings(session, [row[0].id for row in items])
 
@@ -319,6 +328,7 @@ async def list_my_upcoming_bookings_endpoint(
                 master_name=master_names[practice.master_id],
                 zoom_meeting_status=zoom_meeting_statuses.get(practice.id),
                 meeting_platform=platforms.get(practice.id),
+                meeting_fallback=practice.id in fallbacks,
             ),
             zoom_registrant_ready=(
                 entry_ready

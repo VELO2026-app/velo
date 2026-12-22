@@ -552,6 +552,7 @@ export interface AdminSettings {
   master_sees_client_request: boolean
   education_document_required: boolean
   education_documents_public: boolean
+  meeting_platform_start: 'meet' | 'zoom'
 }
 
 /** GET /api/v1/admin/stats/overview?period=week|month. */
@@ -1320,10 +1321,11 @@ export interface EmailStartResponse {
   expires_at: string
 }
 
-/** GET /api/v1/practices/{id}/entry -- the SERVER's answer to "how does this person enter this practice right now", for both platforms (BE-400; it was GET .../zoom/resolve, T-35). The choice itself lives on the server (meet/entry.py's resolve_entry, and for Zoom zoom/service.py's resolve_zoom_entry beneath it) and this schema only transports it: the client renders `kind` and never decides. That is the point of the endpoint -- the old ladder lived in frontend/src/utils/zoomLink.ts, where it was a rule every entry point had to remember, and a rule cannot be enforced by construction. No URL: nobody is sent to a link. 'personal' and 'host' enter by the platform's own route at the moment of entering -- POST .../zoom/sdk-join (the Meeting SDK) or POST .../meet/entry (meet); 'guest' means "not booked -- book first" inside the app. platform: where the practice's meeting is -- 'zoom', 'meet', or null (it has none). The same value as PracticeResponse.meeting_platform. */
+/** GET /api/v1/practices/{id}/entry -- the SERVER's answer to "how does this person enter this practice right now", for both platforms (BE-400; it was GET .../zoom/resolve, T-35). The choice itself lives on the server (meet/entry.py's resolve_entry, and for Zoom zoom/service.py's resolve_zoom_entry beneath it) and this schema only transports it: the client renders `kind` and never decides. That is the point of the endpoint -- the old ladder lived in frontend/src/utils/zoomLink.ts, where it was a rule every entry point had to remember, and a rule cannot be enforced by construction. No URL: nobody is sent to a link. 'personal' and 'host' enter by the platform's own route at the moment of entering -- POST .../zoom/sdk-join (the Meeting SDK) or POST .../meet/entry (meet); 'guest' means "not booked -- book first" inside the app. platform: where the practice's meeting is -- 'zoom', 'meet', or null (it has none). The same value as PracticeResponse.meeting_platform. meeting_fallback (BE-372, BE-407): the same value as PracticeResponse.meeting_fallback. A person in a meeting of meet that closed asks this route again: platform 'zoom' with meeting_fallback true -- the session went on in Zoom; platform 'meet' -- it is over. POST .../meeting/move-to-zoom answers with this schema too. */
 export interface EntryResolveResponse {
   kind: 'personal' | 'host' | 'guest' | 'pending' | 'failed' | 'cancelled' | 'unavailable'
   platform: 'zoom' | 'meet' | null
+  meeting_fallback?: boolean
 }
 
 /** PUT /admin/finance/events/{practice_id}. */
@@ -1437,6 +1439,24 @@ export interface GroupSearchMemberItem {
   tag: string | null
   group_id: string
   group_name: string
+}
+
+/** POST /api/v1/guest/practices/{code}/meet/entry (BE-410): the name the guest typed (required -- normalize_typed_guest_name, as on Zoom's guest page) and, on a reconnect, the guest_id the first entry gave. */
+export interface GuestMeetEntryRequest {
+  name: string
+  guest_id?: string | null
+}
+
+/** meet's entry for a guest (MeetEntryResponse) and the guest's own id: sent back on every reconnect, so the guest stays one person to meet -- one place, not one per reconnect (contract §4). */
+export interface GuestMeetEntryResponse {
+  token: string
+  expires_at: string
+  room: string
+  service_url: string
+  xmpp_domain: string
+  muc_domain: string
+  stun_urls: string[]
+  guest_id: string
 }
 
 /** GET /api/v1/masters/me/income?period=week|month|quarter. income_cents -- gross booked turnover for the current calendar period: signed sum of the tagged movements (finance_service.py, THE TAGGED MOVEMENTS), frozen ones included. Matches the transaction feed, not realized/available earnings. prev_income_cents -- same sum for the previous calendar period. delta_pct -- signed percent change vs the previous period, or null when the previous period had no net-positive turnover. */
@@ -1740,6 +1760,19 @@ export interface MeetEntryResponse {
   xmpp_domain: string
   muc_domain: string
   stun_urls: string[]
+}
+
+/** PUT /admin/settings/meeting-platform: the new start, and whether the scheduled practices on the other platform go too. scope may be left out only when none is scheduled there. */
+export interface MeetingPlatformChange {
+  start: 'meet' | 'zoom'
+  scope?: 'new' | 'new_and_scheduled' | null
+}
+
+/** GET and PUT /admin/settings/meeting-platform (BE-372): the start of the list "meet, then Zoom", the scheduled practices of each platform, and the practices still waiting for an admin's move. */
+export interface MeetingPlatformState {
+  start: 'meet' | 'zoom'
+  scheduled: ScheduledByPlatform
+  transferring: number
 }
 
 export interface MessageCreate {
@@ -2279,6 +2312,7 @@ export interface PracticeResponse {
   zoom_public_link?: string | null
   zoom_meeting_status?: string | null
   meeting_platform?: 'zoom' | 'meet' | null
+  meeting_fallback?: boolean
   deduplicated?: boolean
   currency: string
 }
@@ -2304,6 +2338,7 @@ export interface PracticeSummary {
   price_cents: number
   zoom_meeting_status?: string | null
   meeting_platform?: 'zoom' | 'meet' | null
+  meeting_fallback?: boolean
   currency: string
 }
 
@@ -2544,6 +2579,12 @@ export interface ScheduleIn {
   from: string
   to: string
   days: string[]
+}
+
+/** How many scheduled, not started practices each platform holds now -- the ones an admin's move could send to the other (moved to Zoom by their psychologist left out: no way back). */
+export interface ScheduledByPlatform {
+  meet: number
+  zoom: number
 }
 
 /** GET /masters/me/schools/{school_id}/analytics (§6). `engagement` answers the request's ?period; every other school is the school's all-time shape and does not move with the slider. */

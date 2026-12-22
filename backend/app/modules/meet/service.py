@@ -25,8 +25,9 @@ import structlog
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import wakeup
 from app.core.instance_settings import read_instance_settings
-from app.modules.meet.models import MeetMeeting, MeetMeetingStatus
+from app.modules.meet.models import HANDED_TO_ZOOM, MeetMeeting, MeetMeetingStatus
 from app.modules.practices.models import Practice
 
 logger = structlog.get_logger()
@@ -82,10 +83,12 @@ async def current_meeting(
 
     A LOCKED read can wait for a writer that made the next generation: the
     ORDER BY ... LIMIT 1 is decided before the wait, and the row it returns
-    after it is the one the writer just marked replaced. A replaced row is
-    never current -- its successor was inserted in the same transaction
-    that replaced it, and is committed by now -- so the read is made again
-    in a new statement, which sees the successor."""
+    after it is the one the writer just left behind -- replaced (meet lost
+    it), or transferred and followed by a new row (an admin moved the
+    practice back to meet, BE-372). Its successor was inserted in the same
+    transaction, and is committed by now -- so the read is made again in a
+    new statement, until it returns the row it returned before: the row
+    current under the lock."""
     stmt = current_meeting_stmt(practice_id)
     if not lock:
         return (await session.execute(stmt)).scalar_one_or_none()
@@ -93,8 +96,11 @@ async def current_meeting(
     # its status after the wait is what counts.
     stmt = stmt.with_for_update().execution_options(populate_existing=True)
     row = (await session.execute(stmt)).scalar_one_or_none()
-    while row is not None and row.status == MeetMeetingStatus.REPLACED.value:
-        row = (await session.execute(stmt)).scalar_one_or_none()
+    while row is not None:
+        again = (await session.execute(stmt)).scalar_one_or_none()
+        if again is not None and again.id == row.id:
+            return again
+        row = again
     return row
 
 
@@ -122,9 +128,13 @@ async def mark_meeting_changed(practice: Practice, session: AsyncSession) -> Non
     if row is None or row.status in (
         MeetMeetingStatus.CANCELLED.value,
         MeetMeetingStatus.REPLACED.value,
+        *HANDED_TO_ZOOM,
     ):
+        # A practice handed to Zoom follows on Zoom (sync_meeting_reschedule
+        # of zoom/service.py); its meeting of meet is being closed.
         return
     row.patch_seq += 1
+    wakeup.wake_after_commit(session, wakeup.MEET)
     logger.info(
         "meet_meeting_patch_marked",
         practice_id=str(practice.id),
@@ -135,7 +145,11 @@ async def mark_meeting_changed(practice: Practice, session: AsyncSession) -> Non
 
 async def mark_meeting_cancelled(practice: Practice, session: AsyncSession) -> None:
     """The practice is cancelled: a meeting not created yet is never
-    created; a created one is closed by the worker after the commit."""
+    created; a created one is closed by the worker after the commit -- at
+    once, also a moved one still waiting for its close_after (BE-407: the
+    session is over on every platform). A practice handed to Zoom has its
+    meeting of Zoom deleted by the cancel (zoom/service.py
+    delete_meeting_for_practice); its row of meet keeps its status."""
     row = await current_meeting(practice.id, session, lock=True)
     if row is None:
         return
@@ -147,21 +161,20 @@ async def mark_meeting_cancelled(practice: Practice, session: AsyncSession) -> N
         logger.info(
             "meet_meeting_cancelled_before_creation", practice_id=str(practice.id)
         )
-    elif row.status == MeetMeetingStatus.ACTIVE.value and row.closed_at is None:
-        row.close_pending = True
-        logger.info("meet_meeting_close_marked", practice_id=str(practice.id))
-
-
-async def has_meet_meeting(practice_id: UUID, session: AsyncSession) -> bool:
-    """Whether the practice's platform is meet: it has a meeting row of
-    meet, whatever its state."""
-    return (
-        await session.execute(
-            select(func.count(MeetMeeting.id)).where(
-                MeetMeeting.practice_id == practice_id
-            )
+    elif (
+        row.status
+        in (
+            MeetMeetingStatus.ACTIVE.value,
+            MeetMeetingStatus.MOVED.value,
+            MeetMeetingStatus.TRANSFERRED.value,
         )
-    ).scalar_one() > 0
+        and row.meet_meeting_id is not None
+        and row.closed_at is None
+    ):
+        row.close_pending = True
+        row.close_after = None
+        wakeup.wake_after_commit(session, wakeup.MEET)
+        logger.info("meet_meeting_close_marked", practice_id=str(practice.id))
 
 
 async def has_created_meet_meeting(practice_id: UUID, session: AsyncSession) -> bool:
