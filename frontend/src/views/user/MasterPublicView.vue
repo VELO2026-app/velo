@@ -5,8 +5,11 @@
   on a practice's
   master card (frame 4). Figma node 541:2065:
     - Hero card: avatar, name, the experience pill
-      (i18n:user.screens.masterPublic.experienceLine), bio (the verified
-      check badge is hidden product-wide, owner 2026-10-03)
+      (i18n:user.screens.masterPublic.experienceLine), bio -- in the
+      client's language when the answer has a translation, with the note
+      (i18n:user.screens.masterPublic.bio.translated) and the switch to the
+      own words (FE-487). The verified check badge is hidden product-wide
+      (owner 2026-10-03)
     - Two stat cards: practices_count
       (i18n:user.screens.masterPublic.practicesLabel) / reviews_count
       (i18n:user.screens.masterPublic.reviewsLabel)
@@ -127,7 +130,26 @@
           </span>
         </div>
 
-        <p v-if="profile.bio" class="master-public__bio">{{ profile.bio }}</p>
+        <!-- The About text in the client's language (FE-487, BE-394): the
+             automatic translation when the answer has one, with a note and a
+             switch to the master's own words and back. No translation (the
+             text is already in this language, not ready yet, failed): the own
+             words, with neither the note nor the switch. -->
+        <p v-if="shownBio" class="master-public__bio">{{ shownBio }}</p>
+        <p v-if="bioTranslated" class="master-public__bio-note">
+          <span v-if="!showOriginalBio">{{ t('user.screens.masterPublic.bio.translated') }}</span>
+          <button
+            type="button"
+            class="master-public__bio-toggle"
+            @click="showOriginalBio = !showOriginalBio"
+          >
+            {{
+              showOriginalBio
+                ? t('user.screens.masterPublic.bio.showTranslation')
+                : t('user.screens.masterPublic.bio.showOriginal')
+            }}
+          </button>
+        </p>
       </VCard>
 
       <!-- Stats -->
@@ -369,7 +391,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useQuery } from '@pinia/colada'
 import {
   MASTER_UPCOMING_LIMIT,
@@ -486,6 +508,25 @@ function retry(): void {
 const displayName = computed(
   () => profile.value?.display_name ?? t('user.screens.masterPublic.role.master'),
 )
+
+// The About text (FE-487, BE-394): `bio` is the master's own words,
+// `bio_translated` their automatic translation into the viewer's language --
+// null when none is shown (same language, not ready, failed). A translation
+// without own words to switch back to is not offered.
+const bioTranslated = computed(() =>
+  profile.value?.bio ? profile.value.bio_translated || null : null,
+)
+/** The viewer asked for the master's own words instead of the translation. */
+const showOriginalBio = ref(false)
+const shownBio = computed(() =>
+  bioTranslated.value && !showOriginalBio.value
+    ? bioTranslated.value
+    : (profile.value?.bio ?? null),
+)
+// Another master on the same screen (a route reuse) opens on the translation again.
+watch(masterId, () => {
+  showOriginalBio.value = false
+})
 
 // Topics (BE-314): the answer alone does not say whether to show them -- an
 // admin can give a master topics on an instance that asks masters for none.
@@ -719,6 +760,31 @@ function goCreatePractice(): void {
   color: var(--velo-text-secondary);
   line-height: 1.6;
   margin: var(--space-1) 0 0;
+}
+
+/* The translation note and the switch to the own words (FE-487): one small
+   line under the text, centred like the hero. */
+.master-public__bio-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0 var(--space-2);
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-secondary);
+}
+
+.master-public__bio-toggle {
+  padding: var(--space-1) 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 /* Stats — two compact baseline-row VStatCards (layout="row"), each flexes equally. */

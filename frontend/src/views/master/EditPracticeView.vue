@@ -911,9 +911,9 @@ async function commitSave(): Promise<void> {
 }
 
 /**
- * Whether a refused change of price was refused for a booking. The backend says
- * it with no code of its own (400 `bad_request`), so the record is read again;
- * the participants it reports lock the price (priceLocked).
+ * Whether a refused change of price was refused for a booking (400
+ * `active_bookings`, BE-404). The record is read again: the participants it
+ * reports lock the price (priceLocked).
  */
 async function bookedMeanwhile(e: unknown): Promise<boolean> {
   if (!(e instanceof ApiResponseError) || e.status !== 400) return false

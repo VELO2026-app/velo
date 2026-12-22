@@ -369,6 +369,11 @@
         "moodAria": "Rate the practice from 1 to 10"
       },
       "masterPublic": {
+        "bio": {
+          "translated": "Translated automatically",
+          "showOriginal": "Show original",
+          "showTranslation": "Show translation"
+        },
         "role": {
           "switchCta": "Switch role",
           "chooseTitle": "Choose a role",

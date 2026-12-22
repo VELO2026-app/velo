@@ -3,8 +3,11 @@
 # =============================================================================
 #
 # ENDPOINTS:
-#   GET /api/v1/admin/practices?scope=all|upcoming|past  -- global list
+#   GET /api/v1/admin/practices?scope=all|upcoming|past|draft -- global
+#                                                    list (draft: BE-404)
 #   GET /api/v1/admin/practices/{practice_id}            -- detail + roster
+#   GET /api/v1/admin/practices/{practice_id}/record     -- the whole
+#                                                    record, a read (BE-404)
 #   PATCH /api/v1/admin/practices/{practice_id}/service-kind -- its service
 #                                                    kind (BE-318)
 #   PATCH /api/v1/admin/practices/{practice_id}/price -- its price (BE-346)
@@ -51,6 +54,7 @@ from app.modules.admin.practices.schemas import (
 )
 from app.modules.admin.practices.service import (
     get_admin_practice_detail,
+    get_admin_practice_record,
     get_admin_zoom_attendance,
     list_admin_practices,
     set_practice_price,
@@ -80,13 +84,16 @@ router = APIRouter()
 
 @router.get("/practices", response_model=PaginatedAdminPracticesResponse)
 async def list_practices_endpoint(
-    scope: Literal["all", "upcoming", "past"] = Query(default="all"),
+    scope: Literal["all", "upcoming", "past", "draft"] = Query(default="all"),
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_reader),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ) -> PaginatedAdminPracticesResponse:
-    """List all platform practices (except draft/deleted), newest first."""
+    """List the platform's practices: all / upcoming / past -- every one
+    but drafts and deleted, newest scheduled first; draft -- the drafts of
+    every master, newest created first (BE-404; service
+    list_admin_practices)."""
     return await list_admin_practices(
         session, scope=scope, limit=limit, offset=offset,
     )
@@ -134,6 +141,22 @@ async def practice_detail_endpoint(
     404 if the practice does not exist or is soft-deleted.
     """
     return await get_admin_practice_detail(practice_id, session)
+
+
+@router.get(
+    "/practices/{practice_id}/record", response_model=PracticeResponse,
+)
+async def practice_record_endpoint(
+    practice_id: UUID,
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_reader),
+) -> PracticeResponse:
+    """The whole record of any practice, a draft too, with its real status
+    (BE-404): the body its master and the acts are answered with, the
+    addressee's name of a «Личная» included. A read on the reader session,
+    no lock. 404 if the practice does not exist or is soft-deleted
+    (service get_admin_practice_record)."""
+    return await get_admin_practice_record(practice_id, admin, session)
 
 
 @router.patch("/practices/{practice_id}", response_model=PracticeResponse)

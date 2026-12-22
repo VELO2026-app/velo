@@ -1335,13 +1335,13 @@ export const adminPracticeQuery = defineQueryOptions((practiceId: string) => ({
 
 /**
  * Query options for the whole record of a practice with its real status
- * (api/adminPracticeActs.ts, FE-492). A closed practice is answered by an empty
- * edit, so a return to the window asks again only after half a minute.
+ * (api/adminPracticeActs.ts, FE-492): one read of the admin's route (BE-404),
+ * fresh on every return like the practice's detail above.
  */
 export const adminPracticeRecordQuery = defineQueryOptions((practiceId: string) => ({
   key: adminKeys.practiceRecord(practiceId),
   query: () => getAdminPracticeRecord(practiceId),
-  staleTime: 30_000,
+  staleTime: 0,
 }))
 
 /** Write the answer of an edit or a cancel into the practice's record. */
