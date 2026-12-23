@@ -964,21 +964,23 @@ function openDestructive(): void {
 async function doCancel(scope: 'this' | 'this_and_future'): Promise<void> {
   if (cancelling.value) return
   cancelling.value = true
-  let asked = false
   try {
     await cancelPractice(practiceId, scope, lateCancel.confirmation.value)
+    showCancel.value = false
     toast.success(t('masterScreens.masterPracticeDetail.toast.cancelled'))
     await myPracticesChanged(queryCache)
     backOrHome(router, 'master-dashboard')
   } catch (e) {
-    // The dialog stays and asks for what the server wants to hear.
-    asked = lateCancel.demanded(e)
-    if (!asked) {
-      toast.error(extractApiError(e, t('masterScreens.masterPracticeDetail.toast.cancelFailed')))
+    // The dialog asks for what the server wants to hear. It is opened anew: the
+    // master may have closed it before the answer came. After any other failure
+    // it stays as it is, with the reason already written.
+    if (lateCancel.demanded(e)) {
+      showCancel.value = true
+      return
     }
+    toast.error(extractApiError(e, t('masterScreens.masterPracticeDetail.toast.cancelFailed')))
   } finally {
     cancelling.value = false
-    showCancel.value = asked
   }
 }
 

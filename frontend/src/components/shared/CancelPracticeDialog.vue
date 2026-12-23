@@ -124,8 +124,9 @@ function onConfirm(): void {
 const lateHours = computed(() => props.late?.hours.value ?? null)
 
 /**
- * The warning text: what a late cancellation needs, the participants hear of it; the refund sentence only
- * when the cancel can reach a paid booking (FE-192).
+ * The warning text: what a late cancellation needs (FE-385), that the
+ * participants will be told, and the refund -- only when the cancel can reach
+ * a paid booking (FE-192).
  *
  * @remarks The practice carries no count of paid bookings, so a paid booking
  * is possible when the practice is not free and has a participant -- or, for

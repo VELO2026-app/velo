@@ -434,6 +434,11 @@ function moveButton(label: string): HTMLButtonElement | undefined {
   ).find((b) => b.textContent?.trim() === label)
 }
 
+/** Whether a modal is on show: a closed one stays in the DOM, leaving. */
+function modalShown(): boolean {
+  return document.body.querySelector('.v-modal__overlay:not(.v-modal-leave-active)') !== null
+}
+
 beforeEach(() => {
   vi.setSystemTime(NOW)
   masterState.practices = []
@@ -2245,6 +2250,30 @@ describe('EditPracticeView', () => {
       expect(lateReasonField()).not.toBeNull()
     })
 
+    it('a refusal that comes after the modal was closed opens it again', async () => {
+      let refuse!: (e: ApiResponseError) => void
+      vi.mocked(practicesApi.cancelPractice).mockReturnValueOnce(
+        new Promise((_, reject) => {
+          refuse = reject
+        }),
+      )
+      mountCached(near({ current_participants: 0 }))
+      await flush()
+      button('Отменить практику')?.click()
+      await flush()
+      cancelModalConfirm()?.click()
+      await flush()
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await flush()
+      expect(modalShown()).toBe(false)
+
+      refuse(needsReason())
+      await flush()
+
+      expect(modalShown()).toBe(true)
+      expect(lateReasonField()).not.toBeNull()
+    })
+
     it('10 hours before: a move is saved only with the word', async () => {
       askForReason()
       mountCached(near())
@@ -2260,6 +2289,7 @@ describe('EditPracticeView', () => {
       expect(practicesApi.updatePractice).toHaveBeenCalledTimes(1)
       expect(sentBody()).toEqual({ scheduled_at: '2026-07-24T22:00:00.000Z', late_change: WORD })
       expect(toastSuccess).toHaveBeenCalledWith('Сохранено')
+      expect(modalShown()).toBe(false)
     })
 
     it('a far start moved closer than the deadline is a late move too', async () => {
@@ -2276,9 +2306,11 @@ describe('EditPracticeView', () => {
       askForReason()
       mountCached(near())
       await saveOnDay(25)
+      expect(modalShown()).toBe(true)
       moveButton('Отмена')?.click()
       await flush()
 
+      expect(modalShown()).toBe(false)
       expect(practicesApi.updatePractice).not.toHaveBeenCalled()
       expect(host?.querySelector('.practice-schedule-picker__trigger')?.textContent).toContain(
         '25 июля 2026',

@@ -1009,8 +1009,12 @@ async function cancel(scope: 'this' | 'this_and_future'): Promise<void> {
     await myPracticesChanged(queryCache)
     void router.push({ name: 'master-practices' })
   } catch (e) {
-    // The modal stays and asks for what the server wants to hear.
-    if (lateCancel.demanded(e)) return
+    // The modal asks for what the server wants to hear. It is opened anew: the
+    // master may have closed it before the answer came.
+    if (lateCancel.demanded(e)) {
+      cancelModalOpen.value = true
+      return
+    }
     toast.error(extractApiError(e, t('masterScreens.editPractice.toast.cancelFailed')))
   } finally {
     cancelling.value = false

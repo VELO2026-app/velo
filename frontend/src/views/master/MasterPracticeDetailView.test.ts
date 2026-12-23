@@ -1794,6 +1794,52 @@ describe('MasterPracticeDetailView', () => {
         agreed_with_client: true,
         reason: 'Заболел',
       })
+      expect(dialogDismissed()).toBe(true)
+    })
+
+    it('a refusal that comes after the dialog was closed opens it again', async () => {
+      let refuse!: (e: ApiResponseError) => void
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ scheduled_at: IN_10_HOURS, current_participants: 0 }),
+      )
+      vi.mocked(practicesApi.cancelPractice).mockReturnValueOnce(
+        new Promise((_, reject) => {
+          refuse = reject
+        }),
+      )
+      mount()
+      await flush()
+      await openDestructive()
+      dialogButton('Отменить')?.click()
+      await flush()
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await flush()
+      expect(dialogDismissed()).toBe(true)
+
+      refuse(needsReason())
+      await flush()
+
+      expect(dialogDismissed()).toBe(false)
+      expect(lateReasonField()).not.toBeNull()
+    })
+
+    it('any other failure keeps the dialog with the reason already written', async () => {
+      askForReason()
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ scheduled_at: IN_10_HOURS, current_participants: 1 }),
+      )
+      vi.mocked(practicesApi.cancelPractice).mockRejectedValueOnce(new TypeError('offline'))
+      mount()
+      await flush()
+      await openDestructive()
+      await answerLate('Заболел')
+      dialogButton('Отменить')?.click()
+      await flush()
+
+      expect(toastError).toHaveBeenCalledWith('Не удалось отменить практику')
+      expect(dialogDismissed()).toBe(false)
+      expect(lateReasonField()?.value).toBe('Заболел')
+      expect(dialogButton('Отменить')?.disabled).toBe(false)
     })
   })
 

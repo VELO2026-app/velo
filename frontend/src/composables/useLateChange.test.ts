@@ -8,6 +8,7 @@
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { effectScope } from 'vue'
 import { ApiResponseError } from '@/api/client'
 import { useLateChange } from '@/composables/useLateChange'
 import { APP_SETTINGS_START, applyAppSettings } from '@/utils/appSettings'
@@ -110,6 +111,23 @@ describe('useLateChange', () => {
     expect(late.demanded(refusal('late_change_needs_reason', { deadline_hours: 36 }))).toBe(true)
     expect(late.hours.value).toBe(36)
     expect(late.ready.value).toBe(false)
+  })
+
+  it("a refusal that names no deadline is asked by the settings' one", () => {
+    rule(true, 48)
+    const late = useLateChange()
+
+    expect(late.demanded(refusal('late_change_needs_reason'))).toBe(true)
+    expect(late.hours.value).toBe(48)
+  })
+
+  it('asks nobody once the screen is left: the refusal is a failure like any other', () => {
+    const screen = effectScope()
+    const late = screen.run(() => useLateChange())
+    if (!late) throw new Error('the scope did not run')
+    screen.stop()
+
+    expect(late.demanded(refusal('late_change_needs_reason', { deadline_hours: 36 }))).toBe(false)
   })
 
   it('leaves any other failure to the screen', () => {
