@@ -14,6 +14,8 @@ import { host } from './host'
 export interface Chime {
   /** Call from a press. `speakerId`: the output the person chose, if any. */
   arm(speakerId: string): void
+  /** Another output, chosen after `arm`; before it there is nothing to move. */
+  route(speakerId: string): void
   ring(): void
   close(): void
 }
@@ -31,15 +33,20 @@ export function createChime(): Chime {
     void context?.resume().catch(() => undefined)
   }
 
+  function route(speakerId: string): void {
+    // Chromium only; elsewhere the system's output is used.
+    const sink: (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null = context
+    void sink?.setSinkId?.(speakerId === 'default' ? '' : speakerId).catch(() => undefined)
+  }
+
   return {
     arm(speakerId) {
       if (!host.AudioContext) return
       context ??= new host.AudioContext()
       wake()
-      // Chromium only; elsewhere the system's output is used.
-      const sink = context as AudioContext & { setSinkId?: (id: string) => Promise<void> }
-      void sink.setSinkId?.(speakerId === 'default' ? '' : speakerId).catch(() => undefined)
+      route(speakerId)
     },
+    route,
     ring() {
       if (!context) return
       wake()

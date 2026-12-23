@@ -2,7 +2,7 @@
 // and by a flash. The words live in the brand packages, so the scenarios hold on
 // to test ids. The countdown itself is composables/useCountdown.test.ts's.
 
-import { createApp, h, nextTick, type App } from 'vue'
+import { createApp, h, nextTick, ref, type App } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestI18n } from '@/locales/testing'
 import MeetTimer from '@/views/user/meetCall/MeetTimer.vue'
@@ -48,13 +48,17 @@ class FakeAudioContext {
 }
 
 let app: App | null = null
+const speaker = ref('default')
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 6; i++) await nextTick()
 }
 
 async function mount(speakerId = 'default'): Promise<void> {
-  app = createApp({ render: () => h(MeetTimer, { speakerId }) }).use(createTestI18n())
+  speaker.value = speakerId
+  app = createApp({ render: () => h(MeetTimer, { speakerId: speaker.value }) }).use(
+    createTestI18n(),
+  )
   app.mount(document.body.appendChild(document.createElement('div')))
   await settle()
 }
@@ -71,6 +75,13 @@ const wait = async (ms: number) => {
   await settle()
 }
 
+/** The person looks away from the page, or back at it. */
+const look = async (away: boolean) => {
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(away)
+  document.dispatchEvent(new Event('visibilitychange'))
+  await settle()
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
   vi.stubGlobal('AudioContext', FakeAudioContext)
@@ -81,6 +92,7 @@ afterEach(() => {
   app = null
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   vi.useRealTimers()
 })
 
@@ -163,6 +175,50 @@ describe('MeetTimer', () => {
     expect(sound.notes).toBe(0)
   })
 
+  it('another output chosen while it runs: the chime goes there', async () => {
+    await mount()
+    speaker.value = 'headphones'
+    await settle()
+    // Nothing to move before the first start.
+    expect(sound.outputs).toEqual([])
+    await press('meet-timer')
+    await press('meet-timer-start')
+    speaker.value = 'speakers'
+    await settle()
+    expect(sound.outputs).toEqual(['headphones', 'speakers'])
+  })
+
+  it('the end on a hidden page waits for the person to come back', async () => {
+    await mount()
+    await press('meet-timer')
+    await press('meet-timer-start')
+    await look(true)
+    await wait(5 * 60_000 + 60_000)
+    expect(state()).toBe('done')
+    expect(sound.notes).toBe(3)
+    expect(byId('meet-timer-done')).toBeNull()
+
+    await look(false)
+    await wait(4900)
+    expect(byId('meet-timer-done')).not.toBeNull()
+    await wait(100)
+    expect(byId('meet-timer-done')).toBeNull()
+    expect(state()).toBe('idle')
+  })
+
+  it('looking away during the flash: it is told again from the start', async () => {
+    await mount()
+    await press('meet-timer')
+    await press('meet-timer-start')
+    await wait(5 * 60_000 + 3000)
+    await look(true)
+    await wait(60_000)
+    expect(state()).toBe('done')
+    await look(false)
+    await wait(4900)
+    expect(byId('meet-timer-done')).not.toBeNull()
+  })
+
   it('leaving during the flash leaves no timer behind', async () => {
     await mount()
     await press('meet-timer')
@@ -170,6 +226,7 @@ describe('MeetTimer', () => {
     await wait(5 * 60_000)
     app?.unmount()
     app = null
+    await look(false)
     expect(vi.getTimerCount()).toBe(0)
   })
 

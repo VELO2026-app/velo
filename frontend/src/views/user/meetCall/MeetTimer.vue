@@ -6,9 +6,8 @@
   the screen flashes.
 
   The timer lives on the host's device alone: nothing goes to the others, and
-  it is gone when the call leaves the stage (the parent unmounts it). Owner's
-  ruling 23.12: the shared timer waits for the mechanics of the meet service;
-  until then the host has a timer of their own.
+  it is gone when the call leaves the stage (the parent unmounts it). The
+  parent also closes the sheet (`open`) when it has a question of its own.
 -->
 
 <template>
@@ -97,7 +96,7 @@
 
   <!-- Above everything, and never in the way of a press. -->
   <Teleport to="body">
-    <div v-if="state === 'done'" class="meet-timer-done" data-testid="meet-timer-done">
+    <div v-if="telling" class="meet-timer-done" data-testid="meet-timer-done">
       <p class="meet-timer-done__words" role="alert">
         {{ t('user.screens.meetCall.timer.done') }}
       </p>
@@ -112,6 +111,7 @@ import { VBottomSheet, VButton, VChip } from '@/components/ui'
 import { IconClock } from '@/components/icons'
 import { useCountdown } from '@/composables/useCountdown'
 import { createChime } from '@/platform/chime'
+import { isDocumentHidden, offDocumentEvent, onDocumentEvent } from '@/platform/dom'
 import { formatStopwatch } from '@/utils/audio'
 
 const props = defineProps<{
@@ -125,7 +125,7 @@ const MOST_MINUTES = 90
 const DONE_MS = 5000
 
 const minutes = ref(5)
-const sheetOpen = ref(false)
+const sheetOpen = defineModel<boolean>('open', { default: false })
 
 const chime = createChime()
 const countdown = useCountdown(() => {
@@ -164,13 +164,26 @@ function resume(): void {
   countdown.resume()
 }
 
+// Another speaker chosen while the timer runs.
+watch(
+  () => props.speakerId,
+  (id) => chime.route(id),
+)
+
+/** The end is on screen: only while there is somebody to see it. */
+const telling = ref(false)
 let calm: ReturnType<typeof setTimeout> | null = null
-watch(state, (now) => {
+
+function tell(): void {
   if (calm !== null) clearTimeout(calm)
-  calm = now === 'done' ? setTimeout(() => countdown.stop(), DONE_MS) : null
-})
+  telling.value = state.value === 'done' && !isDocumentHidden()
+  calm = telling.value ? setTimeout(() => countdown.stop(), DONE_MS) : null
+}
+watch(state, tell)
+onDocumentEvent('visibilitychange', tell)
 
 onBeforeUnmount(() => {
+  offDocumentEvent('visibilitychange', tell)
   if (calm !== null) clearTimeout(calm)
   chime.close()
 })

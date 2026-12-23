@@ -55,7 +55,11 @@
             }}
           </p>
         </div>
-        <MeetTimer v-if="isHost && place === 'stage'" :speaker-id="media.speakerId.value" />
+        <MeetTimer
+          v-if="isHost && place === 'stage'"
+          v-model:open="timerOpen"
+          :speaker-id="media.speakerId.value"
+        />
       </header>
 
       <Transition name="meet-note">
@@ -393,6 +397,8 @@ const hasChoice = computed(() => {
 // -- Leaving --
 
 const leaveOpen = ref(false)
+/** The timer's sheet. It would lie over a question asked under it. */
+const timerOpen = ref(false)
 const canEnd = ref(false)
 const ending = ref(false)
 const endFailed = ref(false)
@@ -472,6 +478,7 @@ watch(call.lostLong, (long) => {
   if (move.reason.value !== null) return
   leaveOpen.value = false
   settingsOpen.value = false
+  timerOpen.value = false
   move.ask(props.practiceId, 'lost')
 })
 
@@ -494,6 +501,7 @@ watch(place, (now, before) => {
   if (now !== 'end') return
   leaveOpen.value = false
   settingsOpen.value = false
+  timerOpen.value = false
   // No controls here, so no camera light either; the next entry opens them.
   media.close()
 })
