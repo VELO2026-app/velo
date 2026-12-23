@@ -367,9 +367,10 @@ export const LEGAL_CONSENT = {
 }
 
 /**
- * The brand's documents of the sign-up and the words of their step (FE-195).
- * Both come from the instance's texts package, and the smoke build has none:
- * without them the step holds the sign-up, as it should.
+ * The brand's documents, of the sign-up and of the master's application
+ * (FE-196), and the words of the sign-up's step (FE-195). Both come from the
+ * instance's texts package, and the smoke build has none: without them the form
+ * holds the person, as it should.
  */
 export async function serveLegalDocuments(page: Page): Promise<void> {
   const title = (words: string) => ({ ru: words, uk: words, en: words })
@@ -390,6 +391,13 @@ export async function serveLegalDocuments(page: Page): Promise<void> {
             version: '1.0',
             effective_from: '2026-12-01',
             title: title('Privacy policy'),
+          },
+          {
+            id: 'master-agreement',
+            set: 'master',
+            version: '1.0',
+            effective_from: '2026-12-01',
+            title: title('Agreement with the master'),
           },
         ],
       },

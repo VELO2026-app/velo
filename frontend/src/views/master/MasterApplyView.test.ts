@@ -75,11 +75,15 @@
 //
 // VALIDATION ORDER (both steps re-validate and reset their OWN error fields
 // at the top of each call, so re-clicking after a partial fix shows the NEXT
-// failing rule, not a stale one): step 1 checks display_name BEFORE privacy;
+// failing rule, not a stale one): step 1 checks display_name BEFORE the consent;
 // step 2 checks methods BEFORE experience_years BEFORE bio BEFORE languages
 // (nothing is checked in advance, FE-414). Each asserted as its own rule, and
 // the "both invalid" case asserted to show only the FIRST rule's error (early
 // return).
+//
+// THE LEGAL DOCUMENTS (FE-196): the block's own states are LegalConsentBlock.test.ts's.
+// Here: the server's record stands between step 1 and step 2, nothing is
+// recorded without a tick and a press, and the application waits for the version in force.
 //
 // skipDocuments: the ONLY difference from a normal submit is whether
 // `form.docsConsent` is enforced -- the request names no document either way
@@ -100,11 +104,13 @@ import * as mastersApi from '@/api/masters'
 import * as taxonomyApi from '@/api/taxonomy'
 import * as topicsApi from '@/api/topics'
 import * as settingsApi from '@/api/settings'
+import * as legalApi from '@/api/legal'
+import * as legalFiles from '@/platform/legal'
 import { APP_SETTINGS_START } from '@/utils/appSettings'
 import { TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
 import { ApiResponseError } from '@/api/client'
 import { PiniaColada } from '@pinia/colada'
-import { coladaOptions } from '@/composables/queries/setup'
+import { coladaOptions, QUERY_STALE_MS } from '@/composables/queries/setup'
 import { cachedMasterProfile, loadMasterProfile } from '@/composables/queries/master'
 import { useAuthStore } from '@/stores/auth'
 import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
@@ -119,6 +125,11 @@ vi.mock('@/api/masters')
 vi.mock('@/api/taxonomy')
 vi.mock('@/api/topics')
 vi.mock('@/api/settings')
+vi.mock('@/api/legal')
+vi.mock('@/platform/legal', async (original) => ({
+  ...(await original<typeof legalFiles>()),
+  getLegalDocuments: vi.fn(),
+}))
 
 const back = vi.fn()
 const replace = vi.fn()
@@ -193,7 +204,7 @@ function mount(): HTMLElement {
 }
 
 async function flush(): Promise<void> {
-  for (let i = 0; i < 6; i++) await nextTick()
+  for (let i = 0; i < 20; i++) await nextTick()
 }
 
 function setValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
@@ -258,6 +269,48 @@ function consentBox(): HTMLButtonElement {
   return checkboxByLabel('step3.docsConsent')
 }
 
+function acceptBox(): HTMLButtonElement {
+  return checkboxByLabel('legal.consent.accept')
+}
+
+function legalDocument(
+  version = '1.0',
+  set: legalFiles.LegalSet = 'master',
+): legalFiles.LegalDocument {
+  const title = { ru: 'Соглашение', uk: 'Угода', en: 'Agreement' }
+  return { id: `${set}-agreement`, set, version, effective_from: '2026-12-22', title }
+}
+
+/** The backend: it keeps what was accepted and answers with all of it. */
+let recorded: legalApi.LegalConsentsResponse['consents'] = []
+function record({ language, documents }: legalApi.LegalConsentsRequest) {
+  recorded = [
+    ...documents.map((doc) => ({ ...doc, language, accepted_at: '2026-12-23T00:00:00Z' })),
+    ...recorded,
+  ]
+  return Promise.resolve({ consents: recorded })
+}
+
+/** A rollout brings another version while the form is open; the return to the app reads it. */
+async function releaseVersion(version: string): Promise<void> {
+  vi.mocked(legalFiles.getLegalDocuments).mockResolvedValue([legalDocument(version)])
+  const read = vi.mocked(legalFiles.getLegalDocuments).mock.calls.length
+  const later = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + QUERY_STALE_MS + 1)
+  onTestFinished(() => later.mockRestore())
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flush()
+  expect(vi.mocked(legalFiles.getLegalDocuments).mock.calls.length).toBe(read + 1)
+}
+
+/** An answer of the server that waits for its `resolve`. */
+function pending<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+
 function chipByText(t: string): HTMLElement | undefined {
   return Array.from(host?.querySelectorAll<HTMLElement>('.v-chip') ?? []).find(
     (c) => c.textContent?.trim() === t,
@@ -306,11 +359,11 @@ function stepTitle(): string {
   return host?.querySelector('.apply-view__step-title')?.textContent?.trim() ?? ''
 }
 
-/** Drives step 1 through the real DOM (name + privacy) and advances. */
+/** Drives step 1 through the real DOM (name + the documents) and advances. */
 async function fillStep1(name = 'Анна Иванова'): Promise<void> {
   setValue(inputByLabel('Имя Фамилия'), name)
   await flush()
-  checkboxByLabel('Условия использования').click()
+  acceptBox().click()
   await flush()
   nextBtn().click()
   await flush()
@@ -349,6 +402,14 @@ beforeEach(() => {
   vi.mocked(settingsApi.getAppSettings).mockReset().mockResolvedValue(APP_SETTINGS_START)
   vi.mocked(mastersApi.getMyDocuments).mockReset().mockResolvedValue({ documents: [] })
   vi.mocked(topicsApi.getTopics).mockReset().mockResolvedValue({ topics: [] })
+  recorded = []
+  vi.mocked(legalFiles.getLegalDocuments)
+    .mockReset()
+    .mockResolvedValue([legalDocument('1.0', 'user'), legalDocument()])
+  vi.mocked(legalApi.getLegalConsents)
+    .mockReset()
+    .mockImplementation(() => Promise.resolve({ consents: recorded }))
+  vi.mocked(legalApi.acceptLegalDocuments).mockReset().mockImplementation(record)
 
   useAuthStore().user = user()
   vi.mocked(mastersApi.getMyMasterProfile)
@@ -408,7 +469,7 @@ describe('MasterApplyView', () => {
       expect(inputErrorText('Имя Фамилия')).toBe('Пожалуйста, введите имя и фамилию')
     })
 
-    it('display_name filled but privacy NOT accepted: blocks with the privacy error', async () => {
+    it('display_name filled but the documents NOT accepted: blocks with their error', async () => {
       mount()
       await flush()
 
@@ -417,7 +478,7 @@ describe('MasterApplyView', () => {
       nextBtn().click()
       await flush()
 
-      expect(fieldErrorText('Необходимо принять условия')).toBeDefined()
+      expect(fieldErrorText('legal.required')).toBeDefined()
       expect(stepTitle()).toBe('Шаг 1: Профиль *')
     })
 
@@ -425,14 +486,14 @@ describe('MasterApplyView', () => {
       mount()
       await flush()
 
-      nextBtn().click() // empty name AND unchecked privacy
+      nextBtn().click() // empty name AND no consent
       await flush()
 
       expect(inputErrorText('Имя Фамилия')).toBe('Пожалуйста, введите имя и фамилию')
-      expect(fieldErrorText('Необходимо принять условия')).toBeUndefined()
+      expect(fieldErrorText('legal.required')).toBeUndefined()
     })
 
-    it('re-clicking after fixing the name surfaces the NEXT rule (privacy), not a stale name error', async () => {
+    it('re-clicking after fixing the name surfaces the NEXT rule (the documents), not a stale name error', async () => {
       mount()
       await flush()
 
@@ -446,7 +507,7 @@ describe('MasterApplyView', () => {
       await flush()
 
       expect(inputErrorText('Имя Фамилия')).toBe('') // cleared
-      expect(fieldErrorText('Необходимо принять условия')).toBeDefined()
+      expect(fieldErrorText('legal.required')).toBeDefined()
     })
 
     it('valid step 1 advances to step 2', async () => {
@@ -456,6 +517,163 @@ describe('MasterApplyView', () => {
       await fillStep1()
 
       expect(stepTitle()).toBe('Шаг 2: Опыт *')
+    })
+  })
+
+  // ===========================================================================
+  describe('the legal documents of the master (FE-196)', () => {
+    async function ticked(): Promise<void> {
+      mount()
+      await flush()
+      setValue(inputByLabel('Имя Фамилия'), 'Анна Иванова')
+      acceptBox().click()
+      await flush()
+    }
+
+    it("records the master's set in the versions shown, on the button and not on the tick", async () => {
+      await ticked()
+      expect(legalApi.acceptLegalDocuments).not.toHaveBeenCalled()
+
+      nextBtn().click()
+      await flush()
+
+      expect(vi.mocked(legalApi.acceptLegalDocuments).mock.calls).toEqual([
+        [{ language: 'ru', documents: [{ document: 'master-agreement', version: '1.0' }] }],
+      ])
+      expect(stepTitle()).toBe('Шаг 2: Опыт *')
+    })
+
+    it('an invalid field stops the step before anything is recorded', async () => {
+      await ticked()
+      setValue(inputByLabel('Имя Фамилия'), '')
+      await flush()
+
+      nextBtn().click()
+      await flush()
+
+      expect(legalApi.acceptLegalDocuments).not.toHaveBeenCalled()
+    })
+
+    it('waits for the answer on step 1; a second press sends nothing more', async () => {
+      const answer = pending<legalApi.LegalConsentsResponse>()
+      vi.mocked(legalApi.acceptLegalDocuments).mockImplementation(() => answer.promise)
+      await ticked()
+
+      const next = nextBtn()
+      next.click()
+      next.click()
+      await flush()
+
+      expect(legalApi.acceptLegalDocuments).toHaveBeenCalledTimes(1)
+      expect(stepTitle()).toBe('Шаг 1: Профиль *')
+    })
+
+    it('a failed record keeps the step, the fields and the tick; a retry goes on', async () => {
+      vi.mocked(legalApi.acceptLegalDocuments).mockRejectedValueOnce(new Error('offline'))
+      await ticked()
+      nextBtn().click()
+      await flush()
+
+      expect(fieldErrorText('legal.consent.saveFailed')).toBeDefined()
+      expect(stepTitle()).toBe('Шаг 1: Профиль *')
+      expect(inputByLabel('Имя Фамилия').value).toBe('Анна Иванова')
+      expect(acceptBox().getAttribute('aria-checked')).toBe('true')
+
+      buttonByText('Повторить')?.click()
+      await flush()
+      expect(stepTitle()).toBe('Шаг 2: Опыт *')
+    })
+
+    it('a tick taken back takes the failure with it', async () => {
+      vi.mocked(legalApi.acceptLegalDocuments).mockRejectedValueOnce(new Error('offline'))
+      await ticked()
+      nextBtn().click()
+      await flush()
+
+      acceptBox().click()
+      await flush()
+
+      expect(fieldErrorText('legal.consent.saveFailed')).toBeUndefined()
+      expect(buttonByText('Повторить')).toBeUndefined()
+    })
+
+    it.each([
+      ['there are none for the master', () => Promise.resolve([legalDocument('1.0', 'user')])],
+      ['the list cannot be read', () => Promise.reject(new Error('offline'))],
+      ['the list is on its way', () => new Promise<never>(() => {})],
+    ])('no way on while %s', async (_what, answer) => {
+      vi.mocked(legalFiles.getLegalDocuments).mockImplementation(answer)
+      mount()
+      await flush()
+      setValue(inputByLabel('Имя Фамилия'), 'Анна Иванова')
+      await flush()
+
+      expect(nextBtn().disabled).toBe(true)
+    })
+
+    it('an older version accepted before: the button waits for the new consent', async () => {
+      await record({
+        language: 'ru',
+        documents: [{ document: 'master-agreement', version: '0.9' }],
+      })
+      mount()
+      await flush()
+      expect(nextBtn().disabled).toBe(true)
+
+      acceptBox().click()
+      await flush()
+      expect(nextBtn().disabled).toBe(false)
+    })
+
+    it('coming back to step 1 keeps the consent and records nothing twice', async () => {
+      await ticked()
+      nextBtn().click()
+      await flush()
+      headerBackBtn().click()
+      await flush()
+      expect(acceptBox().getAttribute('aria-checked')).toBe('true')
+
+      nextBtn().click()
+      await flush()
+
+      expect(stepTitle()).toBe('Шаг 2: Опыт *')
+      expect(legalApi.acceptLegalDocuments).toHaveBeenCalledTimes(1)
+    })
+
+    it('a version that comes while the old one is being recorded keeps step 1', async () => {
+      const answer = pending<undefined>()
+      vi.mocked(legalApi.acceptLegalDocuments).mockImplementation(async (body) => {
+        await answer.promise
+        return record(body)
+      })
+      await ticked()
+      nextBtn().click()
+      await releaseVersion('2.0')
+      answer.resolve(undefined)
+      await flush()
+
+      expect(stepTitle()).toBe('Шаг 1: Профиль *')
+      expect(acceptBox().getAttribute('aria-checked')).toBe('false')
+    })
+
+    it.each([
+      ['submit', () => submitBtn()],
+      ['skip', () => skipBtn()],
+    ])('a version that comes after step 1 stops %s and leads back to it', async (_what, button) => {
+      mount()
+      await flush()
+      await fillStep1()
+      await fillStep2()
+      consentBox().click()
+      await releaseVersion('2.0')
+
+      button().click()
+      await flush()
+
+      expect(mastersApi.applyMaster).not.toHaveBeenCalled()
+      expect(stepTitle()).toBe('Шаг 1: Профиль *')
+      expect(acceptBox().getAttribute('aria-checked')).toBe('false')
+      expect(host?.textContent).toContain('legal.consent.updated')
     })
   })
 
@@ -702,7 +920,7 @@ describe('MasterApplyView', () => {
       await flush()
       setValue(inputByLabel('Телефон'), '  +79991234567  ')
       await flush()
-      checkboxByLabel('Условия использования').click()
+      acceptBox().click()
       await flush()
       nextBtn().click()
       await flush()
