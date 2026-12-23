@@ -4,6 +4,10 @@
   One calm screen for every such state: what happened, in a person's words,
   and the one thing to do about it. "Too early" goes
   back to the check by itself when the time comes; states a press can fix offer the press.
+
+  A call that does not open or broke for good is not the end of the session
+  (FE-505): the host may move it to Zoom from here, the others read
+  that he may (`mayMove`), and once he has, this screen leads there.
 -->
 
 <template>
@@ -12,13 +16,35 @@
     <div role="status">
       <h1 class="meet-end__title">{{ words.title }}</h1>
       <p class="meet-end__text">{{ words.text }}</p>
+      <p v-if="failure && mayMove && !isHost" class="meet-end__text" data-testid="meet-may-move">
+        {{ t('user.screens.meetCall.move.mayCome') }}
+      </p>
     </div>
     <div class="meet-end__actions">
+      <VButton
+        v-if="phase === 'moved'"
+        size="lg"
+        block
+        data-testid="meet-to-zoom"
+        @click="emit('zoom')"
+      >
+        {{ isHost ? t('user.screens.meetCall.startNow') : t('user.screens.meetCall.enterNow') }}
+      </VButton>
       <VButton v-if="retryable" size="lg" block data-testid="meet-retry" @click="emit('retry')">
         {{ t('common.retry') }}
       </VButton>
       <VButton
-        :variant="retryable ? 'secondary' : 'primary'"
+        v-if="failure && mayMove && isHost"
+        variant="secondary"
+        size="lg"
+        block
+        data-testid="meet-move"
+        @click="emit('move')"
+      >
+        {{ t('user.screens.meetCall.move.action') }}
+      </VButton>
+      <VButton
+        :variant="retryable || phase === 'moved' ? 'secondary' : 'primary'"
         size="lg"
         block
         data-testid="meet-close"
@@ -43,8 +69,10 @@ const props = defineProps<{
   opensAt: string | null
   attended: boolean
   isHost: boolean
+  /** The session can go on in Zoom: the host is offered it, the others are told of it. */
+  mayMove: boolean
 }>()
-const emit = defineEmits<{ retry: []; close: [] }>()
+const emit = defineEmits<{ retry: []; close: []; move: []; zoom: [] }>()
 
 const authStore = useAuthStore()
 const timezone = computed(() => authStore.user?.timezone ?? 'UTC')
@@ -72,6 +100,11 @@ function wordsOf(): { title: string; text: string } {
         text: props.attended
           ? t('user.screens.meetCall.end.ended.text')
           : t('user.screens.meetCall.end.ended.textMissed'),
+      }
+    case 'moved':
+      return {
+        title: t('user.screens.meetCall.end.moved.title'),
+        text: t('user.screens.meetCall.end.moved.text'),
       }
     case 'full':
       return {

@@ -40,6 +40,7 @@
 // =============================================================================
 
 import type { BookingWithPracticeResponse } from '@/api/types'
+import { t } from '@/locales'
 
 /**
  * Whether a list row's Zoom entry is ready, still being prepared, permanently
@@ -79,6 +80,26 @@ export function zoomEntryState(
 }
 
 /**
+ * The practice's meeting is on meet (FE-505). Its row carries Zoom's facts
+ * only, and they say nothing about it: the way in is open, and the practice
+ * screen tells whatever the server answers there.
+ */
+export function onMeet(p: { meeting_platform?: 'zoom' | 'meet' | null }): boolean {
+  return p.meeting_platform === 'meet'
+}
+
+/**
+ * The practice went to Zoom in place of meet (BE-372, BE-407). The one place
+ * that reads it: BE-413 will tell a move from a meeting made in Zoom at once.
+ */
+export function wentToZoom(p: {
+  meeting_platform?: 'zoom' | 'meet' | null
+  meeting_fallback?: boolean | undefined
+}): boolean {
+  return p.meeting_platform === 'zoom' && p.meeting_fallback === true
+}
+
+/**
  * Name the Zoom entry state of the viewer's own booking. The dashboard card
  * and the practice screen read the same three fields through it, so they
  * cannot disagree about one booking.
@@ -87,11 +108,22 @@ export function zoomEntryState(
  * GET /bookings/me(/upcoming). T-35: neither surface calls the resolve
  * endpoint -- every row here is a live booking of this very user, and the
  * screen «Zoom» opens asks the server itself.
+ *
+ * A practice moved to Zoom is open even before Zoom has registered the person
+ * (FE-505): the session is under way, this row is not asked about again by
+ * itself, and the practice screen is, every few seconds.
  */
 export function bookingZoomEntryState(b: BookingWithPracticeResponse): ZoomEntryStateKind {
-  return zoomEntryState(
+  if (onMeet(b.practice)) return 'ready'
+  const state = zoomEntryState(
     b.zoom_registrant_ready,
     b.practice.zoom_meeting_status,
     b.zoom_registrant_link_unavailable,
   )
+  return state === 'pending' && wentToZoom(b.practice) ? 'ready' : state
+}
+
+/** The word on the booking's way in: «Zoom» only for a practice that was always there. */
+export function bookingEntryLabel(b: BookingWithPracticeResponse): string {
+  return onMeet(b.practice) || wentToZoom(b.practice) ? t('user.screens.practiceLive.join') : 'Zoom'
 }

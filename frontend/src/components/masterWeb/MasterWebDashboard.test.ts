@@ -102,6 +102,8 @@ const ZOOM_READY: MasterDashboardZoom = {
   enabled: true,
   retryingId: null,
   stateFor: () => 'ready',
+  labelFor: () => 'Zoom',
+  offersMove: () => false,
 }
 
 let app: App | null = null
@@ -119,6 +121,7 @@ interface Handlers {
   onCheckIns: Spy
   onZoom: Spy
   onRetryZoom: Spy
+  onMoveToZoom: Spy
   onCreatePractice: Spy
   onOpenGroups: Spy
 }
@@ -153,6 +156,7 @@ function mount(overrides: Partial<Props> = {}): Handlers {
     onCheckIns: vi.fn(),
     onZoom: vi.fn(),
     onRetryZoom: vi.fn(),
+    onMoveToZoom: vi.fn(),
     onCreatePractice: vi.fn(),
     onOpenGroups: vi.fn(),
   }
@@ -421,7 +425,7 @@ describe('the nearest practices', () => {
       p.id === 'p2' ? 'failed' : 'ready'
 
     it("names a failed meeting in its row and swaps that row's «Zoom» for a retry", () => {
-      mount({ zoom: { enabled: true, retryingId: null, stateFor: FAILED_P2 } })
+      mount({ zoom: { ...ZOOM_READY, enabled: true, retryingId: null, stateFor: FAILED_P2 } })
 
       expect(norm(rows()[1]?.textContent)).toContain('Не удалось создать встречу Zoom')
       const labels = (row: HTMLElement | undefined): string[] =>
@@ -432,7 +436,9 @@ describe('the nearest practices', () => {
     })
 
     it('retries the meeting of the row it stands in', () => {
-      const handlers = mount({ zoom: { enabled: true, retryingId: null, stateFor: FAILED_P2 } })
+      const handlers = mount({
+        zoom: { ...ZOOM_READY, enabled: true, retryingId: null, stateFor: FAILED_P2 },
+      })
 
       mustButton('Повторить').click()
 
@@ -440,13 +446,28 @@ describe('the nearest practices', () => {
     })
 
     it('holds the retry while it runs', () => {
-      mount({ zoom: { enabled: true, retryingId: 'p2', stateFor: FAILED_P2 } })
+      mount({ zoom: { ...ZOOM_READY, enabled: true, retryingId: 'p2', stateFor: FAILED_P2 } })
 
       expect(mustButton('Повторить').disabled).toBe(true)
     })
 
+    it('offers the move beside the way in of the row whose call did not open (FE-505)', () => {
+      const handlers = mount({
+        zoom: { ...ZOOM_READY, labelFor: () => 'Начать', offersMove: (p) => p.id === 'p2' },
+      })
+
+      const buttons = (row: HTMLElement | undefined) =>
+        Array.from(row?.querySelectorAll('button') ?? [])
+      expect(buttons(rows()[0])).toHaveLength(2)
+      expect(buttons(rows()[1])).toHaveLength(3)
+      expect(norm(buttons(rows()[1])[0]?.textContent)).toBe('Начать')
+      buttons(rows()[1])[1]?.click()
+
+      expect(handlers.onMoveToZoom).toHaveBeenCalledExactlyOnceWith(P_SECOND)
+    })
+
     it('has neither Zoom nor a retry when the option is off', () => {
-      mount({ zoom: { enabled: false, retryingId: null, stateFor: () => 'failed' } })
+      mount({ zoom: { ...ZOOM_READY, enabled: false, retryingId: null, stateFor: () => 'failed' } })
 
       expect(button('Zoom')).toBeUndefined()
       expect(button('Повторить')).toBeUndefined()

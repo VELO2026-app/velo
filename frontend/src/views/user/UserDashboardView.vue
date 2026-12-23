@@ -161,6 +161,12 @@
               </template>
             </PracticeListCard>
 
+            <Banner
+              v-if="wentToZoom(b.practice)"
+              class="dashboard__moved"
+              :title="t('user.screens.meetCall.end.moved.title')"
+            />
+
             <!-- Action buttons (outside the card, per Figma) -->
             <div class="dashboard__practice-actions">
               <!-- R1 (№263): honest state — a row that cannot be entered yet
@@ -175,7 +181,7 @@
                 :disabled="bookingZoomEntryState(b) !== 'ready'"
                 @click="onZoomClick(b)"
               >
-                Zoom
+                {{ bookingEntryLabel(b) }}
               </VButton>
               <!-- FE-163 (PM-22 p.8): zoom option off -- no button, a plain note. -->
               <p v-else class="dashboard__online-unavailable">
@@ -315,7 +321,7 @@ import { usePracticeWindows } from '@/composables/usePracticeWindows'
 import { isLiveNow, isFree } from '@/utils/bookingStatus'
 import { selectNearestBookings, selectActionableBookings } from '@/utils/nearestBookings'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
-import { bookingZoomEntryState } from '@/utils/zoomEntryState'
+import { bookingEntryLabel, bookingZoomEntryState, wentToZoom } from '@/utils/zoomEntryState'
 import type { BookingWithPracticeResponse } from '@/api/types'
 
 const router = useRouter()
@@ -777,6 +783,10 @@ onUnmounted(pause)
    hug one column next to an empty twin. */
 .dashboard__practice-actions > :only-child {
   grid-column: 1 / -1;
+}
+
+.dashboard__moved {
+  margin-top: var(--velo-gap-10);
 }
 
 .dashboard__online-unavailable {
