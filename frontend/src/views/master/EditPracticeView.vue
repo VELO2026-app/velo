@@ -402,8 +402,18 @@
         :open="cancelModalOpen"
         :practice="practice"
         :loading="cancelling"
+        :late="lateCancel"
         @confirm="cancel"
         @cancel="cancelModalOpen = false"
+      />
+
+      <!-- FE-385: a late move of a booked practice, asked before the save. -->
+      <MovePracticeDialog
+        :open="lateMoveOpen"
+        :late="lateMove"
+        :loading="saving"
+        @confirm="commitSave(lateMove.confirmation.value)"
+        @cancel="lateMoveOpen = false"
       />
     </template>
   </div>
@@ -427,6 +437,7 @@ import {
   VConfirmDialog,
 } from '@/components/ui'
 import CancelPracticeDialog from '@/components/shared/CancelPracticeDialog.vue'
+import MovePracticeDialog from '@/components/shared/MovePracticeDialog.vue'
 import PracticeAddresseePicker from '@/components/shared/PracticeAddresseePicker.vue'
 import PracticeAudiencePicker from '@/components/shared/PracticeAudiencePicker.vue'
 import PracticeTaxonomyFields from '@/components/shared/PracticeTaxonomyFields.vue'
@@ -454,6 +465,7 @@ import { masterPracticeBadge } from '@/utils/practiceStatus'
 import { ApiResponseError } from '@/api/client'
 import { extractApiError } from '@/composables/useApiError'
 import { useAppSettings } from '@/composables/queries/appSettings'
+import { useLateChange } from '@/composables/useLateChange'
 import { usePracticeTaxonomyOptions } from '@/composables/usePracticeTaxonomyOptions'
 import { usePracticeServiceKind } from '@/composables/usePracticeServiceKind'
 import { usePracticePrice } from '@/composables/usePracticePrice'
@@ -475,7 +487,7 @@ import {
   type PracticeFormLimits,
   type PracticeFormValues,
 } from '@/composables/usePracticeForm'
-import type { PracticeResponse } from '@/api/types'
+import type { LateChangeConfirmation, PracticeResponse } from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -510,6 +522,10 @@ const deleting = ref(false)
 
 // Branded cancel modal (Q3=A, 2026-06-12).
 const cancelModalOpen = ref(false)
+// FE-385: the word a late cancellation or move of a booked practice needs.
+const lateCancel = useLateChange()
+const lateMove = useLateChange()
+const lateMoveOpen = ref(false)
 
 // W-3: single guard covering all mutually exclusive actions.
 // Every action button and the Save button use :disabled="anyLoading".
@@ -855,17 +871,42 @@ async function save(): Promise<void> {
       confirmDialog.confirmLabel = t('masterScreens.editPractice.saveAnyway')
       confirmDialog.danger = false
       confirmDialog.onConfirm = () => {
-        void commitSave()
+        void saveUnlessLate()
       }
       confirmDialog.visible = true
       return
     }
   }
 
+  await saveUnlessLate()
+}
+
+/** The questions a save asks first: the stranded bookers, the late move. */
+function closeConfirms(): void {
+  confirmDialog.visible = false
+  lateMoveOpen.value = false
+}
+
+/** Whether the form moves a booked practice late, by its old start or by the new one (FE-385). */
+function asksAboutLateMove(): boolean {
+  const p = practice.value
+  if (!p || !baseline) return false
+  const movedTo = toPracticePatch(form, baseline, false)?.scheduled_at
+  if (!movedTo || Date.parse(movedTo) === Date.parse(p.scheduled_at)) return false
+  return lateMove.ask(p.current_participants, [p.scheduled_at, movedTo])
+}
+
+/** Save, or first ask for the master's word when the move is a late one. */
+async function saveUnlessLate(): Promise<void> {
+  if (asksAboutLateMove()) {
+    closeConfirms()
+    lateMoveOpen.value = true
+    return
+  }
   await commitSave()
 }
 
-async function commitSave(): Promise<void> {
+async function commitSave(word?: LateChangeConfirmation): Promise<void> {
   if (saving.value) return
   saving.value = true
   confirmDialog.loading = true
@@ -880,7 +921,7 @@ async function commitSave(): Promise<void> {
     }
     if (body === null) {
       // Nothing differs from the server record: no request, no lost-update risk.
-      confirmDialog.visible = false
+      closeConfirms()
       toast.success(t('ui.saved'))
       return
     }
@@ -888,20 +929,25 @@ async function commitSave(): Promise<void> {
     // server holds, so the next Save diffs against them. Taken BEFORE the
     // request: an edit made while it is in flight stays unsaved.
     const sent = snapshotPracticeForm(form)
-    const updated = await updatePractice(practiceId, body)
+    const updated = await updatePractice(practiceId, word ? { ...body, late_change: word } : body)
     practice.value = updated
     baseline = sent
-    confirmDialog.visible = false
+    closeConfirms()
     toast.success(t('ui.saved'))
     await myPracticesChanged(queryCache)
   } catch (e) {
+    if (lateMove.demanded(e)) {
+      closeConfirms()
+      lateMoveOpen.value = true
+      return
+    }
     // A catalog refusal reads next to its field, not as a toast -- and not
     // behind the audience confirmation that may have sent the save.
     if (takeRefusal(e) || takeServiceKindRefusal(e)) {
-      confirmDialog.visible = false
+      closeConfirms()
       await revealFirstFieldError()
     } else if (body?.price_cents !== undefined && (await bookedMeanwhile(e))) {
-      confirmDialog.visible = false
+      closeConfirms()
       toast.error(t('practice.price.locked'))
     } else {
       toast.error(practiceSaveErrorText(e, t('masterScreens.editPractice.toast.saveFailed')))
@@ -944,6 +990,9 @@ async function publish(): Promise<void> {
 
 // -- Confirm cancel: open the branded modal (CancelPracticeDialog). --
 function confirmCancel(): void {
+  if (practice.value) {
+    lateCancel.ask(practice.value.current_participants, [practice.value.scheduled_at])
+  }
   cancelModalOpen.value = true
 }
 
@@ -953,13 +1002,15 @@ async function cancel(scope: 'this' | 'this_and_future'): Promise<void> {
   if (cancelling.value) return
   cancelling.value = true
   try {
-    const updated = await cancelPractice(practiceId, scope)
+    const updated = await cancelPractice(practiceId, scope, lateCancel.confirmation.value)
     practice.value = updated
     cancelModalOpen.value = false
     toast.success(t('masterScreens.editPractice.toast.cancelledRefunded'))
     await myPracticesChanged(queryCache)
     void router.push({ name: 'master-practices' })
   } catch (e) {
+    // The modal stays and asks for what the server wants to hear.
+    if (lateCancel.demanded(e)) return
     toast.error(extractApiError(e, t('masterScreens.editPractice.toast.cancelFailed')))
   } finally {
     cancelling.value = false

@@ -498,6 +498,7 @@
       :open="showCancel"
       :practice="practice"
       :loading="cancelling"
+      :late="lateCancel"
       @confirm="doCancel"
       @cancel="showCancel = false"
     />
@@ -551,6 +552,7 @@ import ClientEmail from '@/components/shared/ClientEmail.vue'
 import ClientRequest from '@/components/shared/ClientRequest.vue'
 import VShowMore from '@/components/shared/VShowMore.vue'
 import CancelPracticeDialog from '@/components/shared/CancelPracticeDialog.vue'
+import { useLateChange } from '@/composables/useLateChange'
 import { IconPen } from '@/components/icons'
 import { MOOD_SCALE_ICON } from '@/utils/ratingIcons'
 import { zonePercents, zoneTotal, type MoodScaleKey } from '@/utils/moodScale'
@@ -939,26 +941,39 @@ function goEdit(): void {
 const showCancel = ref(false)
 const showDelete = ref(false)
 const cancelling = ref(false)
+// FE-385: the word a late cancellation of a booked practice needs.
+const lateCancel = useLateChange()
 const deleting = ref(false)
 
 function openDestructive(): void {
-  if (isDraft.value) showDelete.value = true
-  else showCancel.value = true
+  if (isDraft.value) {
+    showDelete.value = true
+    return
+  }
+  if (practice.value) {
+    lateCancel.ask(practice.value.current_participants, [practice.value.scheduled_at])
+  }
+  showCancel.value = true
 }
 
 async function doCancel(scope: 'this' | 'this_and_future'): Promise<void> {
   if (cancelling.value) return
   cancelling.value = true
+  let asked = false
   try {
-    await cancelPractice(practiceId, scope)
+    await cancelPractice(practiceId, scope, lateCancel.confirmation.value)
     toast.success(t('masterScreens.masterPracticeDetail.toast.cancelled'))
     await myPracticesChanged(queryCache)
     backOrHome(router, 'master-dashboard')
   } catch (e) {
-    toast.error(extractApiError(e, t('masterScreens.masterPracticeDetail.toast.cancelFailed')))
+    // The dialog stays and asks for what the server wants to hear.
+    asked = lateCancel.demanded(e)
+    if (!asked) {
+      toast.error(extractApiError(e, t('masterScreens.masterPracticeDetail.toast.cancelFailed')))
+    }
   } finally {
     cancelling.value = false
-    showCancel.value = false
+    showCancel.value = asked
   }
 }
 

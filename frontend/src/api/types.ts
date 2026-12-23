@@ -297,6 +297,8 @@ export type {
   BlockStudentResponse,
   DistinctTagsResponse,
   GroupInviteResponse,
+  LateChangeConfirmation,
+  MasterCancelPracticeRequest,
   GroupListItem,
   GroupListResponse,
   GroupMemberItem,

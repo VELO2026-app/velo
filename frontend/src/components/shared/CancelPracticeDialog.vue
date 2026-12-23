@@ -11,6 +11,10 @@
       'this_and_future'); the parent forwards it into cancelPractice (full
       refund). A non-series practice emits 'this' (it has no siblings).
 
+  FE-385: `late` -- the master's word for a late cancellation of a booked
+  practice. While it is asked for, the warning says so and the cancel button
+  waits for both answers. An admin is never asked, so the console passes none.
+
   Replaces the generic VConfirmDialog cancel-confirm in EditPracticeView.
 -->
 <template>
@@ -44,13 +48,19 @@
         <VRadioGroup v-model="scope" :options="SCOPE_OPTIONS" />
       </template>
 
+      <LateChangeFields v-if="late && lateHours !== null" :late="late" :disabled="loading" />
+
       <div class="cpd__actions">
         <VButton variant="primary" :disabled="loading" @click="$emit('cancel')">{{
           t('practiceCancel.keep')
         }}</VButton>
-        <VButton variant="danger" :loading="loading" @click="onConfirm">{{
-          t('practiceCancel.cancel')
-        }}</VButton>
+        <VButton
+          variant="danger"
+          :loading="loading"
+          :disabled="late ? !late.ready.value : false"
+          @click="onConfirm"
+          >{{ t('practiceCancel.cancel') }}</VButton
+        >
       </div>
     </div>
   </VModal>
@@ -61,10 +71,12 @@ import { t } from '@/locales'
 import { ref, computed } from 'vue'
 import { VModal, VButton, VRadioGroup } from '@/components/ui'
 import Banner from '@/components/shared/Banner.vue'
+import LateChangeFields from '@/components/shared/LateChangeFields.vue'
 import { IconWarning, IconRepeat, IconGroup } from '@/components/icons'
 import { practiceIconFor } from '@/utils/displayHelpers'
 import { formatDateShort, formatTime } from '@/utils/format'
 import type { PracticeResponse } from '@/api/types'
+import type { LateChange } from '@/composables/useLateChange'
 
 // tz-i18n 2.2b: dialog copy via practiceCancel.*; scope radio labels resolve
 // at ACCESS time (getters).
@@ -74,6 +86,7 @@ const props = withDefaults(
     open: boolean
     practice: PracticeResponse | null
     loading?: boolean
+    late?: LateChange
   }>(),
   { loading: false },
 )
@@ -107,8 +120,11 @@ function onConfirm(): void {
   emit('confirm', scope.value === 'future' ? 'this_and_future' : 'this')
 }
 
+/** The deadline a late cancellation is asked about, or null when nothing is asked. */
+const lateHours = computed(() => props.late?.hours.value ?? null)
+
 /**
- * The warning text: the participants hear of it; the refund sentence only
+ * The warning text: what a late cancellation needs, the participants hear of it; the refund sentence only
  * when the cancel can reach a paid booking (FE-192).
  *
  * @remarks The practice carries no count of paid bookings, so a paid booking
@@ -122,7 +138,13 @@ const notice = computed((): string => {
   const withFuture = p.practice_type === 'series' && scope.value === 'future'
   const refunds = !p.is_free && (p.current_participants > 0 || withFuture)
   const notify = t('practiceCancel.notify')
-  return refunds ? `${notify} ${t('practiceCancel.refund')}` : notify
+  return [
+    ...(lateHours.value === null
+      ? []
+      : [t('masterScreens.lateChange.notice', { hours: lateHours.value })]),
+    notify,
+    ...(refunds ? [t('practiceCancel.refund')] : []),
+  ].join(' ')
 })
 
 const practiceIcon = computed(() => (props.practice ? practiceIconFor(props.practice) : null))
@@ -215,8 +237,10 @@ const practiceWhen = computed((): string => {
   color: var(--velo-text-primary);
 }
 
+/* Two long labels do not fit a narrow phone side by side: the second takes its own line. */
 .cpd__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
 }
 

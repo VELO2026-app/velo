@@ -73,6 +73,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 
 import { createApp, nextTick, reactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import MasterPracticeDetailView from '@/views/master/MasterPracticeDetailView.vue'
+import { APP_SETTINGS_START, applyAppSettings } from '@/utils/appSettings'
 import * as practicesApi from '@/api/practices'
 import { ApiResponseError } from '@/api/client'
 import { applyInstanceConfig } from '@/platform/instance'
@@ -91,6 +92,12 @@ import type {
 // this module needs preserving -- ApiResponseError lives in @/api/client, which
 // stays REAL so the error-detail branch is tested against the real class.
 vi.mock('@/api/practices')
+// FE-385: the settings as the app keeps them; a test turns the late-change rule on.
+vi.mock('@/composables/queries/appSettings', async () => {
+  const { computed } = await import('vue')
+  const { appSettings } = await import('@/utils/appSettings')
+  return { useAppSettings: () => computed(() => appSettings()) }
+})
 
 const push = vi.fn()
 const back = vi.fn()
@@ -375,6 +382,34 @@ function dialogText(): string {
 function dialogDismissed(): boolean {
   const overlay = document.body.querySelector('.v-modal__overlay')
   return overlay === null || overlay.classList.contains('v-modal-leave-active')
+}
+
+// -- FE-385: a late cancellation or move of a booked practice --
+
+/** The instance asks for the master's word closer than 24 hours to the start. */
+function askForReason(): void {
+  applyAppSettings({ ...APP_SETTINGS_START, late_master_change_requires_reason: true })
+}
+
+/** The server's refusal without the word (BE-319). */
+function needsReason(): ApiResponseError {
+  const e = new ApiResponseError(409, 'say why', 'late_change_needs_reason')
+  e.extra = { deadline_hours: 24 }
+  return e
+}
+
+function lateReasonField(): HTMLTextAreaElement | null {
+  return document.body.querySelector('.v-modal__overlay textarea')
+}
+
+/** Tick "agreed with the client" and write the reason in the open dialog. */
+async function answerLate(reason: string): Promise<void> {
+  document.body.querySelector<HTMLElement>('.v-modal__overlay [role="checkbox"]')?.click()
+  const el = lateReasonField()
+  if (!el) throw new Error('the reason is not asked')
+  el.value = reason
+  el.dispatchEvent(new Event('input'))
+  await flush()
 }
 
 beforeEach(() => {
@@ -1405,7 +1440,7 @@ describe('MasterPracticeDetailView', () => {
       dialogButton('Отменить')?.click()
       await flush()
 
-      expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p42', 'this')
+      expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p42', 'this', undefined)
       // The other irreversible endpoint must stay untouched.
       expect(practicesApi.deletePractice).not.toHaveBeenCalled()
     })
@@ -1425,7 +1460,7 @@ describe('MasterPracticeDetailView', () => {
       dialogButton('Отменить')?.click()
       await flush()
 
-      expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p1', 'this')
+      expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p1', 'this', undefined)
     })
 
     it('FE-192: a paid series with nobody on this date names the refund only for «Эту и будущие»', async () => {
@@ -1478,7 +1513,7 @@ describe('MasterPracticeDetailView', () => {
       dialogButton('Отменить')?.click()
       await flush()
 
-      expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p1', 'this_and_future')
+      expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p1', 'this_and_future', undefined)
     })
 
     it('a NON-series never offers the scope radio -- it has no siblings to refund', async () => {
@@ -1602,6 +1637,76 @@ describe('MasterPracticeDetailView', () => {
 
       resolve(practice({ status: 'cancelled' }))
       await flush()
+    })
+  })
+
+  describe('FE-385: a late cancellation of a booked practice', () => {
+    const IN_10_HOURS = new Date(NOW.getTime() + 10 * 3_600_000).toISOString()
+
+    it('10 hours before: the cancellation waits for the word and carries it', async () => {
+      askForReason()
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ scheduled_at: IN_10_HOURS, current_participants: 1 }),
+      )
+      mount()
+      await flush()
+      await openDestructive()
+
+      expect(dialogText()).toContain('masterScreens.lateChange.notice')
+      expect(dialogButton('Отменить')?.disabled).toBe(true)
+      dialogButton('Отменить')?.click()
+      await flush()
+      expect(practicesApi.cancelPractice).not.toHaveBeenCalled()
+
+      await answerLate('Заболел')
+      dialogButton('Отменить')?.click()
+      await flush()
+
+      expect(practicesApi.cancelPractice).toHaveBeenCalledExactlyOnceWith('p1', 'this', {
+        agreed_with_client: true,
+        reason: 'Заболел',
+      })
+      expect(toastSuccess).toHaveBeenCalledWith('Практика отменена')
+    })
+
+    it.each([
+      ['the rule is off', false, 1],
+      ['nobody is booked', true, 0],
+    ])('asks nothing when %s', async (_name, on, participants) => {
+      if (on) askForReason()
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ scheduled_at: IN_10_HOURS, current_participants: participants }),
+      )
+      mount()
+      await flush()
+      await openDestructive()
+
+      expect(lateReasonField()).toBeNull()
+      expect(dialogButton('Отменить')?.disabled).toBe(false)
+    })
+
+    it("the server's refusal keeps the dialog and asks there, with no error toast", async () => {
+      // Somebody booked after the screen was read.
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(
+        practice({ scheduled_at: IN_10_HOURS, current_participants: 0 }),
+      )
+      vi.mocked(practicesApi.cancelPractice).mockRejectedValueOnce(needsReason())
+      mount()
+      await flush()
+      await openDestructive()
+      dialogButton('Отменить')?.click()
+      await flush()
+
+      expect(dialogDismissed()).toBe(false)
+      expect(toastError).not.toHaveBeenCalled()
+
+      await answerLate('Заболел')
+      dialogButton('Отменить')?.click()
+      await flush()
+      expect(practicesApi.cancelPractice).toHaveBeenLastCalledWith('p1', 'this', {
+        agreed_with_client: true,
+        reason: 'Заболел',
+      })
     })
   })
 
@@ -2216,7 +2321,7 @@ describe('MasterPracticeDetailView at the computer workplace (FE-433)', () => {
       dialogButton('Отменить')?.click()
       await flush()
 
-      expect(practicesApi.cancelPractice).toHaveBeenCalledExactlyOnceWith('p1', 'this')
+      expect(practicesApi.cancelPractice).toHaveBeenCalledExactlyOnceWith('p1', 'this', undefined)
       expect(practicesApi.deletePractice).not.toHaveBeenCalled()
     })
 
