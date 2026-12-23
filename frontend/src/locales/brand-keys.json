@@ -18,6 +18,8 @@
     "masterScreens.masterApply.document.tooLarge",
     "masterScreens.masterApply.document.tooMany",
     "masterScreens.masterApply.document.failed",
+    "masterScreens.masterApply.legal.title",
+    "masterScreens.masterApply.legal.required",
     "console.settings.values.field.education_document_required.label",
     "console.settings.values.field.education_documents_public.label",
     "user.screens.meetCall.host",

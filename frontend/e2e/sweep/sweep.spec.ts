@@ -15,6 +15,7 @@
  * the layout detector judges its geometry (./layout-host.ts).
  */
 import { readParams } from '../stack/state'
+import { serveLegalIndex } from '../support/fixtures'
 import { settle, trackApi } from '../support/settle'
 import { expect, test } from '../support/test'
 import { signIn } from '../support/session'
@@ -51,6 +52,7 @@ for (const [name, entry] of Object.entries(SWEEP)) {
       const layout = isLayoutProject(testInfo.project.name)
       if (layout) await launchInTelegram(page, role)
       else await signIn(page, role)
+      await serveLegalIndex(page)
       const tracker = trackApi(page)
 
       await page.goto(path!)
