@@ -7,7 +7,7 @@
  */
 import { expect, test } from './support/test'
 import { mockApi } from './support/api'
-import { makeUser, mockSignedIn, seedSession } from './support/fixtures'
+import { makeUser, mockSignedIn, seedSession, serveLegalDocuments } from './support/fixtures'
 
 const DIRECTIONS = [
   { value: 'gestalt', label: 'Гештальт-терапія', styles: [] },
@@ -36,19 +36,30 @@ function catalogBody(): unknown {
   }
 }
 
-test('the application sends a catalog suggestion and two own variants', async ({ page }) => {
+test('the application sends the consent, a catalog suggestion and two own variants', async ({
+  page,
+}) => {
   const api = await mockApi(page)
   mockSignedIn(api, makeUser({ language: 'ru' }))
   api.on('GET', '/api/v1/taxonomy', catalogBody())
   // Step 3 asks what the applicant has uploaded (BE-137).
   api.on('GET', '/api/v1/masters/me/documents', { documents: [] })
   api.on('POST', '/api/v1/masters/apply', { status: 201, body: { status: 'pending' } })
+  // The master's legal documents (FE-196): the server's record opens step 2.
+  const agreement = { document: 'master-agreement', version: '1.0' }
+  api.on('GET', '/api/v1/users/me/legal-consents', { consents: [] })
+  api.on('POST', '/api/v1/users/me/legal-consents', { consents: [agreement] })
+  await serveLegalDocuments(page)
   await seedSession(page)
 
   await page.goto('/master/apply')
   await page.locator('input').first().fill('Test Person')
-  await page.locator('.v-checkbox, input[type="checkbox"]').first().click({ force: true })
+  await page.locator('.v-checkbox, input[type="checkbox"]').first().click()
   await page.locator('.apply-view__next').click()
+
+  await expect
+    .poll(() => api.bodies('POST', '/api/v1/users/me/legal-consents'))
+    .toEqual([{ language: 'ru', documents: [agreement] }])
 
   const search = page.getByRole('combobox', { name: 'Поиск подхода' })
   // Two letters suggest from the catalog; the keyboard picks.
