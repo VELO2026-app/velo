@@ -134,6 +134,7 @@ function detail(overrides: Partial<AdminPracticeDetailResponse> = {}): AdminPrac
     outcome_counts: null,
     company_event: false,
     late_cancel_threshold_hours: 24,
+    late_changes: [],
     ...overrides,
   }
 }

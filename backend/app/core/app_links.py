@@ -115,6 +115,24 @@ def parse_invite(param: str) -> tuple[str, str] | None:
     return None
 
 
+INVITATION_TITLE = "Приглашение"
+INVITATION_MESSAGE = "Вас пригласили. Откройте приглашение в Telegram."
+
+
+def invitation_page(param: str) -> HTMLResponse:
+    """The page that says an invitation and nothing of what it is to: an
+    invite's (below), and a practice for its master's own people (BE-402,
+    practices/router.py). One button, into Telegram with `param`."""
+    return public_page(
+        title=INVITATION_TITLE,
+        message=INVITATION_MESSAGE,
+        status_code=status.HTTP_200_OK,
+        og_title=INVITATION_TITLE,
+        og_description=INVITATION_MESSAGE,
+        buttons=[(telegram_url(param), LABEL_TELEGRAM)],
+    )
+
+
 links_router = APIRouter(tags=["public"])
 
 
@@ -130,12 +148,4 @@ async def invite_page_endpoint(param: str) -> HTMLResponse:
         return not_a_link_page(
             "Эта ссылка не работает. Возможно, она скопирована не полностью."
         )
-    message = "Вас пригласили. Откройте приглашение в Telegram."
-    return public_page(
-        title="Приглашение",
-        message=message,
-        status_code=status.HTTP_200_OK,
-        og_title="Приглашение",
-        og_description=message,
-        buttons=[(telegram_url(param), LABEL_TELEGRAM)],
-    )
+    return invitation_page(param)

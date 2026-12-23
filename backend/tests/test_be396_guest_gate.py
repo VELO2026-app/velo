@@ -54,6 +54,8 @@ _PRICE = 150_000
 
 _UNAVAILABLE = "Гостевой вход сейчас недоступен."
 _BUTTON = "Войти гостем"
+_NEUTRAL = "Вас пригласили. Откройте приглашение в Telegram."
+_TITLE = "Тема закрытой встречи"
 
 
 async def _clean(db_session: AsyncSession) -> None:
@@ -113,7 +115,7 @@ async def _published(
     headers = auth_headers(auth["session_token"])
     resp = await client.post(PRACTICES_URL, headers=headers, json={
         "practice_type": "live", "direction": "meditation",
-        "difficulty": "beginner", "title": "Гостевой вход",
+        "difficulty": "beginner", "title": _TITLE,
         "scheduled_at": (datetime.now(UTC) + timedelta(hours=48)).isoformat(),
         "duration_minutes": 60, "timezone": "Europe/Moscow",
         "is_free": True, "price_cents": 0,
@@ -238,29 +240,35 @@ async def _assert_open(
 
 async def _assert_closed(
     client: AsyncClient, db_session: AsyncSession, practice_id: UUID, code: str,
-    zoom: _Zoom,
+    zoom: _Zoom, *, own: bool = False,
 ) -> None:
-    """No button; both guest handlers answer the unavailable page with no
-    redirect; nothing claimed, nothing minted. The page itself is still a
-    page (200, the practice's title), not a 404: the link is real."""
+    """No button; both guest handlers answer a page with no redirect;
+    nothing claimed, nothing minted. The page is a page (200), not a 404:
+    the link is real.
+
+    What the page says was the practice's title for every closed practice,
+    and that was right until BE-402: a practice for the master's own people
+    (own=True) now answers one neutral page on all three surfaces, without
+    the title and without the "unavailable" words; a paid open one still
+    shows its title."""
     landing = await client.get(f"/z/{code}", follow_redirects=False)
     assert landing.status_code == 200
-    assert "Гостевой вход" in landing.text
+    assert (_TITLE in landing.text) is not own
+    assert (_NEUTRAL in landing.text) is own
     assert _BUTTON not in landing.text
     assert f"/z/{code}/guest" not in landing.text
 
     page = await client.get(f"/z/{code}/guest", follow_redirects=False)
-    assert page.status_code == 200
-    assert _UNAVAILABLE in page.text
-    assert "location" not in page.headers
-    assert "guest_name_id" not in page.text
-
     enter = await client.post(
         f"/z/{code}/guest", data={"name": "Марина"}, follow_redirects=False,
     )
-    assert enter.status_code == 200
-    assert _UNAVAILABLE in enter.text
-    assert "location" not in enter.headers
+    for answer in (page, enter):
+        assert answer.status_code == 200
+        assert (_UNAVAILABLE in answer.text) is not own
+        assert (_NEUTRAL in answer.text) is own
+        assert (_TITLE in answer.text) is not own
+        assert "location" not in answer.headers
+        assert "guest_name_id" not in answer.text
 
     assert await _names(db_session, practice_id) == 0
     assert zoom.calls == []
@@ -302,7 +310,7 @@ async def test_t3_free_members_only_practice_gives_no_guest_entry(
         if audience == "schools" else None
     )
     await _shape(db_session, practice_id, audience=audience, school_id=school_id)
-    await _assert_closed(client, db_session, practice_id, code, zoom)
+    await _assert_closed(client, db_session, practice_id, code, zoom, own=True)
 
 
 @pytest.mark.parametrize("audience", ["students", "groups", "schools"])
@@ -318,7 +326,7 @@ async def test_t4_paid_members_only_practice_gives_no_guest_entry(
     await _shape(
         db_session, practice_id, paid=True, audience=audience, school_id=school_id,
     )
-    await _assert_closed(client, db_session, practice_id, code, zoom)
+    await _assert_closed(client, db_session, practice_id, code, zoom, own=True)
 
 
 async def test_t5_company_event_lets_a_guest_in_whatever_its_price_and_audience(
@@ -355,7 +363,7 @@ async def test_t6_company_event_whose_school_opens_stops_letting_guests_in(
 
     await _set_school_closed(db_session, school_id, False)
 
-    await _assert_closed(client, db_session, practice_id, code, zoom)
+    await _assert_closed(client, db_session, practice_id, code, zoom, own=True)
 
 
 async def test_t7_event_kind_in_an_open_school_falls_to_price_and_audience(

@@ -79,6 +79,7 @@ const detail = (over: Partial<AdminPracticeDetailResponse> = {}): AdminPracticeD
   outcome_counts: null,
   company_event: false,
   late_cancel_threshold_hours: 24,
+  late_changes: [],
   ...over,
 })
 
