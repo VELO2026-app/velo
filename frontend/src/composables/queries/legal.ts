@@ -15,7 +15,13 @@
 // =============================================================================
 
 import { computed, type ComputedRef } from 'vue'
-import { defineQueryOptions, useMutation, useQuery, useQueryCache } from '@pinia/colada'
+import {
+  defineQueryOptions,
+  useMutation,
+  useQuery,
+  useQueryCache,
+  type QueryCache,
+} from '@pinia/colada'
 import {
   acceptLegalDocuments,
   getLegalConsents,
@@ -62,6 +68,15 @@ export function useLegalDocuments(enabled: () => boolean = () => true): LegalDoc
       await query.refetch().catch(() => {})
     },
   }
+}
+
+/**
+ * Read the documents in force now, however fresh the held list is: a rollout
+ * may bring a version with no return to the app. Rejects when they cannot be
+ * read; the held list then says nothing about the version in force.
+ */
+export async function readLegalDocumentsNow(queryCache: QueryCache): Promise<void> {
+  await queryCache.fetch(queryCache.ensure(legalDocumentsQuery))
 }
 
 /** What the viewer reads of one text. */
