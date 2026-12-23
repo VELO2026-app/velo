@@ -193,6 +193,9 @@
     "masterScreens.lateChange.reason",
     "masterScreens.lateChange.reasonHint",
     "masterScreens.lateChange.moveTitle",
-    "masterScreens.lateChange.move"
+    "masterScreens.lateChange.move",
+    "user.screens.practiceClosed.title",
+    "user.screens.practiceClosed.students",
+    "user.screens.practiceClosed.group"
   ]
 }
