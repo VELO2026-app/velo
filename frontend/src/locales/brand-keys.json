@@ -171,6 +171,8 @@
     "legal.viewer.failed",
     "legal.viewer.failedHint",
     "legal.viewer.unavailable",
-    "legal.viewer.unavailableHint"
+    "legal.viewer.unavailableHint",
+    "console.settings.values.field.late_master_change_requires_reason.label",
+    "console.settings.values.field.closed_practice_reveals_master.label"
   ]
 }

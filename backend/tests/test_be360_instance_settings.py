@@ -154,7 +154,9 @@ STARTS: dict[str, object] = {
 # BE-393), master_sees_client_request (be390a1b2c3d, BE-390),
 # support_translation_daily_limit and bio_translation_daily_versions
 # (be409a1b2c3d, BE-409), education_document_required and
-# education_documents_public (be137a1b2c3d, BE-338).
+# education_documents_public (be137a1b2c3d, BE-338),
+# late_master_change_requires_reason and closed_practice_reveals_master
+# (be319a1b2c3d, BE-319, BE-374).
 LATER_STARTS: dict[str, object] = {
     "package_max_sessions": 20,
     "master_sees_client_email": False,
@@ -166,6 +168,8 @@ LATER_STARTS: dict[str, object] = {
     "education_document_required": False,
     "education_documents_public": False,
     "meeting_platform_start": "meet",
+    "late_master_change_requires_reason": False,
+    "closed_practice_reveals_master": False,
 }
 
 APP_NAMES = {
@@ -186,6 +190,10 @@ APP_NAMES = {
     "master_sees_client_request",
     # BE-338: whether the application needs a document of education.
     "education_document_required",
+    # BE-319: a late change of a booked practice needs a reason, and how
+    # close to the start "late" is -- the client's deadline.
+    "late_master_change_requires_reason",
+    "cancellation_deadline_hours",
 }
 
 
@@ -427,12 +435,14 @@ async def test_the_store_holds_the_starting_values(
     added education_document_required and education_documents_public
     (be137a1b2c3d, both starting false, ruling 92): 36. 36 was right until BE-372 added
     meeting_platform_start (be372a1b2c3d, start 'meet'; shown here, changed
-    only by its own route): 37."""
+    only by its own route): 37. 37 was right until BE-319 and BE-374 added
+    late_master_change_requires_reason and closed_practice_reveals_master
+    (be319a1b2c3d, both starting false, rulings 92, 98): 39."""
     resp = await client.get(ADMIN_SETTINGS, headers=admin["h"])
     assert resp.status_code == 200, resp.text
     got = resp.json()
     assert set(got) == set(NAMES)
-    assert len(NAMES) == 37
+    assert len(NAMES) == 39
     assert {k: v for k, v in got.items() if k != "support_language"} == (
         STARTS | LATER_STARTS
     )

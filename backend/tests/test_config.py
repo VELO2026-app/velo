@@ -217,7 +217,7 @@ def test_the_instance_settings_are_no_field() -> None:
     """BE-360: every value of the instance's settings left this class whole
     -- the three params of the passport (platform_share_percent,
     cancellation_deadline_hours, support_language) and the code's knobs --
-    with no fallback here. Pair: the store has them, 37 columns besides its
+    with no fallback here. Pair: the store has them, 39 columns besides its
     id and its time of change.
 
     BE-360 left 27 there, and 27 was right then; BE-307 added
@@ -232,10 +232,12 @@ def test_the_instance_settings_are_no_field() -> None:
     (migration be409a1b2c3d): 34, and 34 was right until BE-338
     added education_document_required and education_documents_public
     (migration be137a1b2c3d, ruling 92): 36, and 36 was right until BE-372
-    added meeting_platform_start (migration be372a1b2c3d): 37 -- none of
-    them a field of Settings."""
+    added meeting_platform_start (migration be372a1b2c3d): 37, and 37 was right
+    until BE-319 and BE-374 added late_master_change_requires_reason and
+    closed_practice_reveals_master (migration be319a1b2c3d, rulings 92, 98):
+    39 -- none of them a field of Settings."""
     stored = set(InstanceSettings.__table__.columns.keys()) - {"id", "updated_at"}
-    assert len(stored) == 37
+    assert len(stored) == 39
     assert stored.isdisjoint(Settings.model_fields)
 
 

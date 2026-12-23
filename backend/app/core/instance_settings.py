@@ -192,6 +192,24 @@ class InstanceSettings(Base):
         Boolean, nullable=False,
     )
 
+    # -- A late change by the master (BE-319, ruling 92) --
+    # A practice with bookings, closer to its start than
+    # cancellation_deadline_hours, is cancelled or moved by its master or
+    # its school's curator only with "agreed with the client" and a reason
+    # (practices/late_changes.py). Starts false on every server.
+    late_master_change_requires_reason: Mapped[bool] = mapped_column(
+        Boolean, nullable=False,
+    )
+
+    # -- A closed practice before a stranger (BE-374, ruling 98) --
+    # On: a person outside the audience is told why and whose practice it
+    # is (403); off: that there is no such practice (404)
+    # (practices/service.py closed_practice_refusal). Starts false on every
+    # server.
+    closed_practice_reveals_master: Mapped[bool] = mapped_column(
+        Boolean, nullable=False,
+    )
+
 
 async def read_instance_settings(
     session: AsyncSession,

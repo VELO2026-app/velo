@@ -58,7 +58,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.database import get_session_factory
 from app.modules.bookings.models import Booking, BookingStatus
-from app.modules.finance.events import company_of_event
+from app.modules.finance.events import company_event_clause, company_of_event
 from app.modules.practices.models import AudienceKind, Practice, PracticeStatus
 from app.modules.users.models import User
 from app.modules.zoom.guest_names import generate as generate_guest_name
@@ -1479,14 +1479,62 @@ class GuestEntry:
     shared_url: str | None = None
 
 
+class LinkAccess(enum.StrEnum):
+    """Whom the practice's /z/ link lets in (BE-406): THE rule of the public
+    page (practices/router.py), of the guests' entry (lets_guests_in) and of
+    the master's own answer (PracticeResponse.link_access). What the
+    practice IS, not its state: a cancelled one keeps its kind."""
+
+    # A company event now, or a free practice open to everyone (owner
+    # decision 72, BE-396): whoever has the link comes in.
+    GUESTS = "guests"
+    # A paid practice open to everyone: the page shows it, booking opens it.
+    BOOKED = "booked"
+    # For the master's students, groups or school: the page says nothing of
+    # it (BE-402).
+    OWN = "own"
+
+
+def _link_access(practice: Practice, *, is_company_event: bool) -> LinkAccess:
+    if is_company_event:
+        return LinkAccess.GUESTS
+    if practice.audience_kind != AudienceKind.PUBLIC.value:
+        return LinkAccess.OWN
+    return LinkAccess.GUESTS if practice.is_free else LinkAccess.BOOKED
+
+
+async def link_access(practice: Practice, session: AsyncSession) -> LinkAccess:
+    """The kind of this practice's link now (LinkAccess)."""
+    return _link_access(
+        practice,
+        is_company_event=await company_of_event(session, practice) is not None,
+    )
+
+
+async def link_accesses(
+    practices: list[Practice], session: AsyncSession,
+) -> dict[UUID, LinkAccess]:
+    """link_access of each practice of a page, one query."""
+    if not practices:
+        return {}
+    events = set(
+        (
+            await session.execute(
+                select(Practice.id).where(
+                    Practice.id.in_([p.id for p in practices]),
+                    company_event_clause(),
+                )
+            )
+        ).scalars()
+    )
+    return {p.id: _link_access(p, is_company_event=p.id in events) for p in practices}
+
+
 async def lets_guests_in(practice: Practice, session: AsyncSession) -> bool:
-    """Step 2 of guest_entry (owner decision 72): a company event now, or a
-    free practice open to everyone. The one rule for both platforms: Zoom's
-    guest_entry below, and meet's guest entry (meet/entry.py enter_meet_as_
-    guest, BE-410)."""
-    if await company_of_event(session, practice) is not None:
-        return True
-    return practice.is_free and practice.audience_kind == AudienceKind.PUBLIC.value
+    """Step 2 of guest_entry (owner decision 72): the link lets guests in.
+    The one rule for both platforms: Zoom's guest_entry below, and meet's
+    guest entry (meet/entry.py enter_meet_as_guest, BE-410)."""
+    return await link_access(practice, session) is LinkAccess.GUESTS
 
 
 async def guest_entry(

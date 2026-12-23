@@ -144,6 +144,7 @@ from app.core.exceptions import (
     ForbiddenError,
     NotFoundError,
     VeloError,
+    VeloError,
 )
 from app.core.instance_settings import InstanceSettings, read_instance_settings
 from app.modules.bookings.models import Booking, BookingStatus
@@ -161,6 +162,7 @@ from app.modules.practices.enrichment_service import (
     series_meta_for_practices,
     series_meta_kwargs,
 )
+from app.modules.practices.late_changes import Change, check_late_changes
 from app.modules.practices.models import (
     AudienceKind,
     Practice,
@@ -1874,6 +1876,7 @@ def practice_to_response(
     attended: int | None = None,
     no_show: int | None = None,
     zoom_public_link_visible: bool = False,
+    link_access: str | None = None,
     zoom_meeting_status: str | None = None,
     meeting_platform: str | None = None,
     meeting_fallback: bool = False,
@@ -1940,8 +1943,11 @@ def practice_to_response(
         # reaches back into this one).
         from app.modules.zoom.service import build_public_practice_link
         resp.zoom_public_link = build_public_practice_link(practice.id)
+        # BE-406: whom that link lets in, only where the link is.
+        resp.link_access = link_access
     else:
         resp.zoom_public_link = None
+        resp.link_access = None
 
     # A4 V2 (PROMPT №572): NOT owner-gated, unlike zoom_public_link above --
     # see the schema field's own docstring for why.
@@ -2212,7 +2218,7 @@ async def managed_practice_response(
     a practice born published (another master's, BE-102 / BE-373) do have
     one.
     """
-    from app.modules.zoom.service import get_zoom_meeting_status
+    from app.modules.zoom.service import get_zoom_meeting_status, link_access
 
     is_owner = practice.master_id == caller.id
     zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
@@ -2234,6 +2240,7 @@ async def managed_practice_response(
     return practice_to_response(
         practice, master_first_name,
         zoom_public_link_visible=is_owner,
+        link_access=await link_access(practice, session),
         zoom_meeting_status=zoom_meeting_status,
         meeting_platform=platform,
         meeting_fallback=fallback,
@@ -2669,6 +2676,44 @@ async def get_practice(
     return practice, master_name, master_avatar_url, master_methods
 
 
+# The refusals of assert_viewer_can_access_practice that say "you are not one
+# of its people" -- the ones a master's invitation would change.
+_OUTSIDE_THE_AUDIENCE = frozenset({"not_a_student", "not_in_audience"})
+
+
+async def closed_practice_refusal(
+    refusal: ForbiddenError, practice: Practice, session: AsyncSession,
+) -> VeloError:
+    """What a person whom assert_viewer_can_access_practice refused is
+    answered by a READ of the practice (the detail, the price's preview).
+
+    404, as for no such practice -- unless the instance turned on
+    closed_practice_reveals_master (BE-374; owner, 23.12: velo's masters want
+    to be asked, GooDo keeps the secret of a consultation) and the person is
+    only outside the audience: then 403 with the reason's code, the master's
+    id and name, and nothing else of the practice. A block, a closed school,
+    a draft or a deleted practice stay 404 on every instance; a «Личная»
+    never comes here -- its refusal is a 404 already.
+    """
+    if (
+        refusal.code in _OUTSIDE_THE_AUDIENCE
+        and practice.status in _PUBLIC_STATUSES
+        and (await read_instance_settings(session)).closed_practice_reveals_master
+    ):
+        # The master's row exists: practices.master_id is a FK.
+        master = await session.get(User, practice.master_id)
+        return VeloError(
+            refusal.message,
+            code=refusal.code,
+            status_code=refusal.status_code,
+            extra={
+                "master_id": str(master.id),
+                "master_name": master_full_name(master.first_name, master.last_name),
+            },
+        )
+    return NotFoundError("Practice not found")
+
+
 async def get_practice_detail(
     practice_id: UUID,
     user: User,
@@ -2694,7 +2739,9 @@ async def get_practice_detail(
     # groups/students practice must not be readable by an arbitrary
     # authenticated stranger via a forwarded link (it leaks
     # audience_group_names). 404 not 403, mirroring get_practice's P-08
-    # so the response is not an "exists but private" oracle.
+    # so the response is not an "exists but private" oracle -- unless the
+    # instance tells a stranger whose it is (BE-374,
+    # closed_practice_refusal).
     #
     # BUT a viewer who ALREADY holds a booking is exempt: this endpoint
     # is also what PracticeLiveView / CheckinView read for a booked
@@ -2740,8 +2787,8 @@ async def get_practice_detail(
             await assert_viewer_can_access_practice(
                 user.id, practice, session,
             )
-        except ForbiddenError:
-            raise NotFoundError("Practice not found") from None
+        except ForbiddenError as exc:
+            raise await closed_practice_refusal(exc, practice, session) from None
     series_meta = await series_meta_for_practices([practice], session)
     # E12 + aggregate: OWNER-ONLY on this shared detail endpoint. no_show is
     # sensitive, so a non-owner viewer never sees these -- skip the query and
@@ -2761,7 +2808,7 @@ async def get_practice_detail(
     # GET /practices/{id}, which is also what PracticeLiveView reads for a
     # booked (non-owner) participant. Both need to distinguish pending_
     # creation from create_failed, not just the owner.
-    from app.modules.zoom.service import get_zoom_meeting_status
+    from app.modules.zoom.service import get_zoom_meeting_status, link_access
     zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
     from app.modules.practices.meeting_platform import (
         meeting_fallback,
@@ -2796,6 +2843,7 @@ async def get_practice_detail(
         is_booked=is_booked,
         is_paid=is_paid,
         zoom_public_link_visible=is_owner,
+        link_access=await link_access(practice, session),
         zoom_meeting_status=zoom_meeting_status,
         meeting_platform=platform,
         meeting_fallback=fallback,
@@ -3042,6 +3090,8 @@ async def update_practice(
         raise BadRequestError("Cannot edit a deleted practice")
 
     update_data = body.model_dump(exclude_unset=True)
+    # BE-319: the word for a late move is no field of the practice.
+    update_data.pop("late_change", None)
 
     # BE-368: the format «Личная» first -- its refusals before anything is
     # applied, update_data brought to its final audience and capacity (the
@@ -3234,6 +3284,19 @@ async def update_practice(
                     f"Cannot set max_participants to {new_cap}: "
                     f"{active} participant(s) already booked"
                 )
+
+    # BE-319: a late move of a booked practice needs its master's word
+    # (late_changes.py) -- asked on the locked row, before a field of the
+    # request is applied. An admin is not asked.
+    if (
+        not as_admin
+        and "scheduled_at" in update_data
+        and update_data["scheduled_at"] != practice.scheduled_at
+    ):
+        await check_late_changes(
+            [Change(practice, moved_to=update_data["scheduled_at"])],
+            user, body.late_change, session,
+        )
 
     # Capture the pre-update scheduled_at so we can detect a reschedule and
     # record old -> new in the diary feed projection below. Read BEFORE the

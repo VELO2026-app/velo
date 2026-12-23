@@ -112,7 +112,7 @@ def test_the_page_with_every_part_has_no_mark_and_no_name() -> None:
         message="Практика\n14 августа в 19:30",
         status_code=200,
         og_title="Практика",
-        og_description="14 августа в 19:30. Мастер: Анна.",
+        og_description="14 августа в 19:30. Ведёт Анна.",
         buttons=[("https://t.me/bot?startapp=x", "Открыть в Telegram"),
                  ("/z/abc/guest", "Войти гостем")],
         hint="Подсказка.",

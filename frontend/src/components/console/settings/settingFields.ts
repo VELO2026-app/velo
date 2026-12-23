@@ -72,6 +72,9 @@ export const SETTING_GROUPS: readonly SettingGroup[] = [
       // BE-338: their labels are the brand packages' own (texts/ui).
       { name: 'education_document_required', kind: 'flag' },
       { name: 'education_documents_public', kind: 'flag' },
+      // BE-319, BE-374: the brand packages' own labels too.
+      { name: 'late_master_change_requires_reason', kind: 'flag' },
+      { name: 'closed_practice_reveals_master', kind: 'flag' },
     ],
   },
   {
