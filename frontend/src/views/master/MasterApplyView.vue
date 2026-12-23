@@ -6,8 +6,8 @@
 
   Steps:
     1. Profile   -- display_name (required), gender (BE-393, required, only
-                    where the instance asks for it), email, phone + privacy
-                    consent
+                    where the instance asks for it), email, phone + the master's
+                    legal documents with their consent (FE-196)
     2. Experience -- methods (VChip pills + the custom option
                     (i18n:methodPicker.custom)), topics (BE-314, at least one,
                     only where the instance asks for them -- sent as
@@ -28,7 +28,15 @@
   kundalini yoga (i18n:practice.styles.kundalini, F6). Step indicator = the
   canonical VPaginationDots (top-left).
 
-  All collected data is sent as one POST /api/v1/masters/apply on step-3 submit
+  THE LEGAL DOCUMENTS (FE-196; Figma 5120:11022, DSGN-30): the master's own set,
+  LegalConsentBlock. The consent is recorded on step 1's button, after the
+  fields are valid, and step 2 opens on the server's answer. No documents or no
+  answer -- no way on (platform/legal.ts). The submit reads the documents again:
+  a version that came later in the form brings the applicant back to step 1, and
+  a failed read sends nothing. The server does not hold an application without
+  the consent, this screen does.
+
+  All other data is sent as one POST /api/v1/masters/apply on step-3 submit
   (the uploaded documents go with it on the server, the request names none). On
   success -> /master/pending.
 
@@ -89,15 +97,29 @@
           kind="tel"
         />
 
-        <VCard class="apply-view__consent" padding="none">
-          <VCheckbox v-model="form.privacyAccepted" size="sm">
-            {{ t('masterScreens.masterApply.step1.privacyConsent') }}
-          </VCheckbox>
-        </VCard>
-        <VFieldError id="err-privacy" :message="errors.privacy" size="lg" />
+        <section class="apply-view__legal" aria-labelledby="apply-legal-label">
+          <h3 id="apply-legal-label" class="apply-view__label">
+            {{ t('masterScreens.masterApply.legal.title') }}
+          </h3>
+          <LegalConsentBlock
+            ref="legalBlock"
+            v-model="acceptedDocuments"
+            set="master"
+            :disabled="savingConsent"
+          />
+          <VFieldError id="err-legal" :message="errors.legal" />
+        </section>
 
-        <VButton variant="primary" block size="lg" class="apply-view__next" @click="goToStep2">
-          {{ t('masterScreens.masterApply.next') }}
+        <VButton
+          variant="primary"
+          block
+          size="lg"
+          class="apply-view__next"
+          :loading="savingConsent"
+          :disabled="!legalBlock?.askable"
+          @click="goToStep2"
+        >
+          {{ consentFailed ? t('common.retry') : t('masterScreens.masterApply.next') }}
         </VButton>
       </template>
 
@@ -271,8 +293,8 @@
 
 <script setup lang="ts">
 import { backOrHome } from '@/router/backOrHome'
-import { t } from '@/locales'
-import { ref, reactive, computed, watch } from 'vue'
+import { getLocale, t } from '@/locales'
+import { ref, reactive, computed, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import {
@@ -290,15 +312,22 @@ import {
 import { IconFile } from '@/components/icons'
 import { useToast } from '@/composables/useToast'
 import { applyMaster } from '@/api/masters'
-import type { MasterDocumentResponse } from '@/api/types'
+import type { AcceptedDocument } from '@/api/legal'
+import type { MasterApplyRequest, MasterDocumentResponse } from '@/api/types'
 import { extractApiError } from '@/composables/useApiError'
 import { ApiResponseError } from '@/api/client'
 import { useAppSettings } from '@/composables/queries/appSettings'
 import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
 import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
 import EducationDocuments from '@/components/shared/EducationDocuments.vue'
+import LegalConsentBlock from '@/components/shared/LegalConsentBlock.vue'
 import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
+import {
+  readLegalDocumentsNow,
+  useAcceptLegalDocuments,
+  useLegalSetAccepted,
+} from '@/composables/queries/legal'
 import { useTopics } from '@/composables/queries/topics'
 import { loadMasterProfile } from '@/composables/queries/master'
 import { useQueryCache } from '@pinia/colada'
@@ -344,7 +373,6 @@ const form = reactive({
   display_name: '',
   email: '',
   phone: '',
-  privacyAccepted: false,
   // Step 2
   bio: '',
   // Step 3
@@ -389,6 +417,21 @@ function onGender(value: string): void {
   if (value === 'female' || value === 'male') gender.value = value
 }
 
+// -- The legal documents (FE-196) ---------------------------------------------
+// What the applicant ticked, in the versions on screen; the block drops it when
+// a new version comes.
+const acceptedDocuments = ref<AcceptedDocument[] | null>(null)
+const legalBlock = useTemplateRef<InstanceType<typeof LegalConsentBlock>>('legalBlock')
+/** Recorded by the server, in the versions in force now. */
+const consentRecorded = useLegalSetAccepted('master')
+const { mutateAsync: recordConsent } = useAcceptLegalDocuments()
+const savingConsent = ref(false)
+const consentFailed = ref(false)
+watch(acceptedDocuments, () => {
+  errors.legal = ''
+  consentFailed.value = false
+})
+
 // -- Topics (BE-314) ----------------------------------------------------------
 // Asked where the instance's settings say so, at least one there; a refusal of
 // the server (topics_required) shows the field as well, as for gender.
@@ -426,7 +469,7 @@ const canSkipDocuments = computed(() => !documentRequired.value && !documents.va
 const errors = reactive({
   display_name: '',
   gender: '',
-  privacy: '',
+  legal: '',
   methods: '',
   topics: '',
   experience_years: '',
@@ -442,12 +485,6 @@ watch(
   () => form.display_name,
   (v) => {
     if (errors.display_name && v.trim()) errors.display_name = ''
-  },
-)
-watch(
-  () => form.privacyAccepted,
-  (v) => {
-    if (errors.privacy && v) errors.privacy = ''
   },
 )
 watch(gender, (v) => {
@@ -503,21 +540,45 @@ function onBack(): void {
 }
 
 // -- Step 1 validation and advance --
-function goToStep2(): void {
+/** The fields of step 1; the first invalid one says so. */
+function profileValid(): boolean {
   errors.display_name = ''
   errors.gender = ''
-  errors.privacy = ''
   if (!form.display_name.trim()) {
     errors.display_name = t('masterScreens.masterApply.validation.enterName')
-    return
+    return false
   }
   if (genderAsked.value && !gender.value) {
     errors.gender = t('masterScreens.masterApply.validation.chooseGender')
+    return false
+  }
+  return true
+}
+
+async function goToStep2(): Promise<void> {
+  if (savingConsent.value) return
+  errors.legal = ''
+  consentFailed.value = false
+  if (!profileValid()) return
+  if (!acceptedDocuments.value) {
+    errors.legal = t('masterScreens.masterApply.legal.required')
     return
   }
-  if (!form.privacyAccepted) {
-    errors.privacy = t('masterScreens.masterApply.validation.acceptTerms')
-    return
+  // Recorded already when the applicant came back to this step.
+  if (!consentRecorded.value) {
+    savingConsent.value = true
+    try {
+      await recordConsent({ language: getLocale(), documents: acceptedDocuments.value })
+    } catch {
+      consentFailed.value = true
+      errors.legal = t('legal.consent.saveFailed')
+    } finally {
+      savingConsent.value = false
+    }
+    // Not recorded; or a new version came meanwhile, and the block asks again.
+    if (!consentRecorded.value) return
+    // The fields stayed open while the consent was on its way.
+    if (!profileValid()) return
   }
   step.value = 2
 }
@@ -579,24 +640,32 @@ async function submit(skipDocuments = false): Promise<void> {
     errors.docs = t('masterScreens.masterApply.validation.consentRequired')
     return
   }
+  // What was checked is what is sent: the form stays open during the requests.
+  const application: MasterApplyRequest = {
+    profile: {
+      display_name: form.display_name.trim(),
+      email: form.email.trim() || null,
+      phone: form.phone.trim() || null,
+      ...(genderAsked.value && gender.value ? { gender: gender.value } : {}),
+    },
+    experience: {
+      methods: [...methods.value],
+      languages: selectedLanguages.value,
+      experience_years: experienceYears.value,
+      bio: form.bio.trim() || null,
+      ...(selectedTopics.value.length > 0 ? { topic_ids: selectedTopics.value } : {}),
+    },
+  }
 
   submitting.value = true
   try {
-    const res = await applyMaster({
-      profile: {
-        display_name: form.display_name.trim(),
-        email: form.email.trim() || null,
-        phone: form.phone.trim() || null,
-        ...(genderAsked.value && gender.value ? { gender: gender.value } : {}),
-      },
-      experience: {
-        methods: methods.value,
-        languages: selectedLanguages.value,
-        experience_years: experienceYears.value,
-        bio: form.bio.trim() || null,
-        ...(selectedTopics.value.length > 0 ? { topic_ids: selectedTopics.value } : {}),
-      },
-    })
+    await readLegalDocumentsNow(queryCache)
+    // A version of the legal documents came after step 1: the block there says so.
+    if (!consentRecorded.value) {
+      step.value = 1
+      return
+    }
+    const res = await applyMaster(application)
 
     if (res.status === 'verified') {
       // Self-provision (PROMPT №307): a no-profile role='master' account (an
@@ -782,6 +851,27 @@ async function submit(skipDocuments = false): Promise<void> {
   color: var(--velo-error);
 }
 
+/* -- The legal documents: the heading, the block and its error -- */
+.apply-view__legal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--velo-gap-10);
+}
+
+.apply-view__legal h3 {
+  margin: 0;
+  font-weight: var(--velo-fw-body);
+}
+
+/* A row of this form is lower and lighter than the sign-up's (DSGN-30). */
+.apply-view__legal :deep(.legal-consent__row) {
+  min-height: 70px;
+}
+
+.apply-view__legal :deep(.legal-consent__title) {
+  font-weight: var(--velo-fw-body);
+}
+
 /* -- Gender card: the radio rows are 44px tall by themselves -- */
 .apply-view__gender {
   padding: var(--space-1) var(--space-3);
@@ -831,7 +921,7 @@ async function submit(skipDocuments = false): Promise<void> {
   letter-spacing: 0.02em;
 }
 
-/* -- Consent cards -- */
+/* -- Consent card -- */
 .apply-view__consent {
   padding: var(--space-3);
 }

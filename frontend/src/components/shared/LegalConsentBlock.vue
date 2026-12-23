@@ -191,6 +191,12 @@ const renewed = computed(() => outdated.value || (documents.value?.some(isRenewe
 const readingRenewed = computed(
   () => documents.value?.some((doc) => doc.id === reading.value && isRenewed(doc)) ?? false,
 )
+
+defineExpose({
+  /** The documents are on screen and no notice stands over them: a form whose
+   *  button words the missing consent itself (FE-196) opens the button then. */
+  askable: computed(() => stage.value === 'shown' && !renewed.value),
+})
 </script>
 
 <style scoped>
