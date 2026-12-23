@@ -472,7 +472,7 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
   ): Promise<void> {
     setAuthToken(sessionToken)
     try {
-      await acceptLegalDocuments(consent, { timeoutMs: CONSENT_TIMEOUT_MS })
+      await acceptLegalDocuments(consent, CONSENT_TIMEOUT_MS)
     } catch {
       // Asked again in the onboarding.
     } finally {

@@ -12,7 +12,7 @@
 // The documents themselves are the brand's files: platform/legal.ts.
 // =============================================================================
 
-import { api } from '@/api/client'
+import { api, REQUEST_TIMEOUT_MS } from '@/api/client'
 import type { AcceptedDocument, LegalConsentsRequest, LegalConsentsResponse } from '@/api/types'
 
 export type { AcceptedDocument, LegalConsentsRequest, LegalConsentsResponse }
@@ -25,14 +25,14 @@ export function getLegalConsents(): Promise<LegalConsentsResponse> {
 /**
  * Accept documents in the versions shown; everything the person has accepted comes back.
  *
- * @param options - `timeoutMs`: how long to wait, for a caller that goes on without the answer.
+ * @param timeoutMs - How long to wait: less than usual for a caller that goes on without the answer.
  */
 export function acceptLegalDocuments(
   body: LegalConsentsRequest,
-  options: { timeoutMs?: number } = {},
+  timeoutMs: number = REQUEST_TIMEOUT_MS,
 ): Promise<LegalConsentsResponse> {
   return api.request<LegalConsentsResponse>('POST', '/api/v1/users/me/legal-consents', {
-    ...options,
     body,
+    timeoutMs,
   })
 }
