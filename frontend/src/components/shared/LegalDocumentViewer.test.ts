@@ -15,22 +15,22 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import LegalDocumentViewer from '@/components/shared/LegalDocumentViewer.vue'
-import * as legalApi from '@/api/legal'
+import * as legalFiles from '@/platform/legal'
 import { ApiNetworkError } from '@/api/client'
 import { coladaOptions } from '@/composables/queries/setup'
 import i18n from '@/locales'
 import { platform } from '@/platform'
 
-vi.mock('@/api/legal', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/api/legal')>()),
+vi.mock('@/platform/legal', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/legal')>()),
   getLegalDocuments: vi.fn(),
   getLegalText: vi.fn(),
 }))
 
-const getLegalDocuments = vi.mocked(legalApi.getLegalDocuments)
-const getLegalText = vi.mocked(legalApi.getLegalText)
+const getLegalDocuments = vi.mocked(legalFiles.getLegalDocuments)
+const getLegalText = vi.mocked(legalFiles.getLegalText)
 
-function terms(version = '1.0'): legalApi.LegalDocument {
+function terms(version = '1.0'): legalFiles.LegalDocument {
   return {
     id: 'terms',
     set: 'user',
@@ -181,11 +181,11 @@ describe('LegalDocumentViewer', () => {
   })
 
   it('a version that is gone is unavailable; the retry finds the new one', async () => {
-    getLegalText.mockRejectedValueOnce(new legalApi.LegalTextMissingError('terms/1.0/ru.md'))
+    getLegalText.mockRejectedValueOnce(new legalFiles.LegalTextMissingError('terms/1.0/ru.md'))
     await open()
     expect(notice()).toBe('legal.viewer.unavailable')
 
-    const index = held<legalApi.LegalDocument[]>()
+    const index = held<legalFiles.LegalDocument[]>()
     getLegalDocuments.mockReturnValue(index.promise)
     await retry()
     expect(notice()).toBeUndefined()

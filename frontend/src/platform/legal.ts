@@ -11,8 +11,8 @@
 // The form is frontend/scripts/lib/texts-package.mjs's: the deploy machine
 // refuses a package that breaks it. The version is in the path, so an index
 // read before a rollout meets a 404 and never the new text under the old
-// version. Not api.request: that one goes to the backend, with the person's
-// token.
+// version. Not api.request, and not in src/api/: those go to the backend, with
+// the person's token.
 // =============================================================================
 
 import { ApiNetworkError, ApiResponseError } from '@/api/client'
@@ -48,6 +48,7 @@ async function readFile(file: string): Promise<string | null> {
   let response: Response
   let body: string
   try {
+    // eslint-disable-next-line velo-api/no-headers-outside-api -- a static file of the frontend's own origin: no header, not the API
     response = await fetch(`${LEGAL_URL}${file}`, {
       signal: AbortSignal.timeout(LEGAL_TIMEOUT_MS),
     })

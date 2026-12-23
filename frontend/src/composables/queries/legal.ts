@@ -18,7 +18,7 @@ import {
   getLegalText,
   LegalTextMissingError,
   type LegalDocument,
-} from '@/api/legal'
+} from '@/platform/legal'
 import { keys } from '@/composables/queries/keys'
 import { screenQueryState, type ScreenQueryState } from '@/composables/queries/screenState'
 

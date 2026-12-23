@@ -7,7 +7,7 @@
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getLegalDocuments, getLegalText, LegalTextMissingError } from '@/api/legal'
+import { getLegalDocuments, getLegalText, LegalTextMissingError } from '@/platform/legal'
 import { ApiNetworkError, ApiResponseError } from '@/api/client'
 
 const TERMS = {
