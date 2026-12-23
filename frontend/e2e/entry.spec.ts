@@ -5,7 +5,15 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './support/test'
 import { mockApi } from './support/api'
-import { makeUser, mockSignedIn, seedSession, stubTelegram } from './support/fixtures'
+import {
+  makeUser,
+  mockSignedIn,
+  seedSession,
+  stubTelegram,
+  acceptLegalDocuments,
+  LEGAL_CONSENT,
+  serveLegalDocuments,
+} from './support/fixtures'
 import { settle, trackApi } from './support/settle'
 
 /**
@@ -168,6 +176,9 @@ test.describe('inside Telegram', () => {
     // The onboarding's request step reads the shown topics (BE-390); an empty
     // list leaves its own-variant pick alone, and Done passes with no pick.
     api.on('GET', '/api/v1/topics', { topics: [] })
+    api.on('GET', '/api/v1/users/me/legal-consents', { consents: [] })
+    api.on('POST', '/api/v1/users/me/legal-consents', { consents: [] })
+    await serveLegalDocuments(page)
 
     await page.goto(await stubTelegram(page))
 
@@ -186,12 +197,17 @@ test.describe('inside Telegram', () => {
     await page.getByRole('button', { name: 'Choose a date' }).click()
     await page.getByRole('button', { name: 'Save' }).click()
     await next.click()
-    await page.getByRole('button', { name: 'Done' }).click()
+    await next.click()
+    // The documents close the onboarding (FE-195).
+    await acceptLegalDocuments(page)
 
     await expect(page).toHaveURL(/\/user\/dashboard/)
-    expect(api.bodies('PATCH', '/api/v1/users/me')).toEqual([
-      expect.objectContaining({ onboarding_completed: true, birth_date: '2000-01-01' }),
-    ])
+    // The address is the dashboard's under the onboarding too: the finish is the PATCH.
+    await expect
+      .poll(() => api.bodies('PATCH', '/api/v1/users/me'))
+      .toEqual([expect.objectContaining({ onboarding_completed: true, birth_date: '2000-01-01' })])
+    expect(api.bodies('POST', '/api/v1/users/me/legal-consents')).toEqual([LEGAL_CONSENT])
+    await expect(page.getByTestId('legal-step')).toHaveCount(0)
     expect(api.unhandled).toEqual([])
   })
 

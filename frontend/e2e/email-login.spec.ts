@@ -6,7 +6,13 @@
  */
 import { expect, test } from './support/test'
 import { mockApi } from './support/api'
-import { makeUser, mockSignedIn } from './support/fixtures'
+import {
+  acceptLegalDocuments,
+  LEGAL_CONSENT,
+  makeUser,
+  mockSignedIn,
+  serveLegalDocuments,
+} from './support/fixtures'
 
 const ADDRESS = 'anna@example.test'
 const PASSWORD = 'long enough secret'
@@ -14,6 +20,7 @@ const PASSWORD = 'long enough secret'
 test.beforeEach(async ({ page }) => {
   // No account yet, so the copy language is the device hint.
   await page.addInitScript(() => localStorage.setItem('velo.locale', 'en'))
+  await serveLegalDocuments(page)
 })
 
 test('signs in with email and lands on the page the person opened', async ({ page }) => {
@@ -87,11 +94,20 @@ test('signs up with email: details, the code in the same place, back on the page
   await page.getByLabel('Name').fill('Anna')
   await page.getByLabel('Email').fill(ADDRESS)
   await page.getByLabel('Password').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Get the code' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+
+  // The letter waits for the documents (FE-195).
+  await expect(page.getByRole('heading', { name: 'Documents' })).toBeFocused()
+  await expect(
+    page.getByTestId('legal-step').getByRole('button', { name: 'Continue' }),
+  ).toBeDisabled()
+  expect(api.calls).toEqual([])
+  await acceptLegalDocuments(page)
 
   await expect(page.getByText(`we sent a letter to ${ADDRESS}`, { exact: false })).toBeVisible()
   await page.getByLabel('Code from the letter').fill('123456')
   mockSignedIn(api)
+  api.on('POST', '/api/v1/users/me/legal-consents', { consents: [] })
   await page.getByRole('button', { name: 'Confirm' }).click()
 
   await expect(page).toHaveURL(/\/user\/diary$/)
@@ -109,6 +125,7 @@ test('signs up with email: details, the code in the same place, back on the page
   expect(api.bodies('POST', '/api/v1/auth/email/register/complete')).toEqual([
     { attempt: 'att-1', code: '123456' },
   ])
+  expect(api.bodies('POST', '/api/v1/users/me/legal-consents')).toEqual([LEGAL_CONSENT])
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))
   expect(stored).not.toContain(PASSWORD)
 })
@@ -180,9 +197,11 @@ test('a new account signing up by email from an invitation link meets the invita
   await page.getByLabel('Name').fill('Anna')
   await page.getByLabel('Email').fill(ADDRESS)
   await page.getByLabel('Password').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Get the code' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await acceptLegalDocuments(page)
   await page.getByLabel('Code from the letter').fill('123456')
   mockSignedIn(api, fresh)
+  api.on('POST', '/api/v1/users/me/legal-consents', { consents: [] })
   await page.getByRole('button', { name: 'Confirm' }).click()
 
   await expect(page.getByText(INVITE_TITLE)).toBeVisible()
@@ -209,7 +228,8 @@ test('a started sign-up survives a look at the sign-in: the code step is there, 
   await page.getByLabel('Name').fill('Anna')
   await page.getByLabel('Email').fill(ADDRESS)
   await page.getByLabel('Password').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Get the code' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await acceptLegalDocuments(page)
   await page.getByLabel('Code from the letter').fill('1234')
 
   await page.getByRole('button', { name: 'Log in with email' }).click()
@@ -241,7 +261,8 @@ test('too many sign-up starts: the wait the server names is said', async ({ page
   await page.getByLabel('Name').fill('Anna')
   await page.getByLabel('Email').fill(ADDRESS)
   await page.getByLabel('Password').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Get the code' }).click()
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await acceptLegalDocuments(page)
 
   await expect(page.getByText('Too many attempts. Try again in 20 min.')).toBeVisible()
 })

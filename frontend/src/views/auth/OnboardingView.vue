@@ -1,5 +1,5 @@
 <!--
-  VELO Frontend -- Onboarding View (onboarding 05-07 + FE-101)
+  VELO Frontend -- Onboarding View (onboarding 05-07 + FE-101 + FE-195)
 
   Five-step welcome flow, shown once to new users (those whose
   onboarding_completed flag is still false). App.vue mounts it after the
@@ -12,7 +12,16 @@
     1  i18n:auth.onboarding.diary.title   (intro)
     2  i18n:auth.onboarding.map.title     (intro)
     3  i18n:auth.onboarding.birth.title   (FE-101, form)
-    4  i18n:auth.onboarding.goals.title   (FE-101, BE-390: the request; form, finish)
+    4  i18n:auth.onboarding.goals.title   (FE-101, BE-390: the request; form)
+  then, outside the dots, a screen of its own:
+    5  i18n:legal.signUp.title            (FE-195: the legal documents, finish)
+
+  FE-195: nobody finishes without the user's set of documents accepted in the
+  versions in force. The step is LegalSignUpStep; the consent goes to the
+  backend on its button, then the finish PATCH below. Whoever has accepted them
+  already (the sign-up by email asks before its code, EmailRegisterForm) does
+  not meet the step: the goals step is the last one then and says Done. While
+  that is not known, or cannot be, the step is shown.
 
   FE-101 reloaded the earlier screens' progress indicator for the new total:
   the dots (VPaginationDots) count every step of the flow, so the three intro
@@ -28,15 +37,15 @@
     - The intro slides (0-2) turn by a swipe and by a tap or the arrow keys on the
       dots (FE-300: no Next button there); a swipe on the last slide leads to the
       date step, and the dots reach as far as that step. The form steps keep Next
-      (i18n:auth.onboarding.next), which on the last step turns into Done
-      (i18n:auth.onboarding.done).
+      (i18n:auth.onboarding.next), which turns into Done (i18n:auth.onboarding.done)
+      when the goals step is the last one.
     - The birth date is required (FE-449, PM-44): Next on the date step stays
       disabled until one is chosen, and nothing finishes the flow before the
       last step (there is no Skip).
     - The round back arrow (steps 3-4, per the operator mockup) steps back
       one screen; the collected answers stay in memory -- nothing persists
       until the finish.
-    - Done on the last step persists { timezone, onboarding_completed:
+    - The finish persists { timezone, onboarding_completed:
       true, birth_date, request_topic_ids, request_text } via
       authStore.updateProfile, then emits `done`. The answers ride the SAME
       single PATCH -- there is no per-step save, so an abandoned flow never
@@ -62,7 +71,19 @@
 -->
 
 <template>
-  <div class="onboarding">
+  <div v-if="step === DOCUMENTS_STEP" class="onboarding">
+    <LegalSignUpStep
+      :key="legalStepTry"
+      v-model="acceptedDocuments"
+      :saving="submitting"
+      :error="consentFailed ? t('legal.consent.saveFailed') : ''"
+      @back="goBack"
+      @submit="acceptAndFinish"
+      @retry="legalStepTry += 1"
+    />
+  </div>
+
+  <div v-else class="onboarding">
     <!-- Top row: the back arrow on the FE-101 form steps. The intro slides keep
          the row empty at its reserved height, the back pill (in its 44px band)
          sizes it on the form steps. -->
@@ -99,7 +120,7 @@
       <OnboardingDateStep v-model="birthDate" />
     </div>
 
-    <!-- ================= GOALS STEP (4, FE-101, finish) ================= -->
+    <!-- ================= GOALS STEP (4, FE-101) ================= -->
     <div v-else class="onboarding__body velo-kbd-scroll">
       <OnboardingGoalStep
         v-model:selected="selectedTopics"
@@ -140,10 +161,11 @@
 </template>
 
 <script setup lang="ts">
-import { t } from '@/locales'
-import { ref, computed, nextTick, watch } from 'vue'
+import { getLocale, t } from '@/locales'
+import { ref, computed, defineAsyncComponent, nextTick, onMounted, watch } from 'vue'
 import { VBackButton, VPaginationDots } from '@/components/ui'
 import { useHorizontalSwipe, type SwipeDirection } from '@/composables/useHorizontalSwipe'
+import LegalStepFailed from '@/components/onboarding/LegalStepFailed.vue'
 import OnboardingDateStep from '@/components/onboarding/OnboardingDateStep.vue'
 import OnboardingGoalStep from '@/components/onboarding/OnboardingGoalStep.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -151,10 +173,22 @@ import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
 import { useQuery } from '@pinia/colada'
 import { shownTopicsQuery } from '@/composables/queries/topics'
+import { useAcceptLegalDocuments, useLegalSetAccepted } from '@/composables/queries/legal'
 import { ApiResponseError } from '@/api/client'
+import { dropWarmupChunkError } from '@/platform/chunk-reload'
 import { SKIN_IMAGE } from '@/utils/skinAssets'
 import { detectDeviceTimezone } from '@/utils/deviceTimezone'
 import type { UserUpdate } from '@/api/types'
+import type { AcceptedDocument } from '@/api/legal'
+
+// FE-195: this view is in the startup bundle; the reader of the documents is not.
+const loadLegalStep = () => import('@/components/onboarding/LegalSignUpStep.vue')
+const LegalSignUpStep = defineAsyncComponent({
+  loader: loadLegalStep,
+  errorComponent: LegalStepFailed,
+})
+// A new mount asks for the code again.
+const legalStepTry = ref(0)
 
 const emit = defineEmits<{
   /** Onboarding finished; the flag is already persisted. */
@@ -164,10 +198,11 @@ const emit = defineEmits<{
 const authStore = useAuthStore()
 const toast = useToast()
 
-// Total steps: 3 intro slides + the FE-101 date and goal screens. The last
-// one (goals) is also the finish step.
+// The steps the dots count: 3 intro slides + the FE-101 date and goal screens.
 const TOTAL_STEPS = 5
-const FINAL_STEP_INDEX = TOTAL_STEPS - 1
+const GOALS_STEP = TOTAL_STEPS - 1
+// FE-195: the documents, a screen of its own after them.
+const DOCUMENTS_STEP = TOTAL_STEPS
 const LAST_INTRO_STEP = 2
 const DATE_STEP = 3
 const FIRST_FORM_STEP = DATE_STEP
@@ -178,21 +213,32 @@ const submitting = ref(false)
 const dateStepEl = ref<HTMLElement | null>(null)
 // Guards against a fast multi-click slipping past the date step.
 //
-// The naive "step += 1" lets click 1 land on the final index (isFinalStep
-// turns true synchronously) and click 2 immediately hit finish() -- the user
-// never sees the last slide and a stray double-tap ends onboarding.
+// The naive "step += 1" lets click 1 land on the goals step and click 2
+// immediately leave it -- the user never sees it and a stray double-tap ends
+// the onboarding (or opens the documents).
 //
 // Two flags fix it deterministically:
 //   advancing   -- blocks re-entrant slide->slide advances.
-//   finishArmed -- finish() only fires once the final step has been
-//                  ENTERED and settled (armed on the next microtask). A click
-//                  that races the transition onto the final step finds
-//                  finishArmed=false and is ignored; a deliberate later tap
-//                  finds it true and proceeds.
+//   goalsArmed  -- the goals step is left only once it has been ENTERED and
+//                  settled (armed on the next microtask). A click that races
+//                  the transition onto it finds goalsArmed=false and is
+//                  ignored; a deliberate later tap finds it true and proceeds.
 const advancing = ref(false)
-const finishArmed = ref(false)
+const goalsArmed = ref(false)
 
-const isFinalStep = computed(() => step.value === FINAL_STEP_INDEX)
+// -- The legal documents (FE-195) --
+// Accepted already, so there is nothing to ask: false until that is known.
+const documentsAccepted = useLegalSetAccepted('user')
+const acceptedDocuments = ref<AcceptedDocument[] | null>(null)
+const consentFailed = ref(false)
+const { mutateAsync: recordConsent } = useAcceptLegalDocuments()
+// Its code comes while the person is on the slides. A warm-up: a failure must not
+// reload the page under the answers, and the step asks for its code again.
+onMounted(() => {
+  loadLegalStep().catch(dropWarmupChunkError)
+})
+
+const isFinalStep = computed(() => step.value === GOALS_STEP && documentsAccepted.value)
 // The intro slides (0-2) turn by a swipe and by the dots; the form steps (3-4) keep their button.
 const onIntro = computed(() => step.value <= LAST_INTRO_STEP)
 
@@ -266,20 +312,21 @@ const deviceTimezone = detectDeviceTimezone()
 // -- Navigation --------------------------------------------------------------
 
 /**
- * Enter the final step and arm finish() only after the change settles.
+ * Enter the goals step and let it be left only after the change settles.
  * Arming on the next microtask is what prevents a click that raced the
- * transition from immediately triggering finish().
+ * transition from immediately leaving it.
  */
-async function enterFinalStep(): Promise<void> {
-  step.value = FINAL_STEP_INDEX
-  finishArmed.value = false
+async function enterGoalsStep(): Promise<void> {
+  step.value = GOALS_STEP
+  goalsArmed.value = false
   await Promise.resolve()
-  finishArmed.value = true
+  goalsArmed.value = true
 }
 
-/** The back arrow on the FE-101 form steps: one step back, floor at zero. */
+/** The back arrow on the form steps and the documents: one step back, floor at zero. */
 function goBack(): void {
-  if (advancing.value) return
+  if (advancing.value || submitting.value) return
+  consentFailed.value = false
   step.value = Math.max(step.value - 1, 0)
 }
 
@@ -304,13 +351,14 @@ async function onDotsSelect(index: number): Promise<void> {
 const swipe = useHorizontalSwipe({ onSwipe })
 
 async function onPrimaryAction(): Promise<void> {
-  if (isFinalStep.value) {
-    // Ignore clicks that raced the transition onto the final step.
-    if (!finishArmed.value) return
-    await finish()
+  if (step.value === GOALS_STEP) {
+    // Ignore clicks that raced the transition onto this step.
+    if (!goalsArmed.value) return
+    if (isFinalStep.value) await finish()
+    else step.value = DOCUMENTS_STEP
     return
   }
-  // Non-final steps: block re-entrant advances; cap at the final index.
+  // The steps before: block re-entrant advances; cap at the goals step.
   if (advancing.value) return
   advancing.value = true
   // try/finally so advancing is always released. Nothing here throws today
@@ -318,9 +366,9 @@ async function onPrimaryAction(): Promise<void> {
   // future change introducing a throw and leaving the button permanently
   // locked (every click would hit the `if (advancing.value) return` above).
   try {
-    const next = Math.min(step.value + 1, FINAL_STEP_INDEX)
-    if (next === FINAL_STEP_INDEX) {
-      await enterFinalStep()
+    const next = Math.min(step.value + 1, GOALS_STEP)
+    if (next === GOALS_STEP) {
+      await enterGoalsStep()
     } else {
       step.value = next
     }
@@ -352,6 +400,31 @@ function finishPayload(): UserUpdate {
 async function finish(): Promise<void> {
   if (submitting.value) return
   submitting.value = true
+  await saveProfile()
+}
+
+/**
+ * The button of the documents step: the consent first, then the finish. After a
+ * finish that failed the next press sends the consent again, which changes
+ * nothing: the backend keeps the first record of a version.
+ */
+async function acceptAndFinish(): Promise<void> {
+  const documents = acceptedDocuments.value
+  if (submitting.value || !documents) return
+  submitting.value = true
+  consentFailed.value = false
+  try {
+    await recordConsent({ language: getLocale(), documents })
+  } catch {
+    consentFailed.value = true
+    submitting.value = false
+    return
+  }
+  await saveProfile()
+}
+
+/** The finish PATCH; the caller holds `submitting`, which is released here. */
+async function saveProfile(): Promise<void> {
   try {
     await authStore.updateProfile(finishPayload())
     emit('done')

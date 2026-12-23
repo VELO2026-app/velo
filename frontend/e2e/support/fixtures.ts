@@ -356,3 +356,61 @@ export function mockSignedIn(api: MockApi, user: Record<string, unknown> = makeU
   api.on('GET', '/api/v1/diary/feed', { items: [], next_cursor: null })
   api.on('GET', '/api/v1/notifications', { items: [], next_cursor: null, unread: 0 })
 }
+
+/** What an accept of {@link serveLegalDocuments} records, as the app sends it. */
+export const LEGAL_CONSENT = {
+  language: 'en',
+  documents: [
+    { document: 'terms', version: '1.0' },
+    { document: 'privacy', version: '1.0' },
+  ],
+}
+
+/**
+ * The brand's documents of the sign-up and the words of their step (FE-195).
+ * Both come from the instance's texts package, and the smoke build has none:
+ * without them the step holds the sign-up, as it should.
+ */
+export async function serveLegalDocuments(page: Page): Promise<void> {
+  const title = (words: string) => ({ ru: words, uk: words, en: words })
+  await page.route('**/texts/legal/index.json', (route) =>
+    route.fulfill({
+      json: {
+        documents: [
+          {
+            id: 'terms',
+            set: 'user',
+            version: '1.0',
+            effective_from: '2026-12-01',
+            title: title('Terms of use'),
+          },
+          {
+            id: 'privacy',
+            set: 'user',
+            version: '1.0',
+            effective_from: '2026-12-01',
+            title: title('Privacy policy'),
+          },
+        ],
+      },
+    }),
+  )
+  // A texts package is read for the instance's languages.
+  await page.route('**/config.json', (route) => route.fulfill({ json: { locales: 'en' } }))
+  await page.route('**/texts/ui/en.json', (route) =>
+    route.fulfill({
+      json: {
+        legal: {
+          consent: { accept: 'I accept all the documents', version: 'Version {version}' },
+          signUp: { section: 'Registration', title: 'Documents', continue: 'Continue' },
+        },
+      },
+    }),
+  )
+}
+
+/** Accept the documents on the step of the sign-up and go on. */
+export async function acceptLegalDocuments(page: Page): Promise<void> {
+  await page.getByRole('checkbox', { name: 'I accept all the documents' }).click()
+  await page.getByTestId('legal-step').getByRole('button', { name: 'Continue' }).click()
+}
