@@ -70,9 +70,27 @@
     <VButton size="sm" variant="secondary" @click="goBack">{{ t('ui.back') }}</VButton>
   </VEmptyState>
 
-  <!-- Unavailable (FE-447): closed to this viewer, or gone -- the server
-       answers both with one 404 (BE-374), so the text names neither for sure
-       (i18n:user.screens.practiceUnavailable.text). Not an error state. -->
+  <!-- Closed to this viewer, and the server says whose it is (FE-447). -->
+  <VEmptyState
+    v-else-if="store.selectedClosed"
+    icon="group"
+    :title="t('user.screens.practiceClosed.title')"
+    :description="closedPracticeText(store.selectedClosed)"
+  >
+    <div class="detail__closed-actions">
+      <WriteToMasterButton
+        :master-id="store.selectedClosed.masterId"
+        :name="store.selectedClosed.masterName"
+        variant="primary"
+      />
+      <VButton size="lg" block variant="secondary" @click="goBack">{{ t('ui.back') }}</VButton>
+    </div>
+  </VEmptyState>
+
+  <!-- Unavailable (FE-447): a plain 404 -- gone, a one-on-one session, a block,
+       or closed on an instance that does not say so (BE-374). The text names
+       none for sure (i18n:user.screens.practiceUnavailable.text). Not an
+       error state. -->
   <VEmptyState
     v-else-if="store.selectedGone"
     icon="group"
@@ -456,6 +474,7 @@ import { formatDate, formatDuration, formatMoney, formatParticipants, isFull } f
 import { IconCheck, IconClose, IconWarning, IconPen } from '@/components/icons'
 import { DIFFICULTY_DOTS, DIFFICULTY_LABEL } from '@/utils/displayHelpers'
 import { hasEnded } from '@/utils/bookingStatus'
+import { closedPracticeText } from '@/utils/closedPractice'
 import { selectActionableBookings } from '@/utils/nearestBookings'
 import { bookingEntryLabel, bookingZoomEntryState, wentToZoom } from '@/utils/zoomEntryState'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
@@ -1213,6 +1232,13 @@ function goBack(): void {
 .detail__section {
   display: flex;
   flex-direction: column;
+}
+
+/* The two ways on from a closed practice, one under the other. */
+.detail__closed-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
 
 .detail__write {

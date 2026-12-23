@@ -85,6 +85,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 
 import { createApp, nextTick, reactive, ref, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import PracticeLiveView from '@/views/user/PracticeLiveView.vue'
+import type { ClosedPractice } from '@/utils/closedPractice'
 import type {
   BookingWithPracticeResponse,
   EntryResolveResponse,
@@ -223,9 +224,22 @@ const ATTENDEE_JOIN = {
 const HOST_JOIN = { ...ATTENDEE_JOIN, role: 1, tk: null, user_email: null, zak: 'zak-xyz' }
 
 // -- practices store (dependency) --
-const practicesState: { selected: PracticeResponse | null; selectedGone: boolean } = {
+const practicesState: {
+  selected: PracticeResponse | null
+  selectedError: string | null
+  selectedGone: boolean
+  selectedClosed: ClosedPractice | null
+} = {
   selected: null,
+  selectedError: null,
   selectedGone: false,
+  selectedClosed: null,
+}
+/** The card is refused, as the store keeps it; `closed` -- the server says whose it is. */
+function refuseCard(closed: ClosedPractice | null = null): void {
+  practicesState.selectedError = 'refused'
+  practicesState.selectedGone = true
+  practicesState.selectedClosed = closed
 }
 const fetchPractice = vi.fn()
 vi.mock('@/stores/practices', () => ({
@@ -233,8 +247,14 @@ vi.mock('@/stores/practices', () => ({
     get selected() {
       return practicesState.selected
     },
+    get selectedError() {
+      return practicesState.selectedError
+    },
     get selectedGone() {
       return practicesState.selectedGone
+    },
+    get selectedClosed() {
+      return practicesState.selectedClosed
     },
     fetchPractice,
   }),
@@ -387,7 +407,9 @@ beforeEach(() => {
   setActivePinia(pinia)
 
   practicesState.selected = null
+  practicesState.selectedError = null
   practicesState.selectedGone = false
+  practicesState.selectedClosed = null
   bookingsState.bookings = []
   bookingPages.hasMore = false
   loadMoreBookings.mockReset()
@@ -582,7 +604,7 @@ describe('PracticeLiveView', () => {
     it.each(['guest', 'pending', 'failed'] as const)(
       'closed to this viewer (%s, the card is 404): the explanation replaces the card and every action (FE-447)',
       async (kind) => {
-        practicesState.selectedGone = true
+        refuseCard()
         resolveEntry.mockResolvedValue({ kind })
         mount()
         await flush()
@@ -595,8 +617,73 @@ describe('PracticeLiveView', () => {
       },
     )
 
+    // The words live in the brand packages: with no package the key shows.
+    it('closed, and the server says whose: the only action is the message to the master (FE-447)', async () => {
+      refuseCard({ audience: 'group', masterId: 'master_1', masterName: 'Анна' })
+      resolveEntry.mockResolvedValue({ kind: 'guest' })
+      mount()
+      await flush()
+
+      expect(emptyState()?.textContent).toContain('user.screens.practiceClosed.group')
+      expect(text()).not.toContain('Страница недоступна')
+      expect(host?.querySelector('.live__info')).toBeNull()
+      const actions = Array.from(host?.querySelectorAll('.live__actions button') ?? [])
+      expect(actions.map((b) => b.textContent?.trim())).toEqual(['Написать сообщение'])
+    })
+
+    it.each([
+      ['refused', true],
+      ['not refused', false],
+    ])(
+      'cancelled, the card is %s: it says so and offers no Check-in (FE-447)',
+      async (_, refused) => {
+        if (refused) refuseCard()
+        else
+          practicesState.selected = practice({
+            status: 'cancelled',
+            scheduled_at: '2099-01-01T10:00:00Z',
+          })
+        resolveEntry.mockResolvedValue({ kind: 'cancelled' })
+        mount()
+        await flush()
+
+        expect(text()).toContain('Практика отменена')
+        expect(host?.querySelector('.live__info') === null).toBe(refused)
+        expect(host?.querySelectorAll('.live__actions button')).toHaveLength(0)
+      },
+    )
+
+    it.each(['guest', 'pending', 'failed'] as const)(
+      'the card has not answered yet (%s): no action a stranger would lose (FE-447)',
+      async (kind) => {
+        resolveEntry.mockResolvedValue({ kind })
+        mount()
+        await flush()
+
+        expect(host?.querySelector('[data-testid="live-undecided"]')).not.toBeNull()
+        expect(host?.querySelectorAll('.live__actions button')).toHaveLength(0)
+      },
+    )
+
+    it('the entry has not answered yet: no action either (FE-447)', () => {
+      refuseCard()
+      resolveEntry.mockReturnValue(new Promise(() => {}))
+      mount()
+
+      expect(host?.querySelectorAll('.live__actions button')).toHaveLength(0)
+    })
+
+    it('the card failed otherwise: a person not booked still gets the way to the practice (FE-447)', async () => {
+      practicesState.selectedError = 'boom'
+      resolveEntry.mockResolvedValue({ kind: 'guest' })
+      mount()
+      await flush()
+
+      expect(text()).toContain('К практике')
+    })
+
     it('a 404 card never takes away an entry the server gave', async () => {
-      practicesState.selectedGone = true
+      refuseCard()
       resolveEntry.mockResolvedValue({ kind: 'personal' })
       mount()
       await flush()
