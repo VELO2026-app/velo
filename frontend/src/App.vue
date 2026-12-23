@@ -48,6 +48,10 @@
          renders the invitation screen, and the join view runs the onboarding
          carousel itself after the join (FE-83), landing in the joined school
          when it finishes (FE-84).
+         FE-195: the invitation alone is open to them. Any way out of it
+         without the onboarding done (declined, a dead link, "open" of a
+         school joined before, the browser's Back) meets the onboarding, and
+         the screen they were going to opens after it.
 
   Flow transitions:
     - Initial: after initAuth() resolves (decideInitialStage).
@@ -92,7 +96,7 @@
       />
       <TelegramLoginView v-else-if="screen === 'login'" />
       <WelcomeView v-else-if="screen === 'welcome'" @enter="onWelcomeEnter" />
-      <OnboardingView v-else-if="screen === 'onboarding'" @done="stage = 'app'" />
+      <OnboardingView v-else-if="screen === 'onboarding'" @done="onOnboarded" />
       <RouterView v-else />
     </Transition>
   </AppFrame>
@@ -217,6 +221,22 @@ const stage = ref<EntryStage | null>(null)
 
 const mastersOnly = useMastersOnlyStub()
 
+// FE-195: this start is a new user's on a school invitation, let in ahead of
+// the onboarding. Only such a start is watched: an account whose flag is reset
+// in the middle of a session is not thrown out of its screen.
+const route = useRoute()
+const aheadOfOnboarding = ref(false)
+/** What they may see before the onboarding: the invitation, and "try again" on the way to it. */
+const BEFORE_ONBOARDING = new Set<unknown>(['school-join', 'auth-error'])
+const leftInvitation = computed(
+  () =>
+    aheadOfOnboarding.value &&
+    !authStore.user?.onboarding_completed &&
+    // No match yet: the router is still on its way to the invitation.
+    route.matched.length > 0 &&
+    !BEFORE_ONBOARDING.has(route.name),
+)
+
 // FE-427: which sign-in screen a browser visitor gets, decided once.
 const signInScreen = showsSignInColumns() ? 'login-columns' : 'login'
 
@@ -254,6 +274,7 @@ const screen = computed<GateScreen>(() => {
   }
   // FE-411: the app at a computer is for the master and the admin roles.
   if (mastersOnly.value) return 'web-stub'
+  if (stage.value === 'app' && leftInvitation.value) return 'onboarding'
   return stage.value
 })
 
@@ -262,7 +283,6 @@ const screen = computed<GateScreen>(() => {
 // does the web stub (FE-293): two columns on a laptop, as does the sign-in with
 // the way to the bot beside it (FE-427). And so does the master's computer
 // workplace while it is open (FE-411).
-const route = useRoute()
 const wideFrame = computed(
   () =>
     screen.value === 'web-stub' ||
@@ -288,7 +308,10 @@ const wideFrame = computed(
  */
 function decideInitialStage(): EntryStage {
   if (authStore.user?.onboarding_completed) return 'app'
-  if (opensOnSchoolInvite()) return 'app'
+  if (opensOnSchoolInvite()) {
+    aheadOfOnboarding.value = true
+    return 'app'
+  }
   return 'welcome'
 }
 
@@ -301,6 +324,12 @@ function decideInitialStage(): EntryStage {
 function onWelcomeEnter(): void {
   const completed = authStore.user?.onboarding_completed ?? false
   stage.value = completed ? 'app' : 'onboarding'
+}
+
+/** The onboarding is done: the app opens on the route the person was going to. */
+function onOnboarded(): void {
+  aheadOfOnboarding.value = false
+  stage.value = 'app'
 }
 
 onMounted(() => {

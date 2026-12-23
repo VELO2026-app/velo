@@ -123,6 +123,9 @@ function isNoAnswer(error: unknown): boolean {
 /** Id of the session owner store: the account-scope reset skips it, `_clearSession` clears it. */
 const AUTH_STORE_ID = 'auth'
 
+/** How long a sign-up by email waits for its consent to be recorded (_recordConsent). */
+export const CONSENT_TIMEOUT_MS = 4_000
+
 /** Session state: the signed-in user, the platform-owned token, login/restore and profile writes. */
 export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
   // The Pinia this store lives in: its account scope is what _clearSession
@@ -459,7 +462,8 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
    * Record a consent on the account a sign-up has just made, best-effort: the
    * code is spent, so a failure here cannot send the person back to it. The
    * onboarding the page lands on asks what is recorded and shows the step to
-   * whoever has nothing there (OnboardingView). The token is the client's for
+   * whoever has nothing there (OnboardingView). It waits CONSENT_TIMEOUT_MS at
+   * most: the session is not kept until it ends. The token is the client's for
    * this one request: the session is kept by _finishOnFreshPage.
    */
   async function _recordConsent(
@@ -468,7 +472,7 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
   ): Promise<void> {
     setAuthToken(sessionToken)
     try {
-      await acceptLegalDocuments(consent)
+      await acceptLegalDocuments(consent, CONSENT_TIMEOUT_MS)
     } catch {
       // Asked again in the onboarding.
     } finally {

@@ -79,6 +79,10 @@ FLAGS: tuple[str, ...] = (
     "education_document_required",
     # BE-338: clients see a master's verified documents (ruling 92).
     "education_documents_public",
+    # BE-319: a master's late change needs a reason (ruling 92).
+    "late_master_change_requires_reason",
+    # BE-374: a stranger is told whose a closed practice is (ruling 98).
+    "closed_practice_reveals_master",
 )
 
 # Values bound to each other: (lower, higher), the lower strictly below the
@@ -171,7 +175,13 @@ class AppSettings(BaseModel):
     education_document_required (BE-338): whether the application is refused
     without a document of education -- the application form reads it.
     education_documents_public is not here: no form asks by it, and a
-    master's public profile carries the documents or an empty list."""
+    master's public profile carries the documents or an empty list.
+
+    late_master_change_requires_reason and cancellation_deadline_hours
+    (BE-319): whether, and how close to the start, a cancellation or a move
+    of a booked practice asks its master for a reason -- the screens warn by
+    them, the server decides. closed_practice_reveals_master is not here:
+    the answer to the stranger says it."""
 
     checkin_window_hours: int
     feedback_window_hours: int
@@ -186,6 +196,8 @@ class AppSettings(BaseModel):
     master_gender_enabled: bool
     master_sees_client_request: bool
     education_document_required: bool
+    late_master_change_requires_reason: bool
+    cancellation_deadline_hours: int
 
 
 class ScheduledByPlatform(BaseModel):

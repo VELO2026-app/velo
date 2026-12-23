@@ -191,6 +191,29 @@ describe('LegalConsentBlock', () => {
     expect(renewed(w).exists()).toBe(true)
   })
 
+  it('a consent kept by the form does not count while the list is not on screen', async () => {
+    const kept = [
+      { document: 'terms', version: '1.0' },
+      { document: 'privacy', version: '1.0' },
+    ]
+    getLegalDocuments.mockRejectedValue(new Error('offline'))
+    const w = await open({ modelValue: kept })
+    expect(w.find('[data-testid="screen-error"]').exists()).toBe(true)
+    expect(model(w)).toBeNull()
+
+    getLegalDocuments.mockResolvedValue([doc('terms', '1.0'), doc('privacy', '1.0')])
+    await w.get('.legal-consent__retry').trigger('click')
+    await flushPromises()
+    expect(model(w)).toEqual(kept)
+    expect(renewed(w).exists()).toBe(false)
+  })
+
+  it('a kept consent for a version that changed meanwhile: taken back, and said why', async () => {
+    const w = await open({ modelValue: [{ document: 'terms', version: '0.9' }] })
+    expect(model(w)).toBeNull()
+    expect(renewed(w).exists()).toBe(true)
+  })
+
   it('an older version accepted before is named; the versions in force are not', async () => {
     getLegalConsents.mockResolvedValue({ consents: [seen('terms', '0.9'), seen('privacy', '1.0')] })
     const w = await open()

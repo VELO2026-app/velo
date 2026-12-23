@@ -94,6 +94,7 @@ from app.modules.bookings.outcome_models import (
 )
 from app.modules.finance.events import company_of_event
 from app.modules.masters.models import MasterProfile
+from app.modules.practices.late_changes import list_late_changes
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.practices.schemas import PracticeResponse
 from app.modules.practices.service import (
@@ -462,6 +463,7 @@ async def get_admin_practice_detail(
         outcome_counts=_outcome_counts(roster, company_event),
         company_event=company_event,
         late_cancel_threshold_hours=instance.cancellation_deadline_hours,
+        late_changes=await list_late_changes(practice_id, session),
     )
 
 

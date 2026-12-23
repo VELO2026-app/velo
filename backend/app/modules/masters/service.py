@@ -639,6 +639,16 @@ async def get_master_display_name(
       2. User.first_name
       3. Fallback: "Master"
     """
+    return await find_master_display_name(master_id, session) or "Master"
+
+
+async def find_master_display_name(
+    master_id: UUID,
+    session: AsyncSession,
+) -> str | None:
+    """The first two steps of get_master_display_name; None for a master who
+    gave no name -- where a word in its place would be wrong (BE-405: the
+    public page says "master" on no instance)."""
     profile = await session.get(MasterProfile, master_id)
     if profile:
         display_name = (
@@ -648,10 +658,7 @@ async def get_master_display_name(
             return display_name
 
     user = await session.get(User, master_id)
-    if user and user.first_name:
-        return user.first_name
-
-    return "Master"
+    return user.first_name or None if user else None
 
 
 async def get_master_full_name(

@@ -12,7 +12,14 @@
  */
 import { expect, test } from './support/test'
 import { mockApi } from './support/api'
-import { makeUser, mockSignedIn, stubTelegram } from './support/fixtures'
+import {
+  acceptLegalDocuments,
+  LEGAL_CONSENT,
+  makeUser,
+  mockSignedIn,
+  serveLegalDocuments,
+  stubTelegram,
+} from './support/fixtures'
 
 const INVITE_TOKEN = 'tok_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
 const INVITE_PATH = `/schools/join/${INVITE_TOKEN}`
@@ -198,4 +205,45 @@ test('Mini App: a new account launched without a startapp still meets Welcome', 
   await page.goto(await stubTelegram(page))
 
   await expect(page.getByTestId('welcome')).toBeVisible()
+})
+
+// FE-195: the invitation is open ahead of the onboarding, the app behind it is
+// not: a new account that declines goes through the onboarding and its legal
+// documents first.
+test('Mini App: a new account that declines the invitation meets the onboarding, then the app', async ({
+  page,
+}) => {
+  const api = await mockApi(page)
+  const fresh = makeUser({ onboarding_completed: false })
+  api.on('POST', MINI_APP_DOOR, {
+    session_token: 'mini-token',
+    user: fresh,
+    bot_access_granted: true,
+  })
+  mockInvitationFor(api)
+  mockSignedIn(api, fresh)
+  api.on('GET', '/api/v1/topics', { topics: [] })
+  api.on('GET', '/api/v1/users/me/legal-consents', { consents: [] })
+  api.on('POST', '/api/v1/users/me/legal-consents', { consents: [] })
+  api.on('PATCH', '/api/v1/users/me', makeUser({ onboarding_completed: true }))
+  await serveLegalDocuments(page)
+
+  await page.goto(await stubTelegram(page, `school__${INVITE_TOKEN}`))
+  await expect(page.getByText(INVITE_TITLE)).toBeVisible()
+  await page.getByRole('button', { name: 'Decline' }).click()
+
+  const slides = page.getByRole('slider', { name: 'Slides' })
+  await expect(slides).toBeVisible()
+  await expect(page.getByRole('navigation')).toHaveCount(0)
+  await slides.press('End')
+  const next = page.getByRole('button', { name: 'Next' })
+  await page.getByRole('button', { name: 'Choose a date' }).click()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await next.click()
+  await next.click()
+  await acceptLegalDocuments(page)
+
+  await expect(page.getByRole('navigation')).toBeVisible()
+  await expect(page).toHaveURL(/\/user\/dashboard/)
+  expect(api.bodies('POST', '/api/v1/users/me/legal-consents')).toEqual([LEGAL_CONSENT])
 })

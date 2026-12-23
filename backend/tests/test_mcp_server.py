@@ -731,6 +731,32 @@ async def test_get_practice_gives_master_texts_apart_and_cut(
         assert body["practice"][key] == rest[key], key
 
 
+async def test_get_practice_of_a_closed_practice_says_the_code_alone(
+    client: AsyncClient, mcp, db_session: AsyncSession, instance_values,
+) -> None:
+    """BE-374: where the instance tells a stranger whose a closed practice
+    is, an agent gets the reason's code -- not the master, not the practice.
+    Off, the practice is not there, as before."""
+    master_id = await _master(client, db_session, 89084)
+    _, _headers, token = await _student(client, 89085)
+    p = await _practice(
+        db_session, master_id, scheduled_at=datetime.now(UTC) + timedelta(days=1),
+    )
+    p.audience_kind = "students"
+    await db_session.commit()
+    args = {"practice_id": str(p.id)}
+
+    is_error, hidden = await _call(client, token, "get_practice", args)
+    assert is_error and "not_found" in json.dumps(hidden)
+
+    await instance_values(closed_practice_reveals_master=True)
+    is_error, told = await _call(client, token, "get_practice", args)
+    said = json.dumps(told, ensure_ascii=False)
+    assert is_error and "not_a_student" in said
+    for leak in (str(master_id), "Мастер", p.title):
+        assert leak not in said
+
+
 async def test_a_practice_the_student_cannot_see_is_rests_own_refusal(
     client: AsyncClient, mcp, db_session: AsyncSession
 ) -> None:

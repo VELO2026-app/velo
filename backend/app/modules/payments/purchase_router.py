@@ -49,6 +49,7 @@ from app.modules.payments.schemas import (
 from app.modules.practices.audience_service import assert_viewer_can_access_practice
 from app.modules.practices.models import Practice
 from app.modules.practices.schemas import PracticeSummary
+from app.modules.practices.service import closed_practice_refusal
 from app.modules.promos.models import Promo
 from app.modules.promos.validation import calculate_discount, validate_promo
 from app.modules.users.models import User
@@ -138,12 +139,12 @@ async def preview_purchase_endpoint(
     # BE-247: the price of a practice is the practice's -- shown only to
     # whom may book it (the one mechanism, practices/audience_service.py).
     # A viewer outside the audience, blocked, or kept out by a closed school
-    # gets the 404 of a practice he cannot see, as get_practice_detail
-    # answers him. Before BE-247 this read any practice by id.
+    # gets what get_practice_detail answers him -- the 404 of a practice he
+    # cannot see, or whose it is (BE-374, closed_practice_refusal). Before BE-247 this read any practice by id.
     try:
         await assert_viewer_can_access_practice(user.id, practice, session)
-    except ForbiddenError:
-        raise NotFoundError("Practice not found") from None
+    except ForbiddenError as exc:
+        raise await closed_practice_refusal(exc, practice, session) from None
 
     price_cents = practice.price_cents
     promo: Promo | None = None

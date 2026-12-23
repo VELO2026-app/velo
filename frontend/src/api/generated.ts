@@ -33,6 +33,8 @@ export type HeldReason = 'bad_field' | 'unknown_key' | 'key_already_paid' | 'amo
 /** Where the feed has taken an invoice. ISSUED: signed, nothing heard yet. PAID: credited -- the one terminal state. EXPIRED, REFUSED: no payment yet; a later invoice.paid still credits (contract 5.3, 6 no_method). */
 export type InvoiceStatus = 'issued' | 'paid' | 'expired' | 'refused'
 
+export type LateChangeKind = 'cancelled' | 'moved'
+
 /** What a token may do through /mcp. What each one allows, phrased for people, is SCOPE_ACTIONS below -- the one description (BE-148); the tools are the truth it is checked against. A StrEnum rather than a Literal so the OpenAPI schema carries a named type for the frontend. The table's ck_mcp_tokens_scopes_known spells the same three values; a fourth scope changes both. */
 export type McpScope = 'read' | 'diary:write' | 'bookings:write'
 
@@ -432,6 +434,7 @@ export interface AdminPracticeDetailResponse {
   outcome_counts: AdminOutcomeCounts | null
   company_event: boolean
   late_cancel_threshold_hours: number
+  late_changes: LateChangeItem[]
 }
 
 /** One practice in the global admin list. */
@@ -571,6 +574,8 @@ export interface AdminSettings {
   master_sees_client_request: boolean
   education_document_required: boolean
   education_documents_public: boolean
+  late_master_change_requires_reason: boolean
+  closed_practice_reveals_master: boolean
   meeting_platform_start: 'meet' | 'zoom'
 }
 
@@ -735,7 +740,7 @@ export interface AnnouncementRequest {
   audience?: 'all' | 'masters'
 }
 
-/** GET /api/v1/settings: the values the app shows (ruling of the BE-360 gate, 2.6) -- the windows of the diary, the discounts of a promo code, the bounds of the practice form and the "long practice" of the catalog. The withdrawal's minimum and fee come with the master's profile. master_sees_client_email (BE-397): whether a master sees his clients' email and companies on this instance -- the rule, not a secret; the answers themselves carry null and [] when it is off. master_topics_enabled, master_gender_enabled (BE-314, BE-393): whether the application asks for topics and for gender, and whether a master's gender is shown -- the application form and the catalog's filter read them. master_sees_client_request (BE-390): whether a master sees his clients' request, apart from the email; off, the answers carry null. education_document_required (BE-338): whether the application is refused without a document of education -- the application form reads it. education_documents_public is not here: no form asks by it, and a master's public profile carries the documents or an empty list. */
+/** GET /api/v1/settings: the values the app shows (ruling of the BE-360 gate, 2.6) -- the windows of the diary, the discounts of a promo code, the bounds of the practice form and the "long practice" of the catalog. The withdrawal's minimum and fee come with the master's profile. master_sees_client_email (BE-397): whether a master sees his clients' email and companies on this instance -- the rule, not a secret; the answers themselves carry null and [] when it is off. master_topics_enabled, master_gender_enabled (BE-314, BE-393): whether the application asks for topics and for gender, and whether a master's gender is shown -- the application form and the catalog's filter read them. master_sees_client_request (BE-390): whether a master sees his clients' request, apart from the email; off, the answers carry null. education_document_required (BE-338): whether the application is refused without a document of education -- the application form reads it. education_documents_public is not here: no form asks by it, and a master's public profile carries the documents or an empty list. late_master_change_requires_reason and cancellation_deadline_hours (BE-319): whether, and how close to the start, a cancellation or a move of a booked practice asks its master for a reason -- the screens warn by them, the server decides. closed_practice_reveals_master is not here: the answer to the stranger says it. */
 export interface AppSettings {
   checkin_window_hours: number
   feedback_window_hours: number
@@ -750,6 +755,8 @@ export interface AppSettings {
   master_gender_enabled: boolean
   master_sees_client_request: boolean
   education_document_required: boolean
+  late_master_change_requires_reason: boolean
+  cancellation_deadline_hours: number
 }
 
 /** POST /admin/masters/{user_id}/method-change-request/approve -- body. R5 stage 4 (operator decision 3=B): promote is OPTIONAL and defaults to empty, so a bare `{}` body (every caller before this stage, and every approval where the admin didn't pick "add to catalog") behaves exactly as before -- no catalog write. Each entry becomes a new custom direction in the taxonomy catalog (deduped against existing rows). */
@@ -1542,6 +1549,24 @@ export interface KindFigures {
   change_pct: number | null
 }
 
+/** The master's word for a late change. Sent when it is not needed, it changes nothing and is not kept. */
+export interface LateChangeConfirmation {
+  agreed_with_client: boolean
+  reason: string
+}
+
+/** A late change on the admin's card of the practice. */
+export interface LateChangeItem {
+  kind: LateChangeKind
+  actor_id: string
+  actor_name: string
+  starts_at: string
+  moved_to: string | null
+  bookings: number
+  reason: string
+  created_at: string
+}
+
 /** One accepted version of one document. */
 export interface LegalConsentResponse {
   document: string
@@ -1641,6 +1666,12 @@ export interface MasterApplyResponse {
 /** PATCH /api/v1/masters/me/bio -- «О себе» of the master's profile, no moderation (BE-391). The person's own «О себе» (users.credentials.bio, PATCH /users/me) is another field and is not touched. */
 export interface MasterBioUpdate {
   bio: string | null
+}
+
+/** POST /api/v1/practices/{id}/cancel by its master or the curator of its school: the scope, and (BE-319) the word for a late cancellation of a booked practice, where the instance asks for it. An admin's cancellation takes the scope alone. */
+export interface MasterCancelPracticeRequest {
+  scope?: 'this' | 'this_and_future'
+  late_change?: LateChangeConfirmation | null
 }
 
 /** GET /masters/me/documents -- my documents, the oldest first. */
@@ -2370,6 +2401,7 @@ export interface PracticeResponse {
   created_at: string
   updated_at: string | null
   zoom_public_link?: string | null
+  link_access?: 'guests' | 'booked' | 'own' | null
   zoom_meeting_status?: string | null
   meeting_platform?: 'zoom' | 'meet' | null
   meeting_fallback?: boolean
@@ -3137,6 +3169,8 @@ export interface SettingsChange {
   master_sees_client_request?: boolean
   education_document_required?: boolean
   education_documents_public?: boolean
+  late_master_change_requires_reason?: boolean
+  closed_practice_reveals_master?: boolean
 }
 
 export interface StatusIn {
@@ -3399,6 +3433,7 @@ export interface UpdatePracticeRequest {
   is_free?: boolean | null
   price_cents?: number | null
   service_kind?: string | null
+  late_change?: LateChangeConfirmation | null
 }
 
 /** User edits their own pending report (reason only). */

@@ -21,6 +21,11 @@ from app.core.audit import record_audit
 from app.core.exceptions import BadRequestError, NotFoundError
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.payments.refund import refund_all_bookings_for_practice
+from app.modules.practices.late_changes import (
+    Change,
+    LateChangeConfirmation,
+    check_late_changes,
+)
 from app.modules.practices.models import (
     Practice,
     PracticeStatus,
@@ -600,6 +605,7 @@ async def cancel_practice(
     *,
     scope: str = "this",
     as_admin: bool = False,
+    late_change: LateChangeConfirmation | None = None,
 ) -> Practice:
     """Cancel a scheduled/live practice with full refund to all participants.
 
@@ -639,6 +645,11 @@ async def cancel_practice(
     journal row is his to write. The refund, the participants' words and
     the diary are the master's; the master is told once per action
     (_tell_master_cancelled_by_admin).
+
+    BE-319: late_change -- the master's (the curator's) word for a booked
+    practice about to start, where the instance asks for it; 409
+    late_change_needs_reason without it if any occurrence of the action
+    needs it (late_changes.py). An admin is not asked.
     """
     # READ, not lock: the right and the shape of the set are decided on an
     # unlocked copy, and every row is then taken in ONE statement by id
@@ -688,6 +699,14 @@ async def cancel_practice(
         from app.modules.schools.service import _lock_school_as_owner
         if not await _lock_school_as_owner(user.id, curated_school_id, session):
             raise NotFoundError("Practice not found")
+
+    # BE-319: on the locked rows, every occurrence of the action at once, and
+    # before the first of them is cancelled.
+    if not as_admin:
+        await check_late_changes(
+            [Change(occurrence) for occurrence in (primary, *siblings)],
+            user, late_change, session,
+        )
 
     # W-3: one shared instant for every occurrence this action cancels, so the
     # diary cards line up rather than drifting by microseconds.

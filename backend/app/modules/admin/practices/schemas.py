@@ -34,6 +34,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.modules.practices.late_changes import LateChangeItem
 from app.modules.practices.models import PracticeType
 from app.modules.practices.schemas import (
     CreatePracticeRequest,
@@ -195,6 +196,9 @@ class AdminPracticeDetailResponse(BaseModel):
     # late_cancel_threshold_hours: the instance's settings now
     # (cancellation_deadline_hours) -- the rule the next cancel is judged by.
     late_cancel_threshold_hours: int
+    # BE-319: the late cancellation and moves of a booked practice by its
+    # master or curator, with the reasons given; [] -- none.
+    late_changes: list[LateChangeItem]
 
 
 class SetPracticeServiceKindRequest(BaseModel):

@@ -124,7 +124,7 @@ async def list_master_practices(
     # unconditionally here -- the owner-only gate lives on the shared public
     # detail endpoint (get_practice_detail) instead.
     attendance = await attendance_counts_for_practices(page_practices, session)
-    from app.modules.zoom.service import get_zoom_meeting_statuses
+    from app.modules.zoom.service import get_zoom_meeting_statuses, link_accesses
     # A4 V2 (PROMPT №572): batched Zoom meeting status for this page --
     # MasterDashboardView's "nearest practices" and MasterPracticesView both
     # read practicesUpcoming (this endpoint), and their Zoom button needs to
@@ -139,6 +139,7 @@ async def list_master_practices(
     )
     platforms = await meeting_platforms([p.id for p in page_practices], session)
     fallbacks = await meeting_fallbacks([p.id for p in page_practices], session)
+    accesses = await link_accesses(page_practices, session)
 
     return PaginatedPracticesResponse(
         items=[
@@ -149,6 +150,7 @@ async def list_master_practices(
                 # is owned by the requester, so the owner-only fields are
                 # exposed here by the same rule get_practice_detail applies.
                 zoom_public_link_visible=True,
+                link_access=accesses[p.id],
                 zoom_meeting_status=zoom_meeting_statuses.get(p.id),
                 meeting_platform=platforms.get(p.id),
                 meeting_fallback=p.id in fallbacks,
@@ -217,7 +219,7 @@ async def list_school_practices_for_curator(
     ).all()
     page_practices = [p for p, _first, _last in rows]
     series_meta = await series_meta_for_practices(page_practices, session)
-    from app.modules.zoom.service import get_zoom_meeting_statuses
+    from app.modules.zoom.service import get_zoom_meeting_statuses, link_accesses
     zoom_meeting_statuses = await get_zoom_meeting_statuses(
         [p.id for p in page_practices], session,
     )
@@ -228,12 +230,14 @@ async def list_school_practices_for_curator(
     )
     platforms = await meeting_platforms([p.id for p in page_practices], session)
     fallbacks = await meeting_fallbacks([p.id for p in page_practices], session)
+    accesses = await link_accesses(page_practices, session)
     return PaginatedPracticesResponse(
         items=[
             practice_to_response(
                 p,
                 master_full_name(first, last),
                 zoom_public_link_visible=p.master_id == user.id,
+                link_access=accesses[p.id],
                 zoom_meeting_status=zoom_meeting_statuses.get(p.id),
                 meeting_platform=platforms.get(p.id),
                 meeting_fallback=p.id in fallbacks,

@@ -15,7 +15,8 @@
     open): the tick is dropped and the notice says why. The same notice stands
     for a person who accepted an older version before.
   - No documents, or an index that cannot be read: a notice with a retry, and
-    the model stays null. An instance whose package is not mounted answers with
+    the model is null. So it is while the list is not on screen: a tick from
+    before counts again once the list is back in the same versions. An instance whose package is not mounted answers with
     an empty list too, so an empty list is never a leave to go on
     (platform/legal.ts).
   - Before a sign-in there is nobody to ask about (`signedOut`).
@@ -151,32 +152,30 @@ async function retry(): Promise<void> {
 
 const reading = ref<string | null>(null)
 
-/** What the person had ticked before the set changed under the tick. */
-const dropped = shallowRef<AcceptedDocument[] | null>(null)
+/** What the person ticked, kept while the model cannot stand by it. */
+const ticked = shallowRef(accepted.value)
 
 function onTick(on: boolean): void {
-  dropped.value = null
-  accepted.value =
+  ticked.value =
     on && documents.value
       ? documents.value.map(({ id, version }) => ({ document: id, version }))
       : null
+  accepted.value = ticked.value
 }
 
-/** The set the tick was given for is no longer the set on screen. */
+/** The set on screen is no longer the one the tick was given for. */
 const outdated = computed(() => {
-  const ticked = accepted.value
-  if (!ticked || !documents.value) return false
+  const given = ticked.value
+  if (!given || !documents.value) return false
   return (
-    ticked.length !== documents.value.length ||
-    !documents.value.every((doc) => isAccepted(ticked, doc))
+    given.length !== documents.value.length ||
+    !documents.value.every((doc) => isAccepted(given, doc))
   )
 })
 watch(
-  outdated,
-  (stale) => {
-    if (!stale) return
-    dropped.value = accepted.value
-    accepted.value = null
+  () => stage.value === 'shown' && !outdated.value,
+  (stands) => {
+    accepted.value = stands ? ticked.value : null
   },
   // sync: the form's button must not see the old tick beside the new versions.
   { immediate: true, flush: 'sync' },
@@ -185,12 +184,10 @@ watch(
 /** The person agreed to another version of this document, not to this one. */
 function isRenewed(doc: LegalDocument): boolean {
   if (accepted.value) return false
-  const before = [...(consents.value ?? []), ...(dropped.value ?? [])]
+  const before = [...(consents.value ?? []), ...(ticked.value ?? [])]
   return before.some((seen) => seen.document === doc.id) && !isAccepted(before, doc)
 }
-const renewed = computed(
-  () => dropped.value !== null || (documents.value?.some(isRenewed) ?? false),
-)
+const renewed = computed(() => outdated.value || (documents.value?.some(isRenewed) ?? false))
 const readingRenewed = computed(
   () => documents.value?.some((doc) => doc.id === reading.value && isRenewed(doc)) ?? false,
 )
