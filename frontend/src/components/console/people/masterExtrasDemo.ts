@@ -4,31 +4,24 @@
 //
 // DEMO ONLY. Reached from api/adminMasterExtras.ts behind the __FINANCE_DEMO__
 // literal, so a normal build does not carry this file. It stands in for the
-// backend: it owns every count and sum. Sessions, payouts, actions and invite
-// links are invented; the rate is the one the master's rate card holds
-// (financeCompaniesDemo.ts), so a change there moves the sums; the practices
-// are the real ones of the instance, picked by the master's name. The people of
-// the actions are the invented admin team. A change lives in memory and a
-// reload forgets it. Delete this file when the API ships.
+// backend: it owns every count and sum. Sessions, payouts and actions are
+// invented; the rate is the one the master's rate card holds
+// (financeCompaniesDemo.ts), so a change there moves the sums. The people of
+// the actions are the invented admin team. Delete this file when the API ships.
 // =============================================================================
 
 import { INSTANCE } from '@/platform/instance'
 import { DateTime } from 'luxon'
-import { ApiResponseError } from '@/api/client'
-import { getAdminPractices } from '@/api/admin'
 import type { AuditEntry, AuditPage } from '@/api/adminAccess'
 import type {
-  MasterInvite,
-  MasterInvitesPage,
   MasterMoney,
   MasterMonth,
   MasterPayout,
-  MasterPracticesPage,
   MasterRates,
   MasterRef,
   MasterSessions,
 } from '@/api/adminMasterExtras'
-import { DEMO_EXTRA, pageOf, readEveryRow, seedOf } from '@/components/console/demo/demoData'
+import { DEMO_EXTRA, seedOf } from '@/components/console/demo/demoData'
 import { demoPriced } from '@/components/console/finance/financeCompaniesDemo'
 import { demoRoles, demoTeam } from '@/components/console/settings/adminAccessDemo'
 
@@ -111,20 +104,6 @@ export function demoMasterMoney(master: MasterRef): MasterMoney {
   }
 }
 
-/** The real practices of the instance that carry this master's name. */
-export async function demoMasterPractices(
-  masterName: string,
-  limit: number,
-  offset: number,
-): Promise<MasterPracticesPage> {
-  const all = await readEveryRow((l, o) => getAdminPractices('all', l, o))
-  return pageOf(
-    all.filter((practice) => practice.master_name === masterName),
-    limit,
-    offset,
-  )
-}
-
 /** A member of the invented team as the author of an entry. */
 function actor(index: number): AuditEntry['actor'] {
   const team = demoTeam()
@@ -176,61 +155,4 @@ export function demoMasterHistory(
   }
   items.sort((a, b) => b.at.localeCompare(a.at))
   return { items: items.slice(offset, offset + limit), total: items.length }
-}
-
-// -- invite links --------------------------------------------------------------
-
-function seedInvites(): MasterInvite[] {
-  const now = DateTime.utc()
-  const ago = (days: number): string => now.minus({ days }).toISO()
-  const issuer = (index: number): string => actor(index).name
-  const invite = (
-    n: number,
-    tail: string,
-    by: number,
-    daysAgo: number,
-    rest: Partial<MasterInvite> = {},
-  ): MasterInvite => ({
-    id: `${DEMO_EXTRA}invite-${n}`,
-    link_tail: tail,
-    issued_by_name: issuer(by),
-    issued_at: ago(daysAgo),
-    used_by_name: null,
-    used_at: null,
-    revoked_at: null,
-    ...rest,
-  })
-  return [
-    invite(1, '7f3ac1', 0, 1),
-    invite(2, 'b09e52', 1, 3),
-    invite(3, '4d18aa', 1, 6, { used_by_name: 'Olha Marchenko', used_at: ago(5) }),
-    invite(4, 'e6c904', 0, 12, { revoked_at: ago(9) }),
-    invite(5, '19bf7d', 1, 20),
-    invite(6, 'a2574e', 0, 33, { used_by_name: 'Pavlo Derkach', used_at: ago(30) }),
-  ]
-}
-
-let invites: MasterInvite[] | null = null
-
-const held = (): MasterInvite[] => (invites ??= seedInvites())
-
-/** TEST-ONLY. Forget the changes, as a reload does. */
-export function __resetMasterExtrasDemoForTest(): void {
-  invites = null
-}
-
-/** One page of the links, newest first. */
-export function demoMasterInvites(limit: number, offset: number): MasterInvitesPage {
-  const page = pageOf(held(), limit, offset)
-  return { items: page.items.map((invite) => ({ ...invite })), total: page.total }
-}
-
-/** Switch a link off, unless it was used or switched off already. */
-export function demoRevokeInvite(inviteId: string): MasterInvite {
-  const invite = held().find((i) => i.id === inviteId)
-  if (!invite) throw new ApiResponseError(404, 'masters demo: no such invite', 'not_found')
-  if (invite.used_at !== null || invite.revoked_at !== null)
-    throw new ApiResponseError(409, 'masters demo: invite is closed', 'invite_closed')
-  invite.revoked_at = DateTime.utc().toISO()
-  return { ...invite }
 }

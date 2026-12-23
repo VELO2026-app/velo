@@ -231,6 +231,16 @@ const CASES: Array<[name: string, call: Call, sent: Sent]> = [
   ],
   ['invite a master', () => admin.inviteMaster(), ['post', '/api/v1/admin/masters/invite', {}]],
   [
+    'the issued invite links (BE-298)',
+    () => admin.getMasterInvites(20, 40),
+    ['get', '/api/v1/admin/masters/invites?limit=20&offset=40'],
+  ],
+  [
+    'switch an invite link off',
+    () => admin.revokeMasterInvite('i1'),
+    ['post', '/api/v1/admin/masters/invites/i1/revoke'],
+  ],
+  [
     'method change requests',
     () => admin.getMethodChangeRequests(),
     ['get', '/api/v1/admin/masters/method-change-requests?limit=20&offset=0'],

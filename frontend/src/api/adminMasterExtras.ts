@@ -4,13 +4,11 @@
 //
 // PROPOSED CONTRACT, NOT AN EXISTING API. The master list and card of the
 // design carry facts these functions invent: sessions per month (BE-246,
-// BE-249), the money of a master (BE-245, BE-249), the practices of one master,
-// the actions taken on a master (BE-253) and the invite links issued. Two of
-// them the backend answers by now and the screens do not read yet (FE-369):
-// the practices, `GET /admin/practices?master_id=` (BE-254), and the invite
-// links, listed and revoked (BE-298). The types below are the frontend's reading and are not part
+// BE-249), the money of a master (BE-245, BE-249) and the actions taken on a
+// master (BE-253). The types below are the frontend's reading and are not part
 // of generated.ts. When the backend ships them, the functions become HTTP
-// requests and the screens stay as they are.
+// requests and the screens stay as they are. The practices of a master and the
+// invite links are real in every build (api/admin.ts; BE-254, BE-298).
 //
 // Money is asked for apart from the rest: an admin who may not see it gets no
 // request for it. Every amount and sum arrives ready (integer minor units plus
@@ -22,7 +20,6 @@
 // =============================================================================
 
 import type { AuditPage } from '@/api/adminAccess'
-import type { AdminPracticeListItem } from '@/api/types'
 
 /** The master the figures are about: who, and in which verification state. */
 export interface MasterRef {
@@ -85,32 +82,6 @@ export interface MasterMoney {
   paid_total_cents: number
 }
 
-/** One page of the practices of a master. */
-export interface MasterPracticesPage {
-  items: AdminPracticeListItem[]
-  total: number
-}
-
-/** One invite link that was issued. */
-export interface MasterInvite {
-  id: string
-  /** The last characters of the link: tells links apart, opens nothing. */
-  link_tail: string
-  issued_by_name: string
-  /** When, ISO 8601. */
-  issued_at: string
-  /** Who became a master by it; null -- nobody yet. */
-  used_by_name: string | null
-  used_at: string | null
-  revoked_at: string | null
-}
-
-/** One page of the issued invite links, newest first. */
-export interface MasterInvitesPage {
-  items: MasterInvite[]
-  total: number
-}
-
 /** A normal build has no source. */
 function noSource(): never {
   throw new Error('master extras: this build has no data source')
@@ -145,23 +116,6 @@ export async function getMasterMoney(master: MasterRef): Promise<MasterMoney> {
 }
 
 /**
- * One page of the practices of one master, newest first.
- *
- * @param masterName - the name the practices list carries: it has no master id
- */
-export async function getMasterPractices(
-  masterName: string,
-  limit: number,
-  offset: number,
-): Promise<MasterPracticesPage> {
-  if (__FINANCE_DEMO__) {
-    const { demoMasterPractices } = await import('@/components/console/people/masterExtrasDemo')
-    return demoMasterPractices(masterName, limit, offset)
-  }
-  return noSource()
-}
-
-/**
  * One page of the actions taken on one master, newest first.
  *
  * @param master - the master and the name the entries call them by
@@ -176,29 +130,6 @@ export async function getMasterHistory(
   if (__FINANCE_DEMO__) {
     const { demoMasterHistory } = await import('@/components/console/people/masterExtrasDemo')
     return demoMasterHistory(master, money, limit, offset)
-  }
-  return noSource()
-}
-
-/** One page of the issued invite links, newest first. */
-export async function getMasterInvites(limit: number, offset: number): Promise<MasterInvitesPage> {
-  if (__FINANCE_DEMO__) {
-    const { demoMasterInvites } = await import('@/components/console/people/masterExtrasDemo')
-    return demoMasterInvites(limit, offset)
-  }
-  return noSource()
-}
-
-/**
- * Switch an unused invite link off. The API answers 409 for a link that was
- * used or switched off already.
- *
- * @param inviteId - the invite
- */
-export async function revokeMasterInvite(inviteId: string): Promise<MasterInvite> {
-  if (__FINANCE_DEMO__) {
-    const { demoRevokeInvite } = await import('@/components/console/people/masterExtrasDemo')
-    return demoRevokeInvite(inviteId)
   }
   return noSource()
 }

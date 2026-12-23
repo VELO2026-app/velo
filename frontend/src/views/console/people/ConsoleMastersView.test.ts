@@ -5,7 +5,7 @@
 // What the screen decides: which masters a tab asks for, where the tab and the
 // page live (the URL), what a row does, how a failed load reads, and that the
 // invite dialog mints a link; the paid sessions of the month and the rate
-// holding today (FE-369). Real Pinia + Pinia Colada and a real router with the
+// holding today, and the tab of the issued invite links (FE-369). Real Pinia + Pinia Colada and a real router with the
 // console route names; @/api/admin, @/api/financeReports and
 // @/api/financePrices are the mocked boundary.
 // =============================================================================
@@ -19,12 +19,14 @@ import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { adminKeys } from '@/composables/queries/adminKeys'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleMastersView from '@/views/console/people/ConsoleMastersView.vue'
+// Named for src/colada-refresh.test.ts: its background refetch is tested below.
+import '@/components/console/people/MasterInvitesPanel.vue'
 import * as adminApi from '@/api/admin'
 import type { AdminMasterListItem } from '@/api/admin'
 import * as reportsApi from '@/api/financeReports'
 import * as pricesApi from '@/api/financePrices'
 import type { MasterRatesToday } from '@/api/financePrices'
-import type { AccrualRow, Accruals, PricePeriodResponse } from '@/api/types'
+import type { AccrualRow, Accruals, AdminMasterInvite, PricePeriodResponse } from '@/api/types'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import { ApiResponseError } from '@/api/client'
 import { errorMessage } from '@/composables/useApiError'
@@ -266,7 +268,7 @@ describe('ConsoleMastersView', () => {
       expect.stringContaining('Clara Sokolova'),
     ])
     await vi.waitFor(() =>
-      expect(tabLabels()).toEqual(['Все · 3', 'На проверке · 1', 'Отклонённые · 1']),
+      expect(tabLabels()).toEqual(['Все · 3', 'На проверке · 1', 'Отклонённые · 1', 'Приглашения']),
     )
   })
 
@@ -672,5 +674,247 @@ describe('ConsoleMastersView', () => {
       expect(toastError).not.toHaveBeenCalledWith(errorMessage('bot_url_not_configured'))
       expect(document.body.querySelector('[data-testid="master-invite-link"]')).toBeNull()
     })
+  })
+})
+
+// -- the invite links (BE-298) -------------------------------------------------
+
+function invite(over: Partial<AdminMasterInvite> = {}): AdminMasterInvite {
+  return {
+    id: 'i1',
+    link_tail: '7f3ac1',
+    status: 'active',
+    issued_by_name: 'Alina Vyshnia',
+    issued_at: '2026-12-20T10:00:00Z',
+    expires_at: '2026-12-27T10:00:00Z',
+    used_by_name: null,
+    used_at: null,
+    revoked_at: null,
+    ...over,
+  }
+}
+
+describe('ConsoleMastersView: the issued invite links', () => {
+  /** The server's links: a revoke changes them, and the next read shows it. */
+  let issued: AdminMasterInvite[]
+
+  beforeEach(() => {
+    issued = [
+      invite(),
+      invite({
+        id: 'i2',
+        link_tail: '4d18aa',
+        status: 'used',
+        used_by_name: 'Olha Marchenko',
+        used_at: '2026-12-15T10:00:00Z',
+      }),
+      invite({
+        id: 'i3',
+        link_tail: 'e6c904',
+        status: 'revoked',
+        revoked_at: '2026-12-11T10:00:00Z',
+      }),
+      invite({
+        id: 'i4',
+        link_tail: '19bf7d',
+        status: 'expired',
+        issued_by_name: null,
+        expires_at: '2026-12-08T10:00:00Z',
+      }),
+      // The account of the one who opened it is gone.
+      invite({ id: 'i5', link_tail: 'a2574e', status: 'used', used_at: '2026-12-02T10:00:00Z' }),
+    ]
+    vi.mocked(adminApi.getMasterInvites)
+      .mockReset()
+      .mockImplementation(async (limit = 20, offset = 0) => ({
+        items: issued.slice(offset, offset + limit),
+        total: issued.length,
+        limit,
+        offset,
+      }))
+    vi.mocked(adminApi.revokeMasterInvite)
+      .mockReset()
+      .mockImplementation(async (id) => {
+        const revoked = invite({ id, status: 'revoked', revoked_at: '2026-12-23T10:00:00Z' })
+        issued = issued.map((i) => (i.id === id ? revoked : i))
+        return revoked
+      })
+  })
+
+  const TAB = '/admin/masters?tab=invites'
+
+  /** The row of a link by the end of it. */
+  const link = (tail: string): HTMLElement | undefined =>
+    rows().find((row) => row.textContent?.includes(`…${tail}`))
+  const cells = (tail: string): string[] =>
+    Array.from(link(tail)?.querySelectorAll('[role="cell"]') ?? []).map(
+      (el) => el.textContent?.replace(/\s+/g, ' ').trim() ?? '',
+    )
+  const dialog = (): HTMLElement | null => document.body.querySelector('.v-modal__overlay')
+  const press = (scope: HTMLElement | null | undefined, text: string): void =>
+    Array.from(scope?.querySelectorAll<HTMLButtonElement>('button') ?? [])
+      .find((b) => b.textContent?.trim() === text)
+      ?.click()
+
+  async function askToRevoke(): Promise<void> {
+    await mount(TAB)
+    press(link('7f3ac1'), 'Отозвать')
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain('…7f3ac1'))
+  }
+
+  it('says who issued each link, when, and what became of it', async () => {
+    await mount(TAB)
+
+    // The last two words are the brands' own: without a package the key shows.
+    expect(cells('7f3ac1')).toEqual([
+      '…7f3ac1',
+      'Alina Vyshnia',
+      '20.12.2026',
+      expect.stringMatching(/^Не использована ?console\.masters\.invites\.until$/),
+      'Отозвать',
+    ])
+    expect(cells('4d18aa')[3]).toMatch(/^Использована ?Olha Marchenko · 15\.12\.2026$/)
+    expect(cells('e6c904')[3]).toMatch(/^Отозвана ?11\.12\.2026$/)
+    expect(cells('19bf7d')[3]).toMatch(/^console\.masters\.invites\.expired ?08\.12\.2026$/)
+    expect(cells('19bf7d')[1]).toBe('—')
+    expect(cells('a2574e')[3]).toMatch(/^Использована ?02\.12\.2026$/)
+    // Only an open link can be switched off.
+    expect(['4d18aa', 'e6c904', '19bf7d', 'a2574e'].map((tail) => cells(tail)[4])).toEqual([
+      '',
+      '',
+      '',
+      '',
+    ])
+  })
+
+  it('reads the links alone: no masters, no filters around them', async () => {
+    await mount(TAB)
+
+    expect(adminApi.getMasterInvites).toHaveBeenCalledWith(20, 0)
+    expect(adminApi.getMastersList).not.toHaveBeenCalled()
+    expect(root?.querySelector('[data-testid="console-filters"]')).toBeNull()
+  })
+
+  it('says so when no link was issued', async () => {
+    issued = []
+    await mount(TAB, false)
+
+    await vi.waitFor(() => expect(root?.textContent).toContain('Приглашений ещё не выдавали'))
+  })
+
+  it('keeps the page of the links, whatever the masters list had', async () => {
+    issued = Array.from({ length: 45 }, (_, i) => invite({ id: `i${i}`, link_tail: `tail${i}` }))
+    // The masters have one page: asked for the second, they come back to the first.
+    await mount('/admin/masters?page=2', false)
+    await vi.waitFor(() => expect(router.currentRoute.value.query.page).toBeUndefined())
+
+    await router.push('/admin/masters?tab=invites&page=2')
+    await vi.waitFor(() => expect(link('tail20')).toBeDefined())
+
+    expect(router.currentRoute.value.query.page).toBe('2')
+  })
+
+  it('brings a page past the end back to the last one', async () => {
+    await mount(`${TAB}&page=4`)
+
+    await vi.waitFor(() => expect(router.currentRoute.value.query.page).toBeUndefined())
+    expect(router.currentRoute.value.query.tab).toBe('invites')
+  })
+
+  it('shows a link just issued by the dialog', async () => {
+    vi.mocked(adminApi.inviteMaster).mockImplementation(async () => {
+      issued = [invite({ id: 'i9', link_tail: 'zz9new' }), ...issued]
+      return { invite_link: 'https://velo.test/i/zz9new', issued_at: '2026-12-23T10:00:00Z' }
+    })
+    await mount(TAB)
+
+    button('Пригласить мастера')?.click()
+    await vi.waitFor(() => expect(button('Создать ссылку')).toBeDefined())
+    button('Создать ссылку')?.click()
+
+    await vi.waitFor(() => expect(link('zz9new')).toBeDefined())
+  })
+
+  it('revokes an open link after a confirm', async () => {
+    await askToRevoke()
+    expect(adminApi.revokeMasterInvite).not.toHaveBeenCalled()
+
+    press(dialog(), 'Отозвать')
+
+    await vi.waitFor(() => expect(link('7f3ac1')?.textContent).toContain('Отозвана'))
+    expect(vi.mocked(adminApi.revokeMasterInvite).mock.calls).toEqual([['i1']])
+    expect(toastSuccess).toHaveBeenCalledWith('Ссылка отозвана')
+    expect(cells('7f3ac1')[4]).toBe('')
+    await vi.waitFor(() => expect(dialog()).toBeNull())
+  })
+
+  it('keeps the question open when the revoke fails, and sends the next press', async () => {
+    vi.mocked(adminApi.revokeMasterInvite).mockRejectedValue(new ApiResponseError(500, 'down'))
+    await askToRevoke()
+
+    press(dialog(), 'Отозвать')
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(dialog()).not.toBeNull()
+
+    await vi.waitFor(() => {
+      press(dialog(), 'Отозвать')
+      expect(adminApi.revokeMasterInvite).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('closes the question and reads the list again when the link is closed already', async () => {
+    vi.mocked(adminApi.revokeMasterInvite).mockRejectedValue(
+      new ApiResponseError(409, 'closed', 'invite_closed'),
+    )
+    await askToRevoke()
+    issued = [invite({ status: 'expired' })]
+
+    press(dialog(), 'Отозвать')
+
+    await vi.waitFor(() => expect(dialog()).toBeNull())
+    expect(toastError).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+    expect(cells('7f3ac1')[4]).toBe('')
+  })
+
+  it('sends one revoke for two presses, and holds the question until it ends', async () => {
+    vi.mocked(adminApi.revokeMasterInvite).mockImplementation(() => new Promise(() => {}))
+    await askToRevoke()
+
+    press(dialog(), 'Отозвать')
+    press(dialog(), 'Отозвать')
+    await vi.waitFor(() => expect(adminApi.revokeMasterInvite).toHaveBeenCalled())
+    dialog()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    press(dialog(), 'Отмена')
+    await vi.dynamicImportSettled()
+
+    expect(adminApi.revokeMasterInvite).toHaveBeenCalledTimes(1)
+    expect(dialog()).not.toBeNull()
+  })
+
+  it('tells a failed first read by the screen alone, and retries', async () => {
+    vi.mocked(adminApi.getMasterInvites).mockRejectedValueOnce(new ApiResponseError(500, 'down'))
+    await mount(TAB, false)
+    await vi.waitFor(() => expect(button('Повторить')).toBeDefined())
+    expect(toastError).not.toHaveBeenCalled()
+
+    button('Повторить')?.click()
+
+    await vi.waitFor(() => expect(link('7f3ac1')).toBeDefined())
+  })
+
+  it('keeps the table when a background refetch fails, and tells it once', async () => {
+    await mount(TAB)
+    vi.mocked(adminApi.getMasterInvites).mockRejectedValue(new ApiResponseError(500, 'down'))
+    const again = () =>
+      useQueryCache(pinia)
+        .invalidateQueries({ key: adminKeys.masterInvitesAll() })
+        .catch(() => {})
+
+    await again()
+    await again()
+
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(link('7f3ac1')).toBeDefined()
   })
 })

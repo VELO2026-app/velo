@@ -18,6 +18,8 @@ export type {
   LegalConsentsRequest,
   LegalConsentsResponse,
   AdminMasterCounts,
+  AdminMasterInvite,
+  AdminMasterInvitesPage,
   AdminPracticeCounts,
   AdminUserCounts,
   AdminTaxonomyListResponse,

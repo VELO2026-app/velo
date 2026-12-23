@@ -1166,7 +1166,6 @@
       },
       "practicesEmpty": "This master has no practices yet",
       "invites": {
-        "note": "The list is invented: the server does not send the issued links yet. Links made with “Invite a master” do not appear here, and revoking here does not switch them off.",
         "link": "Link",
         "by": "Issued by",
         "at": "Issued",

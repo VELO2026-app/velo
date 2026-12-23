@@ -60,6 +60,8 @@ import {
 } from '@/api/adminListFilters'
 import type {
   AdminMasterCounts,
+  AdminMasterInvite,
+  AdminMasterInvitesPage,
   AdminPracticeCounts,
   AdminUserCounts,
   AdminStatsResponse,
@@ -346,6 +348,20 @@ export function revokeMaster(userId: string): Promise<RevokeMasterAdvisory> {
  */
 export function inviteMaster(): Promise<InviteMasterResponse> {
   return api.post<InviteMasterResponse>('/api/v1/admin/masters/invite', {})
+}
+
+/** One page of the issued master invite links, in any state, newest first (BE-298). */
+export function getMasterInvites(limit = 20, offset = 0): Promise<AdminMasterInvitesPage> {
+  const query = buildQuery({ limit, offset })
+  return api.get<AdminMasterInvitesPage>(`/api/v1/admin/masters/invites${query}`)
+}
+
+/**
+ * Switch an active invite link off (BE-298). 409 `invite_closed` -- it was
+ * used, revoked or ran out already; 404 `invite_not_found`.
+ */
+export function revokeMasterInvite(inviteId: string): Promise<AdminMasterInvite> {
+  return api.post<AdminMasterInvite>(path`/api/v1/admin/masters/invites/${inviteId}/revoke`)
 }
 
 /**

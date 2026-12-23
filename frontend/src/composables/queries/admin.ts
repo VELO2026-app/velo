@@ -79,6 +79,7 @@ import {
   getCheckinMetric,
   getFeedbackMetric,
   getMasterById,
+  getMasterInvites,
   getMastersList,
   getMethodChangeRequests,
   getReports,
@@ -134,9 +135,7 @@ import {
 } from '@/api/financePrices'
 import {
   getMasterHistory,
-  getMasterInvites,
   getMasterMoney,
-  getMasterPractices,
   getMasterRates,
   getMasterSessions,
   type MasterRef,
@@ -454,10 +453,10 @@ export const ADMIN_INVALIDATES = {
   changeMasterDocuments: [adminKeys.masterAll(), keys.masters.publicAll()],
   /**
    * `POST /admin/masters/invite`: a one-time invite link, answered to the
-   * caller; the list of the issued links (api/adminMasterExtras.ts) gains a row.
+   * caller; the list of the issued links gains a row.
    */
   inviteMaster: [adminKeys.masterInvitesAll()],
-  /** An invite link switched off (demo builds only): the list of the links. */
+  /** `POST /admin/masters/invites/{id}/revoke`: a link switched off -- the list of the links. */
   revokeInvite: [adminKeys.masterInvitesAll()],
   /**
    * `POST /admin/packages/{id}/refund-remainder` (BE-307): the unbooked
@@ -1607,21 +1606,6 @@ export const adminMasterMoneyQuery = defineQueryOptions(
   }),
 )
 
-/** Query options for one page of the practices of one master. */
-export const adminMasterPracticesQuery = defineQueryOptions(
-  ({ name, page }: { name: string; page: number }) => ({
-    key: adminKeys.masterPractices(name, page),
-    query: async () => {
-      const [res] = await Promise.all([
-        getMasterPractices(name, ADMIN_PRACTICES_PAGE_SIZE, (page - 1) * ADMIN_PRACTICES_PAGE_SIZE),
-        primeTaxonomy(),
-      ])
-      return res
-    },
-    staleTime: 0,
-  }),
-)
-
 /** Query options for one page of the actions taken on one master. */
 export const adminMasterHistoryQuery = defineQueryOptions(
   ({
@@ -1639,7 +1623,7 @@ export const adminMasterHistoryQuery = defineQueryOptions(
   }),
 )
 
-/** Query options for one page of the issued invite links. */
+/** Query options for one page of the issued invite links (`GET /admin/masters/invites`, BE-298). */
 export const adminMasterInvitesQuery = defineQueryOptions((page: number) => ({
   key: adminKeys.masterInvites(page),
   query: () => getMasterInvites(CONSOLE_PAGE_SIZE, pageOffset(page)),
