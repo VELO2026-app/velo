@@ -20,6 +20,9 @@
   for it himself from the settings and from the end screen; the others see the
   end screen turn into the way to Zoom.
 
+  The host also has a timer in the header (MeetTimer, FE-517): it is theirs
+  alone, nothing of it goes to the others.
+
   Emits `close`: `attended` says whether the person was in the call, the
   practice screen decides where they go next. Emits `zoom` when they go on to
   Zoom: with the host's own way in when it was he who moved the session.
@@ -52,6 +55,11 @@
             }}
           </p>
         </div>
+        <MeetTimer
+          v-if="isHost && place === 'stage'"
+          v-model:open="timerOpen"
+          :speaker-id="media.speakerId.value"
+        />
       </header>
 
       <Transition name="meet-note">
@@ -206,6 +214,7 @@ import MeetEnd from './MeetEnd.vue'
 import MeetLobby from './MeetLobby.vue'
 import MeetSink from './MeetSink.vue'
 import MeetStage from './MeetStage.vue'
+import MeetTimer from './MeetTimer.vue'
 
 const props = defineProps<{
   practiceId: string
@@ -388,6 +397,8 @@ const hasChoice = computed(() => {
 // -- Leaving --
 
 const leaveOpen = ref(false)
+/** The timer's sheet. It would lie over a question asked under it. */
+const timerOpen = ref(false)
 const canEnd = ref(false)
 const ending = ref(false)
 const endFailed = ref(false)
@@ -467,6 +478,7 @@ watch(call.lostLong, (long) => {
   if (move.reason.value !== null) return
   leaveOpen.value = false
   settingsOpen.value = false
+  timerOpen.value = false
   move.ask(props.practiceId, 'lost')
 })
 
@@ -489,6 +501,7 @@ watch(place, (now, before) => {
   if (now !== 'end') return
   leaveOpen.value = false
   settingsOpen.value = false
+  timerOpen.value = false
   // No controls here, so no camera light either; the next entry opens them.
   media.close()
 })
