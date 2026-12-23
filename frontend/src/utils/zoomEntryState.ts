@@ -88,10 +88,13 @@ export function onMeet(p: { meeting_platform?: 'zoom' | 'meet' | null }): boolea
   return p.meeting_platform === 'meet'
 }
 
-/** The practice went to Zoom in place of meet (BE-372, BE-407). */
+/**
+ * The practice went to Zoom in place of meet (BE-372, BE-407). The one place
+ * that reads it: BE-413 will tell a move from a meeting made in Zoom at once.
+ */
 export function wentToZoom(p: {
   meeting_platform?: 'zoom' | 'meet' | null
-  meeting_fallback?: boolean
+  meeting_fallback?: boolean | undefined
 }): boolean {
   return p.meeting_platform === 'zoom' && p.meeting_fallback === true
 }
@@ -105,14 +108,19 @@ export function wentToZoom(p: {
  * GET /bookings/me(/upcoming). T-35: neither surface calls the resolve
  * endpoint -- every row here is a live booking of this very user, and the
  * screen «Zoom» opens asks the server itself.
+ *
+ * A practice moved to Zoom is open even before Zoom has registered the person
+ * (FE-505): the session is under way, this row is not asked about again by
+ * itself, and the practice screen is, every few seconds.
  */
 export function bookingZoomEntryState(b: BookingWithPracticeResponse): ZoomEntryStateKind {
   if (onMeet(b.practice)) return 'ready'
-  return zoomEntryState(
+  const state = zoomEntryState(
     b.zoom_registrant_ready,
     b.practice.zoom_meeting_status,
     b.zoom_registrant_link_unavailable,
   )
+  return state === 'pending' && wentToZoom(b.practice) ? 'ready' : state
 }
 
 /** The word on the booking's way in: «Zoom» only for a practice that was always there. */

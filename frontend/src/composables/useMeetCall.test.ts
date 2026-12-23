@@ -42,12 +42,7 @@ vi.mock('@/platform/meet-call', () => ({
 const {
   useMeetCall,
   ANSWER_LIMIT_MS,
-  LOST_LONG_MS,
-  MOVED_EVERY_MS,
-  MOVED_LIMIT_MS,
   RECONNECT_DELAYS_MS,
-  RECONNECT_EVERY_MS,
-  RECONNECT_LIMIT_MS,
   STABLE_CALL_MS,
   SPEECH_HOLD_MS,
   MAIN_HOLD_MS,
@@ -148,7 +143,7 @@ describe('entering', () => {
     ['meet_full', 'full'],
     ['entry_not_joinable', 'changed'],
   ])('the server says %s: %s, and no session is opened', async (code, phase) => {
-    enterMeet.mockRejectedValue(refusal(code))
+    enterMeet.mockImplementation(() => Promise.reject(refusal(code)))
     call.enter()
     await settle()
     expect(call.phase.value).toBe(phase)
@@ -161,7 +156,7 @@ describe('entering', () => {
     [500, 'unknown', 'failed'],
     [404, 'not_found', 'changed'],
   ])('%i %s before the call: %s, and it is not retried by itself', async (status, code, phase) => {
-    enterMeet.mockRejectedValue(refusal(code, {}, status))
+    enterMeet.mockImplementation(() => Promise.reject(refusal(code, {}, status)))
     call.enter()
     await settle()
     expect(call.phase.value).toBe(phase)
@@ -326,17 +321,18 @@ describe('reconnecting', () => {
     expect(call.phase.value).toBe('inCall')
   })
 
-  it('spends no more than six entries a minute, then tries rarely, then offers the button', async () => {
+  it('spends no more than six entries a minute, then tries every half a minute for ten', async () => {
     await entered()
-    enterMeet.mockRejectedValue(new Error('network'))
+    enterMeet.mockImplementation(() => Promise.reject(new Error('network')))
     last().events.lost()
     await wait(60_000)
     expect(call.phase.value).toBe('reconnecting')
-    expect(enterMeet).toHaveBeenCalledTimes(1 + RECONNECT_DELAYS_MS.length)
-    expect(enterMeet.mock.calls.length).toBeLessThanOrEqual(6)
-    await wait(RECONNECT_EVERY_MS)
-    expect(enterMeet).toHaveBeenCalledTimes(2 + RECONNECT_DELAYS_MS.length)
-    await wait(RECONNECT_LIMIT_MS)
+    expect(enterMeet).toHaveBeenCalledTimes(6)
+    await wait(30_000)
+    expect(enterMeet).toHaveBeenCalledTimes(7)
+    await wait(510_000)
+    expect(call.phase.value).toBe('reconnecting')
+    await wait(30_000)
     expect(call.phase.value).toBe('failed')
   })
 
@@ -344,7 +340,7 @@ describe('reconnecting', () => {
     call.enter()
     await settle()
     last().events.waitingForHost()
-    enterMeet.mockRejectedValue(new Error('network'))
+    enterMeet.mockImplementation(() => Promise.reject(new Error('network')))
     last().events.lost()
     await wait(60_000)
     expect(call.phase.value).toBe('failed')
@@ -368,7 +364,7 @@ describe('reconnecting', () => {
 
   it('the meeting closed meanwhile: over, not a failure', async () => {
     await entered()
-    enterMeet.mockRejectedValue(refusal('meet_closed'))
+    enterMeet.mockImplementation(() => Promise.reject(refusal('meet_closed')))
     last().events.lost()
     await settle()
     expect(call.phase.value).toBe('ended')
@@ -564,9 +560,9 @@ it.each([
 describe('a call that has been gone for long (FE-505)', () => {
   it('is said after thirty seconds, not before, through every attempt', async () => {
     await entered()
-    enterMeet.mockRejectedValue(new Error('network'))
+    enterMeet.mockImplementation(() => Promise.reject(new Error('network')))
     last().events.lost()
-    await wait(LOST_LONG_MS - 1)
+    await wait(29_999)
     expect(call.lostLong.value).toBe(false)
     await wait(1)
     expect(call.lostLong.value).toBe(true)
@@ -576,12 +572,12 @@ describe('a call that has been gone for long (FE-505)', () => {
   it('back in time: the count starts anew with the next loss', async () => {
     await entered()
     last().events.lost()
-    await wait(LOST_LONG_MS - 5_000)
+    await wait(25_000)
     last().events.joined()
     await wait(10_000)
     expect(call.lostLong.value).toBe(false)
     last().events.lost()
-    await wait(LOST_LONG_MS - 1)
+    await wait(29_999)
     expect(call.lostLong.value).toBe(false)
     await wait(1)
     expect(call.lostLong.value).toBe(true)
@@ -594,13 +590,13 @@ describe('a call that has been gone for long (FE-505)', () => {
     last().events.stalled(true)
     await wait(20_000)
     last().events.lost()
-    await wait(LOST_LONG_MS - 20_000)
+    await wait(10_000)
     expect(call.lostLong.value).toBe(true)
     last().events.joined()
     last().events.stalled(true)
     await wait(20_000)
     last().events.stalled(false)
-    await wait(LOST_LONG_MS)
+    await wait(30_000)
     expect(call.lostLong.value).toBe(false)
   })
 
@@ -611,7 +607,7 @@ describe('a call that has been gone for long (FE-505)', () => {
     last().events.lost()
     await wait(5_000)
     last().events.joined()
-    await wait(LOST_LONG_MS * 2)
+    await wait(60_000)
     expect(call.lostLong.value).toBe(false)
   })
 
@@ -619,7 +615,7 @@ describe('a call that has been gone for long (FE-505)', () => {
     await entered()
     last().events.lost()
     call.leave()
-    await wait(LOST_LONG_MS * 2)
+    await wait(60_000)
     expect(call.lostLong.value).toBe(false)
   })
 })
@@ -642,14 +638,14 @@ describe('the session went on in Zoom (FE-505)', () => {
     await settle()
     resolveEntry.mockClear()
     last().events.ended()
-    await wait(MOVED_EVERY_MS * 5)
+    await wait(50_000)
     expect(call.phase.value).toBe('ended')
     expect(resolveEntry).toHaveBeenCalledTimes(1)
   })
 
   it('the entry changed under a reconnection: Zoom', async () => {
     await entered()
-    enterMeet.mockRejectedValue(refusal('entry_not_joinable'))
+    enterMeet.mockImplementation(() => Promise.reject(refusal('entry_not_joinable')))
     last().events.lost()
     await settle()
     expect(call.phase.value).toBe('changed')
@@ -665,31 +661,31 @@ describe('the session went on in Zoom (FE-505)', () => {
     last().events.people([host])
     await settle()
     resolveEntry.mockClear()
-    await wait(MOVED_EVERY_MS * 3)
+    await wait(30_000)
     expect(resolveEntry).not.toHaveBeenCalled()
     last().events.people([])
     await settle()
     expect(resolveEntry).toHaveBeenCalledTimes(1)
     expect(call.phase.value).toBe('inCall')
     resolveEntry.mockResolvedValue(inZoom)
-    await wait(MOVED_EVERY_MS)
+    await wait(10_000)
     expect(call.phase.value).toBe('moved')
     expect(last().leave).toHaveBeenCalled()
-    await wait(MOVED_EVERY_MS * 3)
+    await wait(30_000)
     expect(resolveEntry).toHaveBeenCalledTimes(2)
   })
 
   it('an unanswered question is asked again, but not for ever', async () => {
-    enterMeet.mockRejectedValue(refusal('meeting_unavailable', {}, 503))
-    resolveEntry.mockRejectedValue(new Error('network'))
+    enterMeet.mockImplementation(() => Promise.reject(refusal('meeting_unavailable', {}, 503)))
+    resolveEntry.mockImplementation(() => Promise.reject(new Error('network')))
     call.enter()
     await settle()
     expect(call.phase.value).toBe('unavailable')
-    await wait(MOVED_EVERY_MS)
+    await wait(10_000)
     expect(resolveEntry).toHaveBeenCalledTimes(2)
-    await wait(MOVED_LIMIT_MS)
+    await wait(1_800_000)
     const asked = resolveEntry.mock.calls.length
-    await wait(MOVED_LIMIT_MS)
+    await wait(1_800_000)
     expect(resolveEntry).toHaveBeenCalledTimes(asked)
   })
 
@@ -714,7 +710,7 @@ describe('the session went on in Zoom (FE-505)', () => {
     const asked = resolveEntry.mock.calls.length
     expect(asked).toBeGreaterThan(0)
     scope.stop()
-    await wait(MOVED_EVERY_MS * 3)
+    await wait(30_000)
     expect(resolveEntry).toHaveBeenCalledTimes(asked)
   })
 
@@ -726,7 +722,7 @@ describe('the session went on in Zoom (FE-505)', () => {
     })
     await entered()
     last().events.people([person('a')])
-    await wait(MOVED_EVERY_MS * 3)
+    await wait(30_000)
     expect(resolveEntry).not.toHaveBeenCalled()
   })
 })

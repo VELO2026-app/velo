@@ -611,7 +611,7 @@ describe('UserDashboardView', () => {
       async (_l, meet, moved) => {
         const b = booking(
           'up_meet',
-          { status: 'confirmed', zoom_registrant_ready: moved },
+          { status: 'confirmed', zoom_registrant_ready: false },
           { scheduled_at: '2026-07-20T11:50:00Z', duration_minutes: 60, ...meet },
         )
         vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([b])

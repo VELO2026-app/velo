@@ -282,7 +282,7 @@ export interface MasterDashboardZoom {
   stateFor: (practice: PracticeResponse) => ZoomEntryStateKind
   /** The word on a row's way in. */
   labelFor: (practice: PracticeResponse) => string
-  /** The row's call did not open: «move to Zoom» stands beside the way in (FE-505). */
+  /** The row's call did not open: the move (i18n:user.screens.meetCall.move.action) stands beside the way in (FE-505). */
   offersMove: (practice: PracticeResponse) => boolean
 }
 

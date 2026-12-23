@@ -13,7 +13,7 @@
 // honest.
 //
 // A practice on meet (FE-505) opens the same screen under another word. When
-// its call did not open, the way in has «move to Zoom» beside it.
+// its call did not open, the way in has the move (i18n:user.screens.meetCall.move.action) beside it.
 // =============================================================================
 
 import { ref } from 'vue'

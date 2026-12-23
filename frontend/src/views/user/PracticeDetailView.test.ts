@@ -1138,9 +1138,12 @@ describe('PracticeDetailView', () => {
       expect(text()).toContain('Zoom недоступен')
     })
 
-    it('moved from meet (FE-505): says so, and «Войти» opens the live screen', async () => {
+    it('moved from meet, not registered yet (FE-505): says so, and «Войти» opens the live screen', async () => {
       bookingsState.bookings = [
-        booking(ready, { meeting_platform: 'zoom', meeting_fallback: true }),
+        booking(
+          { zoom_registrant_ready: false },
+          { meeting_platform: 'zoom', meeting_fallback: true },
+        ),
       ]
       mount()
       await flush()

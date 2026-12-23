@@ -330,7 +330,7 @@ export interface PracticeDetailZoom {
   retrying: boolean
   /** The word on the way in. */
   label: string
-  /** The call did not open: «move to Zoom» stands beside the way in (FE-505). */
+  /** The call did not open: the move (i18n:user.screens.meetCall.move.action) stands beside the way in (FE-505). */
   movable: boolean
 }
 

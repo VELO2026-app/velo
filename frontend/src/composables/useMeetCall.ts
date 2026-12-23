@@ -70,15 +70,15 @@ export const RECONNECT_DELAYS_MS = [0, 2_000, 5_000, 10_000, 15_000] as const
 /** A call that held this long starts the count of reconnections anew. */
 export const STABLE_CALL_MS = 20_000
 /** The call is gone this long: the host is offered Zoom, the others are told of it. */
-export const LOST_LONG_MS = 30_000
+const LOST_LONG_MS = 30_000
 /** After RECONNECT_DELAYS_MS a call cut off in the middle is still tried, this often. */
-export const RECONNECT_EVERY_MS = 30_000
+const RECONNECT_EVERY_MS = 30_000
 /** And for this long since it broke. */
-export const RECONNECT_LIMIT_MS = 10 * 60_000
+const RECONNECT_LIMIT_MS = 10 * 60_000
 /** How often velo is asked whether the session went on in Zoom. */
-export const MOVED_EVERY_MS = 10_000
+const MOVED_EVERY_MS = 10_000
 /** A screen left open is not waiting for the answer any more. */
-export const MOVED_LIMIT_MS = 30 * 60_000
+const MOVED_LIMIT_MS = 30 * 60_000
 /** The wait after 429 when the server names none. */
 const LIMIT_WAIT_MS = 30_000
 /** "Too early" stays on screen at least this long. */

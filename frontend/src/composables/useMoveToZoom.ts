@@ -33,7 +33,10 @@ export interface MoveToZoom {
   /** Why the last attempt did not work; another one may. */
   problem: Readonly<Ref<string | null>>
   ask: (practiceId: string, reason: MoveReason) => void
-  /** Close the question; a request already sent is not taken back, so nothing happens then. */
+  /**
+   * There is nothing to ask any more. A request already sent is not taken back:
+   * if it works the practice is on Zoom, if it fails nobody is told.
+   */
   cancel: () => void
   confirm: () => Promise<void>
 }
@@ -61,6 +64,8 @@ export function useMoveToZoom(
   const problem = ref<string | null>(null)
   let practiceId = ''
   let gone = false
+  /** Cancelled while the request was on its way. */
+  let withdrawn = false
 
   onScopeDispose(() => {
     gone = true
@@ -74,10 +79,15 @@ export function useMoveToZoom(
   }
 
   function cancel(): void {
-    if (!moving.value) reason.value = null
+    if (moving.value) withdrawn = true
+    else reason.value = null
   }
 
   function onFailed(error: unknown): void {
+    if (withdrawn) {
+      reason.value = null
+      return
+    }
     const code = error instanceof ApiResponseError ? error.code : null
     if (isGoneError(error) || (code !== null && FINAL.has(code))) {
       reason.value = null
@@ -96,6 +106,7 @@ export function useMoveToZoom(
     if (moving.value || reason.value === null) return
     const id = practiceId
     moving.value = true
+    withdrawn = false
     problem.value = null
     try {
       const entry = await moveToZoom(id)

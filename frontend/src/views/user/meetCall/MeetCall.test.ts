@@ -160,6 +160,56 @@ describe('MeetCall: the session may go on in Zoom', () => {
     expect(moveToZoom).not.toHaveBeenCalled()
   })
 
+  describe('the request is on its way, and then fails', () => {
+    let refuse!: (e: Error) => void
+    beforeEach(async () => {
+      moveToZoom.mockReturnValue(new Promise((_resolve, reject) => (refuse = reject)))
+      await mount(true)
+      await go('reconnecting', true)
+      await press(confirmMove())
+    })
+
+    it.each(['inCall', 'moved'] as const)('%s meanwhile: no word of the failure', async (phase) => {
+      await go(phase)
+      refuse(new Error('offline'))
+      await settle()
+      await vi.waitFor(() => expect(byId('move-to-zoom')).toBeNull())
+      expect(document.body.textContent).not.toContain(`${WORDS}.failed`)
+    })
+
+    it('the call given up meanwhile: the failure is told', async () => {
+      await go('failed')
+      refuse(new Error('offline'))
+      await settle()
+      expect(byId('move-to-zoom')?.textContent).toContain(`${WORDS}.failed`)
+    })
+  })
+
+  it('the call given up under the question: only the end screen offers the move', async () => {
+    await mount(true)
+    await go('reconnecting', true)
+    await go('failed')
+    await vi.waitFor(() => expect(byId('move-to-zoom')).toBeNull())
+    expect(byId('meet-move')).not.toBeNull()
+  })
+
+  it('lost for long, waited and left: remembered for the cards', async () => {
+    await mount(true)
+    await go('reconnecting', true)
+    await press(button(`${WORDS}.wait`))
+    // Leaving clears the count of the lost call, as useMeetCall does.
+    await go('idle')
+    expect(useMeetOutageStore().isDown('p1')).toBe(true)
+  })
+
+  it('a long stall that passed in the call is forgotten', async () => {
+    await mount(true)
+    await go('inCall', true)
+    expect(useMeetOutageStore().isDown('p1')).toBe(true)
+    await go('inCall')
+    expect(useMeetOutageStore().isDown('p1')).toBe(false)
+  })
+
   it('a participant is asked nothing, only told what may happen', async () => {
     await mount(false)
     await go('reconnecting', true)

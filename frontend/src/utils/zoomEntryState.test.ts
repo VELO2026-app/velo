@@ -101,7 +101,8 @@ describe('a booking by where its practice meets', () => {
 
   it.each([
     ['on meet: open, whatever Zoom says', row('meet'), 'ready', 'Войти', false],
-    ['moved, not registered yet', row('zoom', true), 'pending', 'Войти', true],
+    ['moved, not registered yet: open too', row('zoom', true), 'ready', 'Войти', true],
+    ['in Zoom from the start, not registered', row('zoom', false), 'pending', 'Zoom', false],
     ['moved, registered', row('zoom', true, true), 'ready', 'Войти', true],
     ['always in Zoom', row('zoom', false, true), 'ready', 'Zoom', false],
     ['a server that names no platform', row(undefined), 'pending', 'Zoom', false],
@@ -109,5 +110,13 @@ describe('a booking by where its practice meets', () => {
     expect(bookingZoomEntryState(b)).toBe(state)
     expect(bookingEntryLabel(b)).toBe(word)
     expect(wentToZoom(b.practice)).toBe(moved)
+  })
+  it('moved, but there will be no way in: told so, not opened', () => {
+    const b = row('zoom', true)
+    b.zoom_registrant_link_unavailable = true
+    expect(bookingZoomEntryState(b)).toBe('unavailable')
+    const failed = row('zoom', true)
+    failed.practice.zoom_meeting_status = 'create_failed'
+    expect(bookingZoomEntryState(failed)).toBe('failed')
   })
 })

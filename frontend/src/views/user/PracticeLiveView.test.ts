@@ -808,6 +808,60 @@ describe('PracticeLiveView', () => {
           expect(enterZoomMeeting).toHaveBeenCalledOnce()
         })
 
+        describe('while the way in is asked anew', () => {
+          let answer!: (entry: unknown) => void
+          beforeEach(async () => {
+            resolveEntry.mockResolvedValueOnce(onMeet('personal'))
+            resolveEntry.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+            mount()
+            await flush()
+            await openCall('Войти')
+            meetCallProps.current?.onZoom(null)
+            await flush()
+          })
+
+          it('the button is held: the call that was left does not open again', async () => {
+            expect(call()).toBeNull()
+            expect(enterBtn()?.disabled).toBe(true)
+            enterBtn()?.click()
+            await flush()
+            expect(call()).toBeNull()
+
+            answer(inZoom('personal'))
+            await flush()
+            await flush()
+            expect(call()).toBeNull()
+            expect(enterZoomMeeting).toHaveBeenCalledOnce()
+            await vi.waitFor(() => expect(enterBtn()?.disabled).toBe(false))
+          })
+
+          it('the person left the screen: Zoom is not entered, the booking not marked', async () => {
+            app?.unmount()
+            app = null
+            answer(inZoom('personal'))
+            await flush()
+            expect(joinBooking).not.toHaveBeenCalled()
+            expect(joinZoomSdk).not.toHaveBeenCalled()
+          })
+        })
+
+        it('left while Zoom is asked for its parameters: the page is not taken over', async () => {
+          let params!: (join: unknown) => void
+          joinZoomSdk.mockReturnValue(new Promise((resolve) => (params = resolve)))
+          resolveEntry.mockResolvedValue(onMeet('host'))
+          mount()
+          await flush()
+          await openCall('Начать')
+          meetCallProps.current?.onZoom(inZoom('host') as EntryResolveResponse)
+          await flush()
+          expect(joinZoomSdk).toHaveBeenCalledOnce()
+          app?.unmount()
+          app = null
+          params(HOST_JOIN)
+          await flush()
+          expect(enterZoomMeeting).not.toHaveBeenCalled()
+        })
+
         it('the way in still says meet, or does not answer: stays here, enters nothing', async () => {
           resolveEntry.mockResolvedValue(onMeet('personal'))
           mount()

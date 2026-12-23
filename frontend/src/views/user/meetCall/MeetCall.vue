@@ -452,10 +452,16 @@ function askMove(): void {
 }
 
 watch(call.lostLong, (long) => {
-  if (gone.value || !canMove.value) return
+  if (gone.value) return
+  const back = phase.value === 'inCall'
+  // Whoever leaves now finds the move on the cards too, without another failed try.
+  if (long) outage.remember(props.practiceId)
+  else if (back) outage.forget(props.practiceId)
+  if (!canMove.value) return
   if (!long) {
-    // Back on its own: there is nothing to decide.
-    if (move.reason.value === 'lost') move.cancel()
+    // The call is back, or given up and the end screen offers the move: nothing
+    // to wait for here. A request on its way still answers for a call given up.
+    if (move.reason.value === 'lost' && (back || !move.moving.value)) move.cancel()
     return
   }
   if (move.reason.value !== null) return

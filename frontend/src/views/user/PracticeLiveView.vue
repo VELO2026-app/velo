@@ -295,6 +295,7 @@ import {
 } from '@/platform/zoom-sdk'
 import { useSafeArea } from '@/composables/useSafeArea'
 import { practiceHasEnded } from '@/utils/practiceStatus'
+import { wentToZoom } from '@/utils/zoomEntryState'
 import { VButton, VBackButton, VCard, VBadge, VEmptyState } from '@/components/ui'
 import Banner from '@/components/shared/Banner.vue'
 import MoveToZoomDialog from '@/components/shared/MoveToZoomDialog.vue'
@@ -437,11 +438,11 @@ const onMeet = computed(() => zoomEntry.value?.platform === 'meet')
 /** The session went to Zoom in place of meet, and this person takes part in it. */
 const movedHere = computed(() => {
   const entry = zoomEntry.value
-  return (
-    entry?.platform === 'zoom' &&
-    entry.meeting_fallback === true &&
-    (entry.kind === 'personal' || entry.kind === 'pending')
-  )
+  if (entry?.kind !== 'personal' && entry?.kind !== 'pending') return false
+  return wentToZoom({
+    meeting_platform: entry.platform,
+    meeting_fallback: entry.meeting_fallback,
+  })
 })
 
 const outage = useMeetOutageStore()
@@ -509,6 +510,7 @@ async function enterThroughSdk(): Promise<void> {
     toast.error(extractApiError(e, t('user.screens.practiceLive.toast.zoomOpenFailed')))
     return
   }
+  if (gone) return
   // The student leaves to his feedback screen; the master to his dashboard
   // (he has no feedback screen of his own).
   const leaveTo =
@@ -573,15 +575,17 @@ async function onCallClosed(attended: boolean): Promise<void> {
 
 /**
  * The session goes on in Zoom: from the call straight into it. The master
- * brings his own way in; anybody else is asked about anew.
+ * brings his own way in; anybody else is asked about anew, and until the answer
+ * the button here is held: it would still open the call that was left.
  */
 async function onCallMoved(entry: EntryResolveResponse | null): Promise<void> {
   callOpen.value = false
-  if (entry) zoomEntry.value = entry
-  else await loadEntry()
-  if (resolveFailed.value || onMeet.value) return
-  if (zoomEntry.value?.kind === 'host') await onStart()
-  else await onEnter()
+  await holdEntering(async () => {
+    if (entry) zoomEntry.value = entry
+    else await loadEntry()
+    if (gone || resolveFailed.value || onMeet.value) return
+    if (canJoin.value || zoomEntry.value?.kind === 'host') await intoZoom()
+  })
 }
 
 /** Zoom takes a moment to register everybody booked after a move. */
@@ -628,6 +632,33 @@ async function openCall(): Promise<void> {
   }
 }
 
+/** The screen is gone: nothing may take the page over on its behalf. */
+let gone = false
+onScopeDispose(() => {
+  gone = true
+})
+
+/** Keep the way in held, with its spinner, until `work` is done. */
+async function holdEntering(work: () => Promise<void>): Promise<void> {
+  entering.value = true
+  try {
+    await work()
+  } finally {
+    entering.value = false
+  }
+}
+
+/** Mark the booking, if there is one to mark, and enter Zoom. */
+async function intoZoom(): Promise<void> {
+  await markJoined()
+  try {
+    platform.hapticFeedback('medium')
+  } catch {
+    /* silent fallback */
+  }
+  await enterThroughSdk()
+}
+
 /**
  * Enter (the join button, i18n:user.screens.practiceLive.join, personal):
  * mark the booking, then enter. On meet the call screen opens first and marks
@@ -639,18 +670,7 @@ async function onEnter(): Promise<void> {
     await openCall()
     return
   }
-  entering.value = true
-  try {
-    await markJoined()
-    try {
-      platform.hapticFeedback('medium')
-    } catch {
-      /* silent fallback */
-    }
-    await enterThroughSdk()
-  } finally {
-    entering.value = false
-  }
+  await holdEntering(intoZoom)
 }
 
 /** Start (the host button, i18n:user.screens.practiceLive.start): the
@@ -661,17 +681,7 @@ async function onStart(): Promise<void> {
     await openCall()
     return
   }
-  entering.value = true
-  try {
-    try {
-      platform.hapticFeedback('medium')
-    } catch {
-      /* silent fallback */
-    }
-    await enterThroughSdk()
-  } finally {
-    entering.value = false
-  }
+  await holdEntering(intoZoom)
 }
 
 function onCheckin(): void {

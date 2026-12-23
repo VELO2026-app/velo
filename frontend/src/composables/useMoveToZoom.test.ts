@@ -168,6 +168,31 @@ describe('useMoveToZoom', () => {
     expect(move.moving.value).toBe(false)
   })
 
+  it.each([
+    ['zoom_unreachable', 503],
+    ['practice_over', 409],
+  ])(
+    'cancelled while the request is on its way, and refused (%s): silence',
+    async (code, status) => {
+      let refuse!: (e: Error) => void
+      moveToZoom.mockReturnValueOnce(new Promise((_resolve, reject) => (refuse = reject)))
+      move.ask('p1', 'lost')
+      const sent = move.confirm()
+      move.cancel()
+      refuse(refusal(status, code))
+      await sent
+      expect(move.reason.value).toBeNull()
+      expect(move.problem.value).toBeNull()
+      expect(toastError).not.toHaveBeenCalled()
+
+      // The next question answers for itself again.
+      moveToZoom.mockRejectedValueOnce(refusal(409, 'zoom_busy'))
+      move.ask('p1', 'choice')
+      await move.confirm()
+      expect(move.problem.value).toBe(`${WORDS}.zoomBusy`)
+    },
+  )
+
   it('confirming what is not asked sends nothing', async () => {
     await move.confirm()
     expect(moveToZoom).not.toHaveBeenCalled()
