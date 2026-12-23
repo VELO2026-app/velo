@@ -170,6 +170,8 @@ export const keys = {
     /** `/texts/legal/<id>/<version>/<lang>.md` -- one version of one document in one language. */
     text: (id: string, version: string, language: string) =>
       ['legal', 'text', { id, version, language }] as const,
+    /** `GET /users/me/legal-consents` -- what the person has accepted (FE-195). */
+    consents: () => ['legal', 'consents'] as const,
   },
   /** The user-zone bell. */
   notifications: {

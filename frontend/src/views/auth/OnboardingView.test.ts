@@ -51,6 +51,10 @@
 // now carries request_topic_ids and request_text ALWAYS, empty ones too,
 // so a reset account's second onboarding replaces its old request -- the
 // payloads below say so. The goals are no key of the PATCH any more.
+//
+// FE-195: after the goals come the legal documents, unless the person has
+// accepted them already. The suites of the older steps mount such a person, so
+// the goals step is their last one; the documents have a suite of their own.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -62,6 +66,8 @@ import { dotsSlider, pressOnDots, swipe } from '@/views/carousel.test.fixture'
 import { useAuthStore } from '@/stores/auth'
 import * as usersApi from '@/api/users'
 import * as topicsApi from '@/api/topics'
+import * as legalApi from '@/api/legal'
+import * as legalFiles from '@/platform/legal'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import { ApiResponseError } from '@/api/client'
@@ -69,6 +75,36 @@ import type { UserResponse } from '@/api/types'
 
 vi.mock('@/api/users')
 vi.mock('@/api/topics')
+vi.mock('@/api/legal')
+vi.mock('@/platform/legal', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/legal')>()),
+  getLegalDocuments: vi.fn(),
+}))
+
+function legalDocument(
+  id: string,
+  version = '1.0',
+  set: legalFiles.LegalSet = 'user',
+): legalFiles.LegalDocument {
+  return {
+    id,
+    set,
+    version,
+    effective_from: '2026-12-01',
+    title: { ru: id, uk: id, en: id },
+  }
+}
+
+function consents(...versions: [document: string, version: string][]) {
+  return {
+    consents: versions.map(([document, version]) => ({
+      document,
+      version,
+      language: 'ru',
+      accepted_at: '2026-12-01T00:00:00Z',
+    })),
+  }
+}
 
 // The instance's shown topics, in the admin's order (ids are opaque strings).
 const SLEEP = { id: '00000000-0000-4000-8000-000000000001', label: 'Сон' }
@@ -233,6 +269,17 @@ beforeEach(() => {
   vi.mocked(topicsApi.getTopics)
     .mockReset()
     .mockResolvedValue({ topics: [SLEEP, ANXIETY] })
+  vi.mocked(legalFiles.getLegalDocuments)
+    .mockReset()
+    .mockResolvedValue([
+      legalDocument('terms'),
+      legalDocument('privacy'),
+      legalDocument('master-agreement', '1.0', 'master'),
+    ])
+  vi.mocked(legalApi.getLegalConsents)
+    .mockReset()
+    .mockResolvedValue(consents(['terms', '1.0'], ['privacy', '1.0']))
+  vi.mocked(legalApi.acceptLegalDocuments).mockReset()
   toastError.mockReset()
 })
 
@@ -367,7 +414,7 @@ describe('OnboardingView', () => {
       expect(activeDotIndex()).toBe(3)
     })
 
-    it('a same-tick second click that races the transition onto the last step is swallowed by finishArmed, not treated as Готово', async () => {
+    it('a same-tick second click that races the transition onto the last step is swallowed by goalsArmed, not treated as Готово', async () => {
       mount()
       await flush()
 
@@ -682,6 +729,180 @@ describe('OnboardingView', () => {
       await flush()
       expect(onDone).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+describe('OnboardingView -- the legal documents (FE-195)', () => {
+  const step = (): Element | null => host?.querySelector('[data-testid="legal-step"]') ?? null
+  const checkbox = (): HTMLButtonElement | null =>
+    step()?.querySelector<HTMLButtonElement>('[role="checkbox"]') ?? null
+  function goOn(): HTMLButtonElement {
+    const b = step()?.querySelector<HTMLButtonElement>('.legal-step__action')
+    if (!b) throw new Error('the documents step did not render')
+    return b
+  }
+
+  /** From the start to the documents, through the goals' button. */
+  async function gotoDocuments(): Promise<void> {
+    await flush()
+    await gotoFinalStep()
+    expect(primaryButton().textContent?.trim()).toBe('Далее')
+    primaryButton().click()
+    await vi.waitFor(() => expect(step()).not.toBeNull())
+    await flush()
+  }
+
+  beforeEach(() => {
+    vi.mocked(legalApi.getLegalConsents).mockResolvedValue(consents())
+    vi.mocked(legalApi.acceptLegalDocuments).mockResolvedValue(
+      consents(['terms', '1.0'], ['privacy', '1.0']),
+    )
+  })
+
+  it('nobody finishes without them: the button is shut until the checkbox, and nothing is sent', async () => {
+    const onDone = vi.fn()
+    mount(onDone)
+    await gotoDocuments()
+
+    // The user's set alone.
+    expect(step()?.querySelectorAll('.legal-consent__row--open')).toHaveLength(2)
+    expect(checkbox()?.getAttribute('aria-checked')).toBe('false')
+    expect(goOn().disabled).toBe(true)
+    goOn().click()
+    await flush()
+
+    expect(legalApi.acceptLegalDocuments).not.toHaveBeenCalled()
+    expect(usersApi.updateMe).not.toHaveBeenCalled()
+    expect(onDone).not.toHaveBeenCalled()
+  })
+
+  it('a tick alone sends nothing; the button records the versions shown, then finishes', async () => {
+    const onDone = vi.fn()
+    mount(onDone)
+    await gotoDocuments()
+    checkbox()?.click()
+    await flush()
+    expect(legalApi.acceptLegalDocuments).not.toHaveBeenCalled()
+
+    const button = goOn()
+    button.click()
+    button.click() // before the re-render: only the guard can stop it
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalled())
+
+    expect(vi.mocked(legalApi.acceptLegalDocuments).mock.calls).toEqual([
+      [
+        {
+          language: 'ru',
+          documents: [
+            { document: 'terms', version: '1.0' },
+            { document: 'privacy', version: '1.0' },
+          ],
+        },
+      ],
+    ])
+    expect(usersApi.updateMe).toHaveBeenCalledTimes(1)
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('a consent that was not recorded does not finish: the tick stays, the next press sends it again', async () => {
+    vi.mocked(legalApi.acceptLegalDocuments).mockRejectedValueOnce(new Error('offline'))
+    const onDone = vi.fn()
+    mount(onDone)
+    await gotoDocuments()
+    checkbox()?.click()
+    await flush()
+    goOn().click()
+    await vi.waitFor(() => expect(step()?.querySelector('.legal-step__error')).not.toBeNull())
+
+    expect(usersApi.updateMe).not.toHaveBeenCalled()
+    expect(checkbox()?.getAttribute('aria-checked')).toBe('true')
+    expect(goOn().textContent?.trim()).toBe('Повторить')
+
+    // Away and back: the failure was of that press.
+    step()?.querySelector<HTMLButtonElement>('.legal-step__bar button')?.click()
+    await flush()
+    primaryButton().click()
+    await vi.waitFor(() => expect(step()).not.toBeNull())
+    await flush()
+    expect(step()?.querySelector('.legal-step__error')).toBeNull()
+
+    goOn().click()
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
+  })
+
+  it('a finish that failed after the consent keeps the person on the step, with a way to retry', async () => {
+    vi.mocked(usersApi.updateMe).mockRejectedValueOnce(new Error('offline'))
+    const onDone = vi.fn()
+    mount(onDone)
+    await gotoDocuments()
+    checkbox()?.click()
+    await flush()
+    goOn().click()
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalled())
+    await flush()
+
+    expect(step()).not.toBeNull()
+    expect(onDone).not.toHaveBeenCalled()
+    goOn().click()
+    await vi.waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
+  })
+
+  it('the way back is shut from the press on: the consent is on its way', async () => {
+    vi.mocked(legalApi.acceptLegalDocuments).mockReturnValue(new Promise(() => {}))
+    mount()
+    await gotoDocuments()
+    checkbox()?.click()
+    await flush()
+    goOn().click()
+    step()?.querySelector<HTMLButtonElement>('.legal-step__bar button')?.click()
+    await flush()
+    expect(step()).not.toBeNull()
+  })
+
+  it('back leads to the goals with the answers kept; the tick is there on the return', async () => {
+    mount()
+    await gotoDocuments()
+    checkbox()?.click()
+    await flush()
+    step()?.querySelector<HTMLButtonElement>('.legal-step__bar button')?.click()
+    await flush()
+    expect(text()).toContain('К чему бы вы хотели прийти?')
+
+    primaryButton().click()
+    await vi.waitFor(() => expect(checkbox()?.getAttribute('aria-checked')).toBe('true'))
+    expect(usersApi.updateMe).not.toHaveBeenCalled()
+  })
+
+  it('an older version accepted before is not enough', async () => {
+    vi.mocked(legalApi.getLegalConsents).mockResolvedValue(
+      consents(['terms', '0.9'], ['privacy', '1.0']),
+    )
+    mount()
+    await gotoDocuments()
+    expect(step()?.querySelector('.legal-consent__renewed')).not.toBeNull()
+  })
+
+  it.each([
+    ['no documents', () => vi.mocked(legalFiles.getLegalDocuments).mockResolvedValue([])],
+    [
+      'an index that cannot be read',
+      () => vi.mocked(legalFiles.getLegalDocuments).mockRejectedValue(new Error('offline')),
+    ],
+  ])('%s: the flow does not finish past the step', async (_name, arrange) => {
+    arrange()
+    mount()
+    await gotoDocuments()
+
+    expect(step()?.querySelector('[data-testid="screen-error"]')).not.toBeNull()
+    expect(checkbox()).toBeNull()
+    expect(goOn().disabled).toBe(true)
+  })
+
+  it('consents that cannot be read: the documents are asked about', async () => {
+    vi.mocked(legalApi.getLegalConsents).mockRejectedValue(new Error('offline'))
+    mount()
+    await gotoDocuments()
+    expect(checkbox()?.getAttribute('aria-checked')).toBe('false')
   })
 })
 

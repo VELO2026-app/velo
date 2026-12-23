@@ -171,6 +171,18 @@
     "legal.viewer.failed",
     "legal.viewer.failedHint",
     "legal.viewer.unavailable",
-    "legal.viewer.unavailableHint"
+    "legal.viewer.unavailableHint",
+    "legal.consent.accept",
+    "legal.consent.version",
+    "legal.consent.newVersion",
+    "legal.consent.updated",
+    "legal.consent.empty",
+    "legal.consent.failed",
+    "legal.consent.saveFailed",
+    "legal.signUp.section",
+    "legal.signUp.title",
+    "legal.signUp.hint",
+    "legal.signUp.hintEmail",
+    "legal.signUp.continue"
   ]
 }

@@ -2,37 +2,56 @@
 // VELO Frontend -- EmailRegisterForm (FE-282): the sign-up by email
 // =============================================================================
 //
-// Two steps in one place: the details (the password rules on screen before
-// the submit), then the code from the letter, then a fresh page at the
-// address the person came from. The real auth store; only the network and
-// the page change are stand-ins.
+// Three steps in one place: the details (the password rules on screen before
+// the submit), the legal documents (FE-195), then the code from the letter,
+// then a fresh page at the address the person came from. The real auth store;
+// only the network, the brand's files and the page change are stand-ins.
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import { PiniaColada } from '@pinia/colada'
 import EmailRegisterForm from '@/views/auth/EmailRegisterForm.vue'
 import { VInput } from '@/components/ui'
 import { loginDestination } from '@/composables/useAuth'
-import { api, ApiResponseError } from '@/api/client'
+import { api, ApiResponseError, getAuthToken } from '@/api/client'
+import { coladaOptions } from '@/composables/queries/setup'
+import * as legalFiles from '@/platform/legal'
 
 vi.mock('@/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/client')>()
   return { ...actual, api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }
 })
 
+vi.mock('@/platform/legal', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/legal')>()),
+  getLegalDocuments: vi.fn(),
+}))
+
 vi.mock('@/utils/deviceTimezone', () => ({ detectDeviceTimezone: () => 'Europe/Berlin' }))
 
 const START = '/api/v1/auth/email/register/start'
 const COMPLETE = '/api/v1/auth/email/register/complete'
+const CONSENTS = '/api/v1/users/me/legal-consents'
 const PASSWORD = 'long enough secret'
+const TERMS: legalFiles.LegalDocument = {
+  id: 'terms',
+  set: 'user',
+  version: '1.0',
+  effective_from: '2026-12-01',
+  title: { ru: 'Terms', uk: 'Terms', en: 'Terms' },
+}
 const RESEND_WAIT_MS = 60_000
 
 let replace: ReturnType<typeof vi.spyOn>
 let wrapper: VueWrapper | null = null
+let pinia: Pinia
 
 beforeEach(() => {
-  setActivePinia(createPinia())
+  pinia = createPinia()
+  setActivePinia(pinia)
+  vi.mocked(legalFiles.getLegalDocuments).mockReset().mockResolvedValue([TERMS])
   loginDestination.value = null
   localStorage.clear()
   vi.mocked(api.post).mockReset()
@@ -49,7 +68,10 @@ afterEach(() => {
 })
 
 function mountForm(): VueWrapper {
-  wrapper = mount(EmailRegisterForm, { attachTo: document.body })
+  wrapper = mount(EmailRegisterForm, {
+    attachTo: document.body,
+    global: { plugins: [pinia, [PiniaColada, coladaOptions]] },
+  })
   return wrapper
 }
 
@@ -76,6 +98,26 @@ async function fillDetails(w: VueWrapper, password = PASSWORD): Promise<void> {
   await passwordField(w).setValue(password)
 }
 
+const documentsStep = (w: VueWrapper) => w.find('[data-testid="legal-step"]')
+const consentBox = (w: VueWrapper) => w.get('[role="checkbox"]')
+const stepError = (w: VueWrapper) => w.find('.legal-step__error[role="alert"]')
+const goOn = (w: VueWrapper) => w.get('.legal-step__action')
+const consentCalls = () => vi.mocked(api.post).mock.calls.filter((call) => call[0] === CONSENTS)
+
+/** The details are sent on to the documents, which are accepted; nothing has gone yet. */
+async function acceptDocuments(w: VueWrapper): Promise<void> {
+  await w.find('form').trigger('submit')
+  await flushPromises()
+  if (consentBox(w).attributes('aria-checked') === 'false') await consentBox(w).trigger('click')
+}
+
+/** The details, the documents, and the button that starts the flow. */
+async function start(w: VueWrapper): Promise<void> {
+  await acceptDocuments(w)
+  await goOn(w).trigger('click')
+  await flushPromises()
+}
+
 /** The wait before a new code is over: the resend button opens. */
 async function waitOutResend(): Promise<void> {
   vi.advanceTimersByTime(RESEND_WAIT_MS)
@@ -85,8 +127,7 @@ async function waitOutResend(): Promise<void> {
 async function reachCode(w: VueWrapper, attempt = 'att_1'): Promise<void> {
   vi.mocked(api.post).mockResolvedValueOnce({ attempt, expires_at: '2026-11-30T12:10:00Z' })
   await fillDetails(w)
-  await w.find('form').trigger('submit')
-  await flushPromises()
+  await start(w)
 }
 
 describe('EmailRegisterForm -- the details', () => {
@@ -96,8 +137,6 @@ describe('EmailRegisterForm -- the details', () => {
     expect(password.attributes('autocomplete')).toBe('new-password')
     expect(fieldError(w, password)).toBe('От 10 до 256 знаков. Слишком простой пароль не подойдёт.')
     expect(document.activeElement).toBe(nameField(w).element)
-    // Consents are accepted once there is an account (BE-225): no checkbox here.
-    expect(w.find('input[type="checkbox"]').exists()).toBe(false)
   })
 
   it('the address field takes the 254 characters the backend takes, the name 100', () => {
@@ -125,6 +164,7 @@ describe('EmailRegisterForm -- the details', () => {
     expect(fieldError(w, passwordField(w))).toBe('Пароль длиннее 256 знаков.')
     await w.find('form').trigger('submit')
     await flushPromises()
+    expect(documentsStep(w).exists()).toBe(false)
     expect(api.post).not.toHaveBeenCalled()
   })
 
@@ -154,8 +194,7 @@ describe('EmailRegisterForm -- the details', () => {
     await fillDetails(w)
     await w.findAllComponents(VInput)[1]?.setValue('  anna@example.test  ')
 
-    await w.find('form').trigger('submit')
-    await flushPromises()
+    await start(w)
 
     expect(startCalls().map((call) => (call[1] as { address: string }).address)).toEqual([
       'anna@example.test',
@@ -170,11 +209,16 @@ describe('EmailRegisterForm -- the details', () => {
     const w = mountForm()
     await fillDetails(w)
 
-    await w.find('form').trigger('submit')
-    await w.find('form').trigger('submit')
+    await acceptDocuments(w)
+    // Two clicks before the button re-renders: only the guard can stop the second.
+    const button = goOn(w).element as HTMLButtonElement
+    button.click()
+    button.click()
     await flushPromises()
 
     expect(startCalls()).toHaveLength(1)
+    // The ignored click is no refusal: the person stays on the step.
+    expect(documentsStep(w).exists()).toBe(true)
   })
 
   it('a zone the server does not know: the start goes again without one', async () => {
@@ -184,8 +228,7 @@ describe('EmailRegisterForm -- the details', () => {
     const w = mountForm()
     await fillDetails(w)
 
-    await w.find('form').trigger('submit')
-    await flushPromises()
+    await start(w)
 
     expect(startCalls().map((call) => (call[1] as { timezone: unknown }).timezone)).toEqual([
       'Europe/Berlin',
@@ -202,8 +245,7 @@ describe('EmailRegisterForm -- the details', () => {
     const w = mountForm()
     await fillDetails(w)
 
-    await w.find('form').trigger('submit')
-    await flushPromises()
+    await start(w)
 
     expect(fieldError(w, passwordField(w))).toBe(phrase)
     expect(alertLine(w).exists()).toBe(false)
@@ -214,8 +256,7 @@ describe('EmailRegisterForm -- the details', () => {
     const w = mountForm()
     await fillDetails(w)
 
-    await w.find('form').trigger('submit')
-    await flushPromises()
+    await start(w)
 
     expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
     expect(alertLine(w).exists()).toBe(false)
@@ -227,11 +268,10 @@ describe('EmailRegisterForm -- the details', () => {
       .mockResolvedValueOnce({ attempt: 'att_1', expires_at: '2026-11-30T12:10:00Z' })
     const w = mountForm()
     await fillDetails(w)
-    await w.find('form').trigger('submit')
-    await flushPromises()
-    expect(alertLine(w).exists()).toBe(true)
+    await start(w)
+    expect(stepError(w).exists()).toBe(true)
 
-    await w.find('form').trigger('submit')
+    await goOn(w).trigger('click')
     await flushPromises()
 
     expect(codeField(w).exists()).toBe(true)
@@ -247,11 +287,115 @@ describe('EmailRegisterForm -- the details', () => {
     const w = mountForm()
     await fillDetails(w)
 
+    await start(w)
+
+    expect(stepError(w).text()).toBe('Слишком много попыток. Попробуйте через 30 мин.')
+    expect(goOn(w).attributes('disabled')).toBeUndefined()
+  })
+})
+
+// FE-195. The core has no words for the step (they are the brand's), so the
+// texts of its own read here are the keys.
+describe('EmailRegisterForm -- the legal documents', () => {
+  it('stand between the details and the letter: nothing is sent before they are accepted', async () => {
+    const w = mountForm()
+    await fillDetails(w)
     await w.find('form').trigger('submit')
     await flushPromises()
 
-    expect(alertLine(w).text()).toBe('Слишком много попыток. Попробуйте через 30 мин.')
-    expect(submitButton(w).attributes('disabled')).toBeUndefined()
+    expect(documentsStep(w).text()).toContain('Terms')
+    expect(goOn(w).attributes('disabled')).toBeDefined()
+    await goOn(w).trigger('click')
+    // Nobody to ask about yet: the consents are not read before the account.
+    expect(api.get).not.toHaveBeenCalled()
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('an empty set holds the sign-up: there is nothing to tick, and the button is shut', async () => {
+    vi.mocked(legalFiles.getLegalDocuments).mockResolvedValue([])
+    const w = mountForm()
+    await fillDetails(w)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(w.find('[role="checkbox"]').exists()).toBe(false)
+    expect(goOn(w).attributes('disabled')).toBeDefined()
+  })
+
+  it('back returns to the filled details, and the documents stay accepted', async () => {
+    const w = mountForm()
+    await fillDetails(w)
+    await acceptDocuments(w)
+
+    await w.get('.legal-step__bar button').trigger('click')
+    await flushPromises()
+    expect((addressField(w).element as HTMLInputElement).value).toBe('anna@example.test')
+    expect((passwordField(w).element as HTMLInputElement).value).toBe(PASSWORD)
+    expect(document.activeElement).toBe(nameField(w).element)
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(consentBox(w).attributes('aria-checked')).toBe('true')
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('says when it takes the whole screen and when it gives it back', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    expect(w.emitted('documents')).toEqual([[true], [false]])
+  })
+
+  it('the consent goes after the code, on the new session, before the page leaves', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    expect(consentCalls()).toHaveLength(0)
+    let token: string | null = null
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ session_token: 'tok_new', user: {} })
+      .mockImplementationOnce(async () => {
+        token = getAuthToken()
+        expect(replace).not.toHaveBeenCalled()
+        return { consents: [] }
+      })
+
+    await codeField(w).setValue('123456')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(consentCalls().map((call) => call[1])).toEqual([
+      { language: 'ru', documents: [{ document: 'terms', version: '1.0' }] },
+    ])
+    expect(token).toBe('tok_new')
+    expect(getAuthToken()).toBeNull()
+    expect(replace).toHaveBeenCalledTimes(1)
+  })
+
+  it('a consent that was not recorded does not hold the new account at the spent code', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ session_token: 'tok_new', user: {} })
+      .mockRejectedValueOnce(new ApiResponseError(500, 'x', 'server_error'))
+
+    await codeField(w).setValue('123456')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(replace).toHaveBeenCalledWith('/')
+    expect(localStorage.getItem('velo_token')).toBe('tok_new')
+    expect(getAuthToken()).toBeNull()
+  })
+
+  it('a wrong code records nothing', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(422, 'x', 'code_wrong'))
+
+    await codeField(w).setValue('000000')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(consentCalls()).toHaveLength(0)
   })
 })
 
@@ -274,13 +418,15 @@ describe('EmailRegisterForm -- the code', () => {
     loginDestination.value = '/open/abc'
     const w = mountForm()
     await reachCode(w)
-    vi.mocked(api.post).mockResolvedValueOnce({ session_token: 'tok_new', user: {} })
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ session_token: 'tok_new', user: {} })
+      .mockResolvedValueOnce({ consents: [] })
 
     await codeField(w).setValue('123456')
     await w.find('form').trigger('submit')
     await flushPromises()
 
-    expect(api.post).toHaveBeenLastCalledWith(COMPLETE, { attempt: 'att_1', code: '123456' })
+    expect(api.post).toHaveBeenCalledWith(COMPLETE, { attempt: 'att_1', code: '123456' })
     expect(replace).toHaveBeenCalledWith('/open/abc')
     expect(localStorage.getItem('velo_token')).toBe('tok_new')
     expect(JSON.stringify({ ...localStorage })).not.toContain(PASSWORD)
@@ -362,7 +508,7 @@ describe('EmailRegisterForm -- the code', () => {
     await codeField(w).setValue('654321')
     await w.find('form').trigger('submit')
     await flushPromises()
-    expect(api.post).toHaveBeenLastCalledWith(COMPLETE, { attempt: 'att_2', code: '654321' })
+    expect(api.post).toHaveBeenCalledWith(COMPLETE, { attempt: 'att_2', code: '654321' })
   })
 
   it('«Изменить данные» goes back with the details kept and the name field focused', async () => {
@@ -395,8 +541,7 @@ describe('EmailRegisterForm -- the code', () => {
       attempt: 'att_2',
       expires_at: '2026-11-30T12:20:00Z',
     })
-    await w.find('form').trigger('submit')
-    await flushPromises()
+    await start(w)
     expect((codeField(w).element as HTMLInputElement).value).toBe('')
     expect(submitButton(w).attributes('disabled')).toBeDefined()
   })
@@ -502,12 +647,13 @@ describe('EmailRegisterForm -- the wait before a new code', () => {
     const w = mountForm()
     await fillDetails(w)
 
-    await w.find('form').trigger('submit')
-    await flushPromises()
+    await start(w)
 
-    expect(alertLine(w).text()).toBe(LIMIT_PHRASE)
+    expect(stepError(w).text()).toBe(LIMIT_PHRASE)
     // No letter went: the code step does not open, the details are still there.
     expect(codeField(w).exists()).toBe(false)
+    await w.get('.legal-step__bar button').trigger('click')
+    await flushPromises()
     expect((addressField(w).element as HTMLInputElement).value).toBe('anna@example.test')
   })
 

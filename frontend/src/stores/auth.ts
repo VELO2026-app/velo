@@ -52,6 +52,7 @@ import {
   ApiResponseError,
   ApiTimeoutError,
 } from '@/api/client'
+import { acceptLegalDocuments, type LegalConsentsRequest } from '@/api/legal'
 import { heldTelegramFrom, type HeldTelegram } from '@/api/telegramPending'
 import {
   completeEmail as apiCompleteEmail,
@@ -440,14 +441,39 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
    * and a session in it, kept as a sign-in keeps it (_finishOnFreshPage).
    *
    * @param destination - Where to land once signed up (loginDestination).
+   * @param consent - The legal documents the person accepted before the code
+   *   (FE-195), recorded as soon as there is an account to record them on.
    * @throws The API error for the sign-up screen to word; nothing is saved.
    */
   async function completeEmailRegistration(
     body: EmailCodeRequest,
     destination: string | null = null,
+    consent: LegalConsentsRequest | null = null,
   ): Promise<void> {
     const response = await api.post<AuthResponse>('/api/v1/auth/email/register/complete', body)
+    if (consent) await _recordConsent(response.session_token, consent)
     await _finishOnFreshPage(response.session_token, destination)
+  }
+
+  /**
+   * Record a consent on the account a sign-up has just made, best-effort: the
+   * code is spent, so a failure here cannot send the person back to it. The
+   * onboarding the page lands on asks what is recorded and shows the step to
+   * whoever has nothing there (OnboardingView). The token is the client's for
+   * this one request: the session is kept by _finishOnFreshPage.
+   */
+  async function _recordConsent(
+    sessionToken: string,
+    consent: LegalConsentsRequest,
+  ): Promise<void> {
+    setAuthToken(sessionToken)
+    try {
+      await acceptLegalDocuments(consent)
+    } catch {
+      // Asked again in the onboarding.
+    } finally {
+      setAuthToken(null)
+    }
   }
 
   /**
