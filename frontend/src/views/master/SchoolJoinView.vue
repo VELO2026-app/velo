@@ -50,7 +50,8 @@ router.replace — no server state, the link keeps working.
 
 FE-81: for an account's FIRST session this screen is the app's entry — the
 App.vue gate defers the new-user Welcome/onboarding for a school__ deep link,
-so the order is invitation -> join -> onboarding -> school.
+so the order is invitation -> join -> onboarding -> school. Every other way out
+of this screen meets the onboarding too, at the gate (App.vue, FE-195).
 -->
 
 <template>

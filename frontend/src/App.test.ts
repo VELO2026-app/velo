@@ -126,12 +126,15 @@ vi.mock('@/platform/chunk-reload', async (importOriginal) => ({
 
 // The first-screen gate delegates to the real one unless a test makes it throw.
 let firstScreenError: Error | null = null
+// The gate's cap ran out before the first navigation ended.
+let firstScreenSkipped = false
 vi.mock('@/router/firstScreen', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/router/firstScreen')>()
   return {
     ...actual,
     firstScreenReady: (...args: Parameters<typeof actual.firstScreenReady>) => {
       if (firstScreenError) return Promise.reject(firstScreenError)
+      if (firstScreenSkipped) return Promise.resolve()
       return actual.firstScreenReady(...args)
     },
   }
@@ -177,13 +180,20 @@ function setAuthUser(overrides: Partial<UserResponse> = {}): void {
 }
 
 const RouteStub = { template: '<div class="route-stub" />' }
+const InviteStub = { template: '<div class="invite-stub" />' }
+const SchoolStub = { template: '<div class="school-stub" />' }
 
-function buildRouter(): Router {
+function buildRouter(path: string): Router {
+  const history = createMemoryHistory()
+  history.replace(path)
   return createRouter({
-    history: createMemoryHistory(),
+    history,
     routes: [
       { path: '/', name: 'root', component: RouteStub },
       { path: '/user/dashboard', name: 'user-dashboard', component: RouteStub },
+      { path: '/schools/join/:token', name: 'school-join', component: InviteStub },
+      { path: '/user/schools/:id', name: 'user-school', component: SchoolStub },
+      { path: '/auth-error', name: 'auth-error', component: RouteStub },
     ],
   })
 }
@@ -191,8 +201,10 @@ function buildRouter(): Router {
 let pinia: ReturnType<typeof createPinia>
 let wrapper: VueWrapper | null = null
 
-async function mountGate(): Promise<VueWrapper> {
-  const router = buildRouter()
+let router: Router
+
+async function mountGate(path = '/'): Promise<VueWrapper> {
+  router = buildRouter(path)
   wrapper = mount(App, { global: { plugins: [pinia, router] } })
   await router.isReady()
   return wrapper
@@ -210,6 +222,7 @@ beforeEach(() => {
   initAuth.mockReset()
   schoolInviteStartParam = false
   firstScreenError = null
+  firstScreenSkipped = false
   firstScreenFailed.value = false
   firstScreenStalled.value = false
   unreachableNavigations.value = 0
@@ -262,12 +275,85 @@ describe('App entry gate (FE-39)', () => {
   it('FE-81: a new user behind a school invite skips Welcome -- the invitation route renders', async () => {
     setAuthUser({ onboarding_completed: false })
     schoolInviteStartParam = true
-    const w = await mountGate()
+    const w = await mountGate('/schools/join/tok')
     await flushPromises()
 
     // The gate opens the app around the deeplink: the join view (here, the
     // stub route) paints FIRST, and its own flow runs onboarding after join.
     expect(w.find('.welcome').exists()).toBe(false)
+    expect(w.find('.invite-stub').exists()).toBe(true)
+  })
+
+  // FE-195: the invitation is let in ahead of the onboarding, the app is not.
+  describe('a new user leaving a school invitation', () => {
+    it.each([
+      ['the main screen (declined, a dead link)', '/user/dashboard', '.route-stub'],
+      ['the school joined before', '/user/schools/s1', '.school-stub'],
+    ])('to %s: the onboarding first, that screen after it', async (_name, to, screen) => {
+      setAuthUser({ onboarding_completed: false })
+      schoolInviteStartParam = true
+      const w = await mountGate('/schools/join/tok')
+      await flushPromises()
+      expect(w.find('.invite-stub').exists()).toBe(true)
+
+      await router.replace(to)
+      await flushPromises()
+      expect(w.find('.onboarding-stub').exists()).toBe(true)
+      expect(w.find(screen).exists()).toBe(false)
+
+      setAuthUser({ onboarding_completed: true })
+      await w.find('.onboarding-stub').trigger('click')
+      await flushPromises()
+      expect(w.find('.onboarding-stub').exists()).toBe(false)
+      expect(w.find(screen).exists()).toBe(true)
+      expect(router.currentRoute.value.path).toBe(to)
+    })
+
+    it('after the onboarding over the invitation itself, the school opens at once', async () => {
+      setAuthUser({ onboarding_completed: false })
+      schoolInviteStartParam = true
+      const w = await mountGate('/schools/join/tok')
+      await flushPromises()
+
+      setAuthUser({ onboarding_completed: true })
+      await router.replace('/user/schools/s1')
+      await flushPromises()
+      expect(w.find('.onboarding-stub').exists()).toBe(false)
+      expect(w.find('.school-stub').exists()).toBe(true)
+    })
+
+    it('a start that did not reach the invitation keeps its "try again"', async () => {
+      setAuthUser({ onboarding_completed: false })
+      schoolInviteStartParam = true
+      const w = await mountGate('/auth-error')
+      await flushPromises()
+      expect(w.find('.route-stub').exists()).toBe(true)
+      expect(w.find('.onboarding-stub').exists()).toBe(false)
+    })
+
+    it('the way to the invitation is not taken for a way out of it', async () => {
+      setAuthUser({ onboarding_completed: false })
+      schoolInviteStartParam = true
+      let arrive!: () => void
+      router = buildRouter('/schools/join/tok')
+      router.beforeEach(() => new Promise<void>((resolve) => (arrive = resolve)))
+      firstScreenSkipped = true
+      wrapper = mount(App, { global: { plugins: [pinia, router] } })
+      await flushPromises()
+      expect(wrapper.find('.onboarding-stub').exists()).toBe(false)
+
+      arrive()
+      await flushPromises()
+      expect(wrapper.find('.invite-stub').exists()).toBe(true)
+    })
+  })
+
+  it('an account whose flag is reset in the middle of a session keeps its screen', async () => {
+    setAuthUser({ onboarding_completed: true })
+    const w = await mountGate()
+    await flushPromises()
+    setAuthUser({ onboarding_completed: false })
+    await flushPromises()
     expect(w.find('.route-stub').exists()).toBe(true)
   })
 
