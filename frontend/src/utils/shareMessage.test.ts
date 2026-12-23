@@ -3,7 +3,7 @@
 // =============================================================================
 
 import { describe, it, expect } from 'vitest'
-import { practiceShareMessage } from '@/utils/shareMessage'
+import { practiceLinkHint, practiceShareMessage } from '@/utils/shareMessage'
 
 const LINK = 'https://velo.example/z/EREREStERERM0RETURVVVQ'
 
@@ -37,5 +37,44 @@ describe('practiceShareMessage', () => {
     )
 
     expect(message.split('\n')[0]).toBe(title)
+  })
+
+  // The brand's words are not in the core catalogs: with no texts package the key shows.
+  it('names no topic of a practice for the own people, and keeps its time and link (FE-503)', () => {
+    const message = practiceShareMessage(
+      {
+        title: 'Дыхание',
+        scheduled_at: '2026-12-28T10:00:00Z',
+        timezone: 'UTC',
+        link_access: 'own',
+      },
+      LINK,
+    )
+
+    expect(message).toBe(`masterScreens.shareMessage.ownTitle\n28 декабря, 10:00 (UTC±0)\n${LINK}`)
+  })
+
+  it.each(['guests', 'booked', null] as const)('names a practice whose link is %s', (access) => {
+    const message = practiceShareMessage(
+      {
+        title: 'Дыхание',
+        scheduled_at: '2026-12-28T10:00:00Z',
+        timezone: 'UTC',
+        link_access: access,
+      },
+      LINK,
+    )
+
+    expect(message.split('\n')[0]).toBe('Дыхание')
+  })
+})
+
+describe('practiceLinkHint (FE-504)', () => {
+  it.each([
+    ['guests', 'Ссылка на практику — для канала и гостей'],
+    ['booked', 'masterScreens.masterPracticeDetail.shareLinkHintBooked'],
+    ['own', 'masterScreens.masterPracticeDetail.shareLinkHintOwn'],
+  ] as const)('says whom a link of the kind %s lets in', (link_access, hint) => {
+    expect(practiceLinkHint({ link_access })).toBe(hint)
   })
 })

@@ -472,6 +472,17 @@ describe('the practice data', () => {
 
     expect(handlers.onCopyLink).toHaveBeenCalledOnce()
   })
+
+  it('says beside the link whom it lets in (FE-504)', () => {
+    mount({
+      practice: { ...practice(), link_access: 'booked' },
+      publicLink: 'https://velo.example/z/Ab12',
+    })
+
+    expect(
+      host?.querySelector('[data-testid="master-web-practice-link"] p')?.textContent,
+    ).toContain('masterScreens.masterPracticeDetail.shareLinkHintBooked')
+  })
 })
 
 describe('the actions', () => {
