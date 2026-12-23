@@ -96,7 +96,7 @@ Not part of the DS and not in the map: they are assembled from the components ab
 
 `LegalDocumentViewer` (FE-194): a legal document of the brand on the whole screen, over the form it was opened from; `v-model` is the document's id, the text comes from `/texts/legal/`. Approved by the owner 2026-12-22, Figma 5120:11023. The scans of a master's papers are `DocumentViewer`'s.
 
-`LegalConsentBlock` (FE-195): the legal documents of one set (`user`, `master`) with the checkbox of their consent, made of `VCheckbox`, `VSkeleton`, `VButton` and `LegalDocumentViewer`; `v-model` is what was accepted, ready for `POST /users/me/legal-consents`, or null. Figma 5120:11021. `LegalSignUpStep` is the sign-up's screen around it, one for the onboarding and the sign-up by email.
+`LegalConsentBlock` (FE-195): the legal documents of one set (`user`, `master`) with the checkbox of their consent, made of `VCheckbox`, `VSkeleton`, `VButton` and `LegalDocumentViewer`; `v-model` is what was accepted, ready for `POST /users/me/legal-consents`, or null. Figma 5120:11021. The master's application (FE-196, Figma 5120:11022) has it on its first step. `LegalSignUpStep` is the sign-up's screen around it, one for the onboarding and the sign-up by email.
 
 Registered new ones (registry `tz-curator.md` §7.2):
 

@@ -22,6 +22,7 @@ import { join, resolve } from 'node:path'
 import type { Page } from '@playwright/test'
 import { readParams } from '../stack/state'
 import { signIn } from '../support/session'
+import { serveLegalIndex } from '../support/fixtures'
 import { settle, trackApi } from '../support/settle'
 import { expect, test } from '../support/test'
 import { SWEEP, fillPath } from '../sweep/routes'
@@ -113,6 +114,7 @@ function registerRoutes(skin: SkinName, brand: Brand): void {
         expect(path, `no value for a parameter of ${entry.path} in params.json`).not.toBeNull()
         for (const allowance of entry.allow?.(role) ?? []) crashes.allow(allowance)
         await signIn(page, role)
+        await serveLegalIndex(page)
         if (entry.webViewport) await page.setViewportSize(entry.webViewport)
         const tracker = trackApi(page)
 
