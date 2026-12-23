@@ -367,12 +367,12 @@ export const LEGAL_CONSENT = {
 }
 
 /**
- * The brand's documents, of the sign-up and of the master's application
- * (FE-196), and the words of the sign-up's step (FE-195). Both come from the
- * instance's texts package, and the smoke build has none: without them the form
- * holds the person, as it should.
+ * The list of the brand's documents alone (FE-196), of the sign-up and of the
+ * master's application. The instance's nginx serves it from the texts package,
+ * and no build of the tests has it: a screen that asks to accept documents
+ * would report that they failed to load. The words of the build stay its own.
  */
-export async function serveLegalDocuments(page: Page): Promise<void> {
+export async function serveLegalIndex(page: Page): Promise<void> {
   const title = (words: string) => ({ ru: words, uk: words, en: words })
   await page.route('**/texts/legal/index.json', (route) =>
     route.fulfill({
@@ -403,6 +403,15 @@ export async function serveLegalDocuments(page: Page): Promise<void> {
       },
     }),
   )
+}
+
+/**
+ * {@link serveLegalIndex} and the words of the sign-up's step (FE-195). Both
+ * come from the instance's texts package, and the smoke build has none: without
+ * them the form holds the person, as it should.
+ */
+export async function serveLegalDocuments(page: Page): Promise<void> {
+  await serveLegalIndex(page)
   // A texts package is read for the instance's languages.
   await page.route('**/config.json', (route) => route.fulfill({ json: { locales: 'en' } }))
   await page.route('**/texts/ui/en.json', (route) =>
