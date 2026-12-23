@@ -32,6 +32,8 @@ export const APP_SETTINGS_START: Readonly<AppSettings> = {
   master_gender_enabled: false,
   master_sees_client_request: false,
   education_document_required: false,
+  late_master_change_requires_reason: false,
+  cancellation_deadline_hours: 24,
 }
 
 const current = shallowRef<Readonly<AppSettings>>(APP_SETTINGS_START)

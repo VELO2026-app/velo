@@ -80,6 +80,7 @@ from pydantic import (
 
 from app.core.config import settings
 from app.core.timezones import UnknownTimezoneError, canonical_timezone
+from app.modules.practices.late_changes import LateChangeConfirmation
 from app.modules.practices.models import (
     AudienceKind,
     Practice,
@@ -677,6 +678,11 @@ class UpdatePracticeRequest(PracticeEditFields):
         default=None, min_length=1, max_length=SERVICE_KIND_VALUE_LENGTH,
     )
 
+    # BE-319: the word for a late move of a booked practice, where the
+    # instance asks for it (practices/late_changes.py). Not a field of the
+    # practice; the admin's edit has none.
+    late_change: LateChangeConfirmation | None = None
+
     @field_validator("status")
     @classmethod
     def status_must_be_patchable(
@@ -757,6 +763,15 @@ class CancelPracticeRequest(BaseModel):
     """
 
     scope: Literal["this", "this_and_future"] = "this"
+
+
+class MasterCancelPracticeRequest(CancelPracticeRequest):
+    """POST /api/v1/practices/{id}/cancel by its master or the curator of its
+    school: the scope, and (BE-319) the word for a late cancellation of a
+    booked practice, where the instance asks for it. An admin's cancellation
+    takes the scope alone."""
+
+    late_change: LateChangeConfirmation | None = None
 
 
 class PracticeResponse(BaseModel):
@@ -911,6 +926,14 @@ class PracticeResponse(BaseModel):
     # is that the anonymous branch never returns a personal link, and it
     # rests on the request being anonymous (zoom/service.py's resolver).
     zoom_public_link: str | None = None
+
+    # BE-406: whom that link lets in -- "guests" (whoever has it: a free open
+    # practice, a company event), "booked" (a paid open one: the page shows
+    # it, booking opens it), "own" (for the master's own people: the page
+    # names nothing of it). The rule of the page itself (zoom/service.py
+    # LinkAccess), of what the practice is, not of its state. Null wherever
+    # the link is.
+    link_access: Literal["guests", "booked", "own"] | None = None
 
     # A4 V2 (PROMPT №572): this practice's ZoomMeeting.status verbatim
     # ('active' | 'pending_creation' | 'create_failed' | 'deleted'), or None

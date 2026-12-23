@@ -71,6 +71,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.app_links import (
     LABEL_TELEGRAM,
     PRACTICE_ZOOM,
+    invitation_page,
     start_param,
     telegram_url,
 )
@@ -86,7 +87,7 @@ from app.modules.auth.dependencies import (
 )
 from app.modules.masters.models import MasterProfile
 from app.modules.masters.schemas import ShortStr
-from app.modules.masters.service import get_master_display_name
+from app.modules.masters.service import find_master_display_name
 from app.modules.practices import one_on_one_service
 from app.modules.practices.audience_service import (
     school_audience_is_dark,
@@ -97,7 +98,7 @@ from app.modules.practices.models import Practice, PracticeType
 from app.modules.practices.schemas import (
     AudiencePreviewRequest,
     AudiencePreviewResponse,
-    CancelPracticeRequest,
+    MasterCancelPracticeRequest,
     CreatePracticeRequest,
     EntryResolveResponse,
     GuestMeetEntryRequest,
@@ -390,9 +391,11 @@ async def retry_zoom_meeting_endpoint(
         meeting_platform,
     )
 
+    from app.modules.zoom.service import link_access
     return practice_to_response(
         practice, user.first_name,
         zoom_public_link_visible=True,
+        link_access=await link_access(practice, session),
         zoom_meeting_status=meeting.status,
         meeting_platform=await meeting_platform(practice.id, session),
         meeting_fallback=await meeting_fallback(practice.id, session),
@@ -692,7 +695,12 @@ async def update_practice_endpoint(
     ),
     session: AsyncSession = Depends(get_db_session),
 ) -> PracticeResponse:
-    """Update a practice (its master, or the curator of its school, BE-63)."""
+    """Update a practice (its master, or the curator of its school, BE-63).
+
+    BE-319: where the instance asks for it, a move of a booked practice
+    whose old or new start is closer than the client's deadline needs
+    `late_change` -- 409 late_change_needs_reason with `deadline_hours`
+    without it, nothing written (practices/late_changes.py)."""
     user, _profile = master_tuple
     practice = await update_practice(
         practice_id, user, body, session,
@@ -701,7 +709,7 @@ async def update_practice_endpoint(
     await session.refresh(practice)
     # F1 (№263) / BE-63: the owner-only Zoom field goes to the practice's
     # master only (_owner_view).
-    from app.modules.zoom.service import get_zoom_meeting_status
+    from app.modules.zoom.service import get_zoom_meeting_status, link_access
     is_owner, master_first_name = await _owner_view(practice, user, session)
     # A4 V2 (PROMPT №572): so a master publishing a draft (creating the Zoom
     # meeting) sees "готовится" immediately instead of a stale None.
@@ -722,6 +730,7 @@ async def update_practice_endpoint(
     return practice_to_response(
         practice, master_first_name,
         zoom_public_link_visible=is_owner,
+        link_access=await link_access(practice, session),
         zoom_meeting_status=zoom_meeting_status,
         meeting_platform=platform,
         meeting_fallback=fallback,
@@ -791,7 +800,7 @@ async def delete_practice_endpoint(
     await session.refresh(practice)
     # F1 (№263) / BE-63: the owner-only Zoom field to the master only
     # (_owner_view).
-    from app.modules.zoom.service import get_zoom_meeting_status
+    from app.modules.zoom.service import get_zoom_meeting_status, link_access
     is_owner, master_first_name = await _owner_view(practice, user, session)
     # T24-38 (PROMPT №642): soft-deleted drafts never had a meeting created
     # (E21 fires on publish only) -- always None here, fetched anyway for
@@ -806,6 +815,7 @@ async def delete_practice_endpoint(
     return practice_to_response(
         practice, master_first_name,
         zoom_public_link_visible=is_owner,
+        link_access=await link_access(practice, session),
         zoom_meeting_status=zoom_meeting_status,
         meeting_platform=platform,
         meeting_fallback=fallback,
@@ -823,7 +833,7 @@ async def delete_practice_endpoint(
 )
 async def cancel_practice_endpoint(
     practice_id: UUID,
-    body: CancelPracticeRequest | None = None,
+    body: MasterCancelPracticeRequest | None = None,
     master_tuple: tuple[User, MasterProfile] = Depends(
         get_current_master,
     ),
@@ -844,11 +854,16 @@ async def cancel_practice_endpoint(
     occurrence; "this_and_future" also cancels every later occurrence of the
     same series (a non-series practice behaves like "this"), for either actor
     (BE-64).
+
+    BE-319: where the instance asks for it, a booked practice closer to its
+    start than the client's deadline needs `late_change` -- 409
+    late_change_needs_reason with `deadline_hours` without it, nothing
+    written (practices/late_changes.py).
     """
     user, _profile = master_tuple
-    scope = (body or CancelPracticeRequest()).scope
+    body = body or MasterCancelPracticeRequest()
     practice = await cancel_practice(
-        practice_id, user, session, scope=scope,
+        practice_id, user, session, scope=body.scope, late_change=body.late_change,
     )
     await session.flush()
     await session.refresh(practice)
@@ -864,7 +879,7 @@ async def cancel_practice_endpoint(
     #     first_name was correct while they were the same person; for a
     #     curator it would name the wrong human as the practice's master.
     is_owner = practice.master_id == user.id
-    from app.modules.zoom.service import get_zoom_meeting_status
+    from app.modules.zoom.service import get_zoom_meeting_status, link_access
     # A4 V2 (PROMPT №572): will read 'deleted' after the cancel above --
     # correctly distinct from create_failed/pending_creation.
     zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
@@ -882,6 +897,7 @@ async def cancel_practice_endpoint(
     return practice_to_response(
         practice, master_first_name,
         zoom_public_link_visible=is_owner,
+        link_access=await link_access(practice, session),
         zoom_meeting_status=zoom_meeting_status,
         meeting_platform=platform,
         meeting_fallback=fallback,
@@ -913,7 +929,7 @@ async def cancel_practice_endpoint(
 public_router = APIRouter(tags=["public"])
 
 _NOT_A_LINK = (
-    "Эта ссылка не работает. Возможно, практику удалили "
+    "Эта ссылка не работает. Возможно, встречу удалили "
     "или ссылка скопирована не полностью."
 )
 
@@ -922,6 +938,26 @@ def _app_buttons(code: str) -> list[tuple[str, str]]:
     """BE-267: the practice in the app -- through Telegram (startapp
     zoom__<code>, the Mini App). No browser button (FE-412, app_links)."""
     return [(telegram_url(start_param(PRACTICE_ZOOM, code)), LABEL_TELEGRAM)]
+
+
+async def _own_people_page(
+    practice: Practice, code: str, session: AsyncSession,
+) -> HTMLResponse | None:
+    """BE-402 (owner, 21 December, variant 3): the page of a practice for its
+    master's own people, or None for one the page may show.
+
+    The same page in EVERY state, the cancelled one too, and on every path
+    of /z/{code}: neither the title, nor the time, nor the master -- not on
+    the page, not in the messenger's preview. The link is forwarded, and the
+    topic of a closed group is its people's. Asked before anything of the
+    practice is read for the answer, by the one rule of the link
+    (zoom/service.py LinkAccess)."""
+    from app.modules.zoom.service import LinkAccess, link_access
+
+    if await link_access(practice, session) is not LinkAccess.OWN:
+        return None
+    return invitation_page(start_param(PRACTICE_ZOOM, code))
+
 
 _RU_MONTHS_GENITIVE = (
     "января", "февраля", "марта", "апреля", "мая", "июня",
@@ -1000,10 +1036,17 @@ async def public_practice_landing_endpoint(
     practice = await _load_public_practice(code, session)
     if practice is None:
         return not_a_link_page(_NOT_A_LINK)
+    neutral = await _own_people_page(practice, code, session)
+    if neutral is not None:
+        return neutral
 
     resolution = await resolve_zoom_entry(practice, None, session)
     when = _format_practice_when(practice)
-    master_name = await get_master_display_name(practice.master_id, session)
+    # BE-405: words that fit every instance -- no "master", no "practice"
+    # (GooDo has psychologists and sessions). A master who gave no name is
+    # not named at all: the fallback of the notifications is such a word.
+    master_name = await find_master_display_name(practice.master_id, session)
+    led_by = f" Ведёт {master_name}." if master_name else ""
     app_buttons = _app_buttons(code)
 
     if resolution.kind == ZoomEntryKind.CANCELLED:
@@ -1012,15 +1055,15 @@ async def public_practice_landing_endpoint(
         # card for a live practice over an honest page.
         return public_page(
             title=practice.title,
-            message="Практика отменена.",
+            message="Встреча отменена.",
             status_code=status.HTTP_200_OK,
             og_title=practice.title,
-            og_description=f"Практика отменена. Мастер: {master_name}.",
+            og_description=f"Встреча отменена.{led_by}",
             buttons=app_buttons,
-            hint="Другие практики — в приложении.",
+            hint="Расписание — в приложении.",
         )
 
-    og_description = f"{when}. Мастер: {master_name}."
+    og_description = f"{when}.{led_by}"
 
     # BE-400 (owner decision 17), BE-410: a practice on meet lets no guest in
     # from this page -- a guest of a meet call enters through the frontend's
@@ -1065,8 +1108,7 @@ async def public_practice_landing_endpoint(
             og_title=practice.title,
             og_description=og_description,
             buttons=[*app_buttons, (f"/z/{code}/guest", "Войти гостем")],
-            hint="Если вы записаны на практику, откройте её в приложении — "
-                 "так посещение будет засчитано.",
+            hint=_GUEST_ENTRY_HINT,
         )
 
     return public_page(
@@ -1076,7 +1118,7 @@ async def public_practice_landing_endpoint(
         og_title=practice.title,
         og_description=og_description,
         buttons=app_buttons,
-        hint="Гостевой вход сейчас недоступен — откройте практику "
+        hint="Гостевой вход сейчас недоступен — откройте встречу "
              "в приложении.",
     )
 
@@ -1087,7 +1129,7 @@ async def public_practice_landing_endpoint(
 _GUEST_FORM_ACTION = "'self' https://zoom.us https://*.zoom.us"
 
 _GUEST_ENTRY_HINT = (
-    "Если вы записаны на практику, откройте её в приложении — "
+    "Если вы записаны, откройте встречу в приложении — "
     "так посещение будет засчитано."
 )
 
@@ -1174,7 +1216,9 @@ async def _guest_meeting(
     claimed, any registrant minted or any limiter counted. page is set
     exactly when entry is NONE; meeting exactly when entry is NAMED.
     resolve_zoom_entry with user=None stays the gate -- anonymity is
-    structural there.
+    structural there. A practice for its master's own people is answered
+    first, by the landing's own neutral page (BE-402): the unavailable page
+    names the practice and its time.
     """
     from app.modules.practices.meeting_platform import meeting_platform
     from app.modules.zoom.service import (
@@ -1183,6 +1227,10 @@ async def _guest_meeting(
         guest_entry,
         resolve_zoom_entry,
     )
+
+    neutral = await _own_people_page(practice, code, session)
+    if neutral is not None:
+        return GuestEntry(kind=GuestEntryKind.NONE), None, neutral
 
     # BE-372: a practice on meet may hold a row of Zoom from its birth (born
     # on Zoom, moved to meet by an admin -- meeting_platform.py header): no

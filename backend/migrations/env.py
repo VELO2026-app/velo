@@ -117,6 +117,7 @@ from app.modules.practices.service_kind_models import PracticeServiceKind  # noq
 from app.core.instance_settings import InstanceSettings  # noqa: F401  # BE-360
 from app.core.llm_quota import LlmDailyQuota  # noqa: F401  # BE-409
 from app.modules.legal.models import LegalConsent  # noqa: F401  # BE-225
+from app.modules.practices.late_changes import LatePracticeChange  # noqa: F401  # BE-319
 from app.modules.packages.models import SessionPackage  # noqa: F401  # BE-307
 from app.modules.practices.one_on_one_models import (  # noqa: F401  # BE-368
     OneOnOneLink,
