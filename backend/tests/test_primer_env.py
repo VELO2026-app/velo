@@ -140,18 +140,24 @@ def test_a_removed_key_is_neither_passed_nor_declared(removed: str) -> None:
     assert removed not in _primer_env()
 
 
-def test_egress_is_the_channels_in_transition_alone() -> None:
-    """egress holds the channels in transition and nothing else. It held
-    the CIMD hosts of velo's OAuth server (claude.ai, chatgpt.com) until
-    BE-325: the AI clients' documents are fetched by comms-auth now, the
-    hosts its own business. BE-284: Telegram's sign-in host left with the
-    sign-in -- comms' login module reaches Telegram, velo does not."""
+def test_egress_is_zoom_in_transition_and_the_api_of_meet() -> None:
+    """egress holds the channels in transition and meet's API, nothing
+    else. It held the CIMD hosts of velo's OAuth server (claude.ai,
+    chatgpt.com) until BE-325: the AI clients' documents are fetched by
+    comms-auth now, the hosts its own business. BE-284: Telegram's sign-in
+    host left with the sign-in -- comms' login module reaches Telegram, velo
+    does not. "The channels in transition alone" was right until BE-372:
+    velo's backend calls meet's API (meet/client.py), a product on a server
+    of its own, under the option meet -- a row for good (DM-349, machine
+    v0.1.33), not in transition; Zoom's two stay as they were."""
     entries = yaml.safe_load(PRIMER.read_text(encoding="utf-8"))["egress"]
     when = {e["host"]: tuple(e["when"]) for e in entries}
     assert when == {
         "zoom.us": ("zoom",),
         "api.zoom.us": ("zoom",),
+        "api.zzzz.stream": ("meet",),
     }
+    assert len(entries) == len(when)
 
 
 # -- languages (BE-196, protocol 5.2.2) ----------------------------------------
