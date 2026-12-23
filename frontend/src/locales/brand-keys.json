@@ -213,6 +213,9 @@
     "user.screens.practiceClosed.students",
     "user.screens.practiceClosed.group",
     "console.masters.invites.expired",
-    "console.masters.invites.until"
+    "console.masters.invites.until",
+    "console.practices.detail.lateChanges.title",
+    "console.practices.detail.lateChanges.cancelled",
+    "console.practices.detail.lateChanges.moved"
   ]
 }

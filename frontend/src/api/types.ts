@@ -303,6 +303,7 @@ export type {
   DistinctTagsResponse,
   GroupInviteResponse,
   LateChangeConfirmation,
+  LateChangeItem,
   MasterCancelPracticeRequest,
   GroupListItem,
   GroupListResponse,
