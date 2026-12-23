@@ -25,6 +25,7 @@ import { ref } from 'vue'
 import { getPractice } from '@/api/practices'
 import { isGoneError } from '@/api/client'
 import { extractApiError } from '@/composables/useApiError'
+import { closedPracticeOf, type ClosedPractice } from '@/utils/closedPractice'
 import { useQueryCache, type QueryCache } from '@pinia/colada'
 import { keys } from '@/composables/queries/keys'
 import { practiceDetailQuery } from '@/composables/queries/practices'
@@ -95,6 +96,8 @@ export const usePracticesStore = defineStore('practices', () => {
   const selectedError = ref<string | null>(null)
   /** The failure is a 404/403: the practice is gone, a retry cannot help (FE-242). */
   const selectedGone = ref(false)
+  /** Gone because it is closed to this viewer, when the server says whose it is (FE-447). */
+  const selectedClosed = ref<ClosedPractice | null>(null)
 
   /**
    * Tracks the ID of the most recently requested practice.
@@ -124,6 +127,7 @@ export const usePracticesStore = defineStore('practices', () => {
     selectedLoading.value = !known
     selectedError.value = null
     selectedGone.value = false
+    selectedClosed.value = null
     try {
       const result = await getPractice(id)
       // The session ended meanwhile ($reset cleared the fetch id): the answer
@@ -142,6 +146,7 @@ export const usePracticesStore = defineStore('practices', () => {
       if (_currentFetchId === id && (!known || isGoneError(e))) {
         selectedError.value = extractApiError(e, t('storeErrors.practices.selected'))
         selectedGone.value = isGoneError(e)
+        selectedClosed.value = closedPracticeOf(e)
         selected.value = null
       }
     } finally {
@@ -164,6 +169,7 @@ export const usePracticesStore = defineStore('practices', () => {
       selectedLoading.value = false
       selectedError.value = null
       selectedGone.value = false
+      selectedClosed.value = null
       return Promise.resolve()
     }
     return fetchPractice(id)
@@ -173,6 +179,7 @@ export const usePracticesStore = defineStore('practices', () => {
     selected.value = null
     selectedError.value = null
     selectedGone.value = false
+    selectedClosed.value = null
   }
 
   /** Back to the initial state at the account boundary (platform/session.ts).
@@ -183,6 +190,7 @@ export const usePracticesStore = defineStore('practices', () => {
     selectedLoading.value = false
     selectedError.value = null
     selectedGone.value = false
+    selectedClosed.value = null
   }
 
   return {
@@ -190,6 +198,7 @@ export const usePracticesStore = defineStore('practices', () => {
     selectedLoading,
     selectedError,
     selectedGone,
+    selectedClosed,
     fetchPractice,
     openPractice,
     clearSelected,

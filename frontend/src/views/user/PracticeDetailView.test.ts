@@ -41,6 +41,7 @@ import * as oneOnOneApi from '@/api/oneOnOne'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import PracticeDetailView from '@/views/user/PracticeDetailView.vue'
+import type { ClosedPractice } from '@/utils/closedPractice'
 import type {
   BookingWithPracticeResponse,
   OneOnOneRequestResponse,
@@ -84,7 +85,14 @@ const practicesState = shallowReactive<{
   selectedLoading: boolean
   selectedError: string | null
   selectedGone: boolean
-}>({ selected: null, selectedLoading: false, selectedError: null, selectedGone: false })
+  selectedClosed: ClosedPractice | null
+}>({
+  selected: null,
+  selectedLoading: false,
+  selectedError: null,
+  selectedGone: false,
+  selectedClosed: null,
+})
 const fetchPractice = vi.fn()
 const openPractice = vi.fn()
 const clearSelected = vi.fn()
@@ -101,6 +109,9 @@ vi.mock('@/stores/practices', () => ({
     },
     get selectedGone() {
       return practicesState.selectedGone
+    },
+    get selectedClosed() {
+      return practicesState.selectedClosed
     },
     fetchPractice,
     openPractice,
@@ -368,6 +379,7 @@ beforeEach(() => {
   practicesState.selectedLoading = false
   practicesState.selectedError = null
   practicesState.selectedGone = false
+  practicesState.selectedClosed = null
   bookingsState.bookings = []
   bookingPages.hasMore = false
   loadMoreBookings.mockReset()
@@ -438,6 +450,28 @@ describe('PracticeDetailView', () => {
       onTestFinished(() => window.history.replaceState(null, ''))
       button('Назад')?.click()
       expect(back).toHaveBeenCalled()
+    })
+
+    // The words live in the brand packages: with no package the key shows.
+    it('closed, and the server says whose: the explanation, the message to the master, Back (FE-447)', async () => {
+      practicesState.selected = null
+      practicesState.selectedError = 'Only for students'
+      practicesState.selectedGone = true
+      practicesState.selectedClosed = {
+        audience: 'students',
+        masterId: 'master_1',
+        masterName: 'Анна',
+      }
+      mount()
+      await vi.waitFor(() => expect(text()).toContain('user.screens.practiceClosed.students'))
+
+      expect(text()).not.toContain('Страница недоступна')
+      expect(host?.querySelector('[data-testid="screen-error"]')).toBeNull()
+      expect(button('Назад')).toBeDefined()
+      button('Написать сообщение')?.click()
+      await flush()
+      const composer = Array.from(document.body.querySelectorAll('.send-msg')).at(-1)
+      expect(composer?.textContent).toContain('Анна')
     })
 
     it('network failure: a load error with Retry, not "not found" (FE-242)', async () => {
