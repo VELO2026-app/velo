@@ -245,9 +245,7 @@
              it keeps working after a reschedule, because it names the
              practice, never the meeting. -->
         <div v-if="publicLink" class="pd-shared-link">
-          <span class="pd-shared-link__label">{{
-            t('masterScreens.masterPracticeDetail.shareLinkHint')
-          }}</span>
+          <span class="pd-shared-link__label">{{ practiceLinkHint(practice) }}</span>
           <VButton size="sm" variant="outline" :loading="copyingShared" @click="onCopySharedLink">
             {{ t('masterScreens.masterPracticeDetail.copy') }}
           </VButton>
@@ -565,7 +563,7 @@ import type {
   PracticeDetailZoom,
 } from '@/components/masterWeb/MasterWebPracticeDetail.vue'
 import { formatDateShort, formatTime } from '@/utils/format'
-import { practiceShareMessage } from '@/utils/shareMessage'
+import { practiceLinkHint, practiceShareMessage } from '@/utils/shareMessage'
 import { useToast } from '@/composables/useToast'
 import { useMasterZoomEntry } from '@/composables/useMasterZoomEntry'
 import MoveToZoomDialog from '@/components/shared/MoveToZoomDialog.vue'

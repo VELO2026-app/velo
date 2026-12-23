@@ -764,6 +764,25 @@ describe('MasterPracticeDetailView', () => {
       expect(toastError).toHaveBeenCalledWith('Не удалось скопировать сообщение')
       expect(toastSuccess).not.toHaveBeenCalled()
     })
+
+    it('FE-503, FE-504: a practice for the own people has its own hint and is copied without its title', async () => {
+      vi.mocked(practicesApi.getPractice).mockResolvedValue({
+        ...withPublicLink(practice(), 'https://velo.link/z/EREREStERERM0RETURVVVQ'),
+        link_access: 'own',
+      })
+      mount()
+      await flush()
+
+      expect(host?.querySelector('.pd-shared-link__label')?.textContent).toBe(
+        'masterScreens.masterPracticeDetail.shareLinkHintOwn',
+      )
+      host?.querySelector<HTMLElement>('.pd-shared-link button')?.click()
+      await flush()
+
+      expect(writeText).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/^masterScreens\.shareMessage\.ownTitle\n/),
+      )
+    })
   })
 
   describe('a personal practice (FE-444)', () => {
