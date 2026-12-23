@@ -656,6 +656,93 @@ describe('MasterApplyView', () => {
       expect(acceptBox().getAttribute('aria-checked')).toBe('false')
     })
 
+    it('a name cleared while the consent is being recorded keeps step 1', async () => {
+      const answer = pending<undefined>()
+      vi.mocked(legalApi.acceptLegalDocuments).mockImplementation(async (body) => {
+        await answer.promise
+        return record(body)
+      })
+      await ticked()
+      nextBtn().click()
+      await flush()
+      setValue(inputByLabel('Имя Фамилия'), ' ')
+      answer.resolve(undefined)
+      await flush()
+
+      expect(stepTitle()).toBe('Шаг 1: Профиль *')
+      expect(inputErrorText('Имя Фамилия')).not.toBe('')
+
+      setValue(inputByLabel('Имя Фамилия'), 'Анна')
+      nextBtn().click()
+      await flush()
+      expect(stepTitle()).toBe('Шаг 2: Опыт *')
+      expect(legalApi.acceptLegalDocuments).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['submit', () => submitBtn()],
+      ['skip', () => skipBtn()],
+    ])('%s finds a new version by itself, with no return to the app', async (_what, button) => {
+      mount()
+      await flush()
+      await fillStep1()
+      await fillStep2()
+      consentBox().click()
+      await flush()
+      vi.mocked(legalFiles.getLegalDocuments).mockResolvedValue([legalDocument('2.0')])
+
+      button().click()
+      await flush()
+
+      expect(mastersApi.applyMaster).not.toHaveBeenCalled()
+      expect(stepTitle()).toBe('Шаг 1: Профиль *')
+      expect(acceptBox().getAttribute('aria-checked')).toBe('false')
+      expect(host?.textContent).toContain('legal.consent.updated')
+    })
+
+    it('documents that cannot be read at the submit send nothing; the next press does', async () => {
+      mount()
+      await flush()
+      await fillStep1()
+      await fillStep2()
+      consentBox().click()
+      await flush()
+      vi.mocked(legalFiles.getLegalDocuments).mockRejectedValueOnce(new Error('offline'))
+
+      submitBtn().click()
+      await flush()
+      expect(mastersApi.applyMaster).not.toHaveBeenCalled()
+      expect(toastError).toHaveBeenCalledTimes(1)
+      expect(stepTitle()).toBe('Шаг 3: Документы *')
+
+      submitBtn().click()
+      await flush()
+      expect(mastersApi.applyMaster).toHaveBeenCalledTimes(1)
+    })
+
+    it('sends what was checked at the press, not an edit made while the documents are read', async () => {
+      mount()
+      await flush()
+      await fillStep1()
+      await fillStep2()
+      consentBox().click()
+      await flush()
+      const list = pending<legalFiles.LegalDocument[]>()
+      vi.mocked(legalFiles.getLegalDocuments).mockImplementationOnce(() => list.promise)
+
+      submitBtn().click()
+      await flush()
+      headerBackBtn().click()
+      await flush()
+      setValue(bioField(), '')
+      list.resolve([legalDocument()])
+      await flush()
+
+      expect(vi.mocked(mastersApi.applyMaster).mock.calls[0]?.[0].experience.bio).toBe(
+        'Практикую 5 лет, веду группы для начинающих.',
+      )
+    })
+
     it.each([
       ['submit', () => submitBtn()],
       ['skip', () => skipBtn()],

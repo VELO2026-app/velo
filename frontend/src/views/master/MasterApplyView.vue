@@ -31,9 +31,10 @@
   THE LEGAL DOCUMENTS (FE-196; Figma 5120:11022, DSGN-30): the master's own set,
   LegalConsentBlock. The consent is recorded on step 1's button, after the
   fields are valid, and step 2 opens on the server's answer. No documents or no
-  answer -- no way on (platform/legal.ts). A version that comes later in the form
-  brings the applicant back to step 1 at the submit: the server does not hold an
-  application without the consent, this screen does.
+  answer -- no way on (platform/legal.ts). The submit reads the documents again:
+  a version that came later in the form brings the applicant back to step 1, and
+  a failed read sends nothing. The server does not hold an application without
+  the consent, this screen does.
 
   All other data is sent as one POST /api/v1/masters/apply on step-3 submit
   (the uploaded documents go with it on the server, the request names none). On
@@ -312,7 +313,7 @@ import { IconFile } from '@/components/icons'
 import { useToast } from '@/composables/useToast'
 import { applyMaster } from '@/api/masters'
 import type { AcceptedDocument } from '@/api/legal'
-import type { MasterDocumentResponse } from '@/api/types'
+import type { MasterApplyRequest, MasterDocumentResponse } from '@/api/types'
 import { extractApiError } from '@/composables/useApiError'
 import { ApiResponseError } from '@/api/client'
 import { useAppSettings } from '@/composables/queries/appSettings'
@@ -322,7 +323,11 @@ import EducationDocuments from '@/components/shared/EducationDocuments.vue'
 import LegalConsentBlock from '@/components/shared/LegalConsentBlock.vue'
 import MethodTaxonomyPicker from '@/components/shared/MethodTaxonomyPicker.vue'
 import LoadErrorState from '@/components/shared/LoadErrorState.vue'
-import { useAcceptLegalDocuments, useLegalSetAccepted } from '@/composables/queries/legal'
+import {
+  readLegalDocumentsNow,
+  useAcceptLegalDocuments,
+  useLegalSetAccepted,
+} from '@/composables/queries/legal'
 import { useTopics } from '@/composables/queries/topics'
 import { loadMasterProfile } from '@/composables/queries/master'
 import { useQueryCache } from '@pinia/colada'
@@ -535,20 +540,26 @@ function onBack(): void {
 }
 
 // -- Step 1 validation and advance --
-async function goToStep2(): Promise<void> {
-  if (savingConsent.value) return
+/** The fields of step 1; the first invalid one says so. */
+function profileValid(): boolean {
   errors.display_name = ''
   errors.gender = ''
-  errors.legal = ''
-  consentFailed.value = false
   if (!form.display_name.trim()) {
     errors.display_name = t('masterScreens.masterApply.validation.enterName')
-    return
+    return false
   }
   if (genderAsked.value && !gender.value) {
     errors.gender = t('masterScreens.masterApply.validation.chooseGender')
-    return
+    return false
   }
+  return true
+}
+
+async function goToStep2(): Promise<void> {
+  if (savingConsent.value) return
+  errors.legal = ''
+  consentFailed.value = false
+  if (!profileValid()) return
   if (!acceptedDocuments.value) {
     errors.legal = t('masterScreens.masterApply.legal.required')
     return
@@ -566,6 +577,8 @@ async function goToStep2(): Promise<void> {
     }
     // Not recorded; or a new version came meanwhile, and the block asks again.
     if (!consentRecorded.value) return
+    // The fields stayed open while the consent was on its way.
+    if (!profileValid()) return
   }
   step.value = 2
 }
@@ -627,29 +640,32 @@ async function submit(skipDocuments = false): Promise<void> {
     errors.docs = t('masterScreens.masterApply.validation.consentRequired')
     return
   }
-  // A version of the legal documents came after step 1: the block there says so.
-  if (!consentRecorded.value) {
-    step.value = 1
-    return
+  // What was checked is what is sent: the form stays open during the requests.
+  const application: MasterApplyRequest = {
+    profile: {
+      display_name: form.display_name.trim(),
+      email: form.email.trim() || null,
+      phone: form.phone.trim() || null,
+      ...(genderAsked.value && gender.value ? { gender: gender.value } : {}),
+    },
+    experience: {
+      methods: [...methods.value],
+      languages: selectedLanguages.value,
+      experience_years: experienceYears.value,
+      bio: form.bio.trim() || null,
+      ...(selectedTopics.value.length > 0 ? { topic_ids: selectedTopics.value } : {}),
+    },
   }
 
   submitting.value = true
   try {
-    const res = await applyMaster({
-      profile: {
-        display_name: form.display_name.trim(),
-        email: form.email.trim() || null,
-        phone: form.phone.trim() || null,
-        ...(genderAsked.value && gender.value ? { gender: gender.value } : {}),
-      },
-      experience: {
-        methods: methods.value,
-        languages: selectedLanguages.value,
-        experience_years: experienceYears.value,
-        bio: form.bio.trim() || null,
-        ...(selectedTopics.value.length > 0 ? { topic_ids: selectedTopics.value } : {}),
-      },
-    })
+    await readLegalDocumentsNow(queryCache)
+    // A version of the legal documents came after step 1: the block there says so.
+    if (!consentRecorded.value) {
+      step.value = 1
+      return
+    }
+    const res = await applyMaster(application)
 
     if (res.status === 'verified') {
       // Self-provision (PROMPT №307): a no-profile role='master' account (an
