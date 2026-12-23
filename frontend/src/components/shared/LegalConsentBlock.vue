@@ -315,7 +315,7 @@ defineExpose({
 .legal-consent__accept {
   display: flex;
   align-items: center;
-  min-height: var(--velo-size-48);
+  min-height: var(--space-10);
   padding: 0 var(--space-3);
 }
 
