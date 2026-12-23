@@ -38,10 +38,14 @@ async function fetchOverrides(
   locale: string,
   fetchImpl: typeof fetch,
 ): Promise<Record<string, unknown> | null> {
+  // Not AbortSignal.timeout: older iOS webviews do not have it (launch.ts), and
+  // the instance would start there without its words.
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), INSTANCE_TEXTS_TIMEOUT_MS)
   try {
     const response = await fetchImpl(`${INSTANCE_TEXTS_URL}${locale}.json`, {
       cache: 'no-store',
-      signal: AbortSignal.timeout(INSTANCE_TEXTS_TIMEOUT_MS),
+      signal: controller.signal,
     })
     if (!response.ok) return null
     if (!(response.headers.get('content-type') ?? '').includes('application/json')) return null
@@ -49,6 +53,8 @@ async function fetchOverrides(
     return isMessages(body) ? body : null
   } catch {
     return null
+  } finally {
+    clearTimeout(timer)
   }
 }
 

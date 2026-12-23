@@ -162,6 +162,15 @@
     "console.companies.invite.change",
     "console.companies.invite.changeConfirm",
     "console.companies.invite.changed",
-    "console.companies.invite.changeFailed"
+    "console.companies.invite.changeFailed",
+    "legal.viewer.label",
+    "legal.viewer.meta",
+    "legal.viewer.sample",
+    "legal.viewer.newVersion",
+    "legal.viewer.newVersionSample",
+    "legal.viewer.failed",
+    "legal.viewer.failedHint",
+    "legal.viewer.unavailable",
+    "legal.viewer.unavailableHint"
   ]
 }
