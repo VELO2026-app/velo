@@ -11,17 +11,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
-import { PiniaColada } from '@pinia/colada'
+import { PiniaColada, useQueryCache } from '@pinia/colada'
 import EmailRegisterForm from '@/views/auth/EmailRegisterForm.vue'
 import { VInput } from '@/components/ui'
 import { loginDestination } from '@/composables/useAuth'
-import { api, ApiResponseError, getAuthToken } from '@/api/client'
+import { api, ApiResponseError, ApiTimeoutError, getAuthToken } from '@/api/client'
+import { CONSENT_TIMEOUT_MS } from '@/stores/auth'
+import { keys } from '@/composables/queries/keys'
 import { coladaOptions } from '@/composables/queries/setup'
 import * as legalFiles from '@/platform/legal'
 
 vi.mock('@/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/client')>()
-  return { ...actual, api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }
+  return { ...actual, api: { ...actual.api, get: vi.fn(), post: vi.fn(), request: vi.fn() } }
 })
 
 vi.mock('@/platform/legal', async (importOriginal) => ({
@@ -55,6 +57,7 @@ beforeEach(() => {
   loginDestination.value = null
   localStorage.clear()
   vi.mocked(api.post).mockReset()
+  vi.mocked(api.request).mockReset().mockResolvedValue({ consents: [] })
   replace = vi.spyOn(window.location, 'replace').mockImplementation(() => {})
   // The wait before a new code runs on the clock; flushPromises keeps its own timer.
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
@@ -102,7 +105,7 @@ const documentsStep = (w: VueWrapper) => w.find('[data-testid="legal-step"]')
 const consentBox = (w: VueWrapper) => w.get('[role="checkbox"]')
 const stepError = (w: VueWrapper) => w.find('.legal-step__error[role="alert"]')
 const goOn = (w: VueWrapper) => w.get('.legal-step__action')
-const consentCalls = () => vi.mocked(api.post).mock.calls.filter((call) => call[0] === CONSENTS)
+const consentCalls = () => vi.mocked(api.request).mock.calls.filter((call) => call[1] === CONSENTS)
 
 /** The details are sent on to the documents, which are accepted; nothing has gone yet. */
 async function acceptDocuments(w: VueWrapper): Promise<void> {
@@ -339,6 +342,33 @@ describe('EmailRegisterForm -- the legal documents', () => {
     expect(api.post).not.toHaveBeenCalled()
   })
 
+  // Minutes over the letter: the cache has let the list go, and the step opens
+  // on a cold one. No list on screen, no button.
+  it('opened again without the list: the button waits for it, the tick is there after', async () => {
+    const w = mountForm()
+    await reachCode(w)
+    const cache = useQueryCache(pinia)
+    for (const entry of cache.getEntries({ key: keys.legal.index() })) cache.remove(entry)
+    let answer!: (documents: legalFiles.LegalDocument[]) => void
+    vi.mocked(legalFiles.getLegalDocuments).mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    )
+
+    await editButton(w).trigger('click')
+    await flushPromises()
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(w.find('[role="checkbox"]').exists()).toBe(false)
+    expect(goOn(w).attributes('disabled')).toBeDefined()
+    await goOn(w).trigger('click')
+    expect(startCalls()).toHaveLength(1)
+
+    answer([TERMS])
+    await flushPromises()
+    expect(consentBox(w).attributes('aria-checked')).toBe('true')
+    expect(goOn(w).attributes('disabled')).toBeUndefined()
+  })
+
   it('says when it takes the whole screen and when it gives it back', async () => {
     const w = mountForm()
     await reachCode(w)
@@ -350,20 +380,27 @@ describe('EmailRegisterForm -- the legal documents', () => {
     await reachCode(w)
     expect(consentCalls()).toHaveLength(0)
     let token: string | null = null
-    vi.mocked(api.post)
-      .mockResolvedValueOnce({ session_token: 'tok_new', user: {} })
-      .mockImplementationOnce(async () => {
-        token = getAuthToken()
-        expect(replace).not.toHaveBeenCalled()
-        return { consents: [] }
-      })
+    vi.mocked(api.post).mockResolvedValueOnce({ session_token: 'tok_new', user: {} })
+    vi.mocked(api.request).mockImplementationOnce(async () => {
+      token = getAuthToken()
+      expect(replace).not.toHaveBeenCalled()
+      return { consents: [] }
+    })
 
     await codeField(w).setValue('123456')
     await w.find('form').trigger('submit')
     await flushPromises()
 
-    expect(consentCalls().map((call) => call[1])).toEqual([
-      { language: 'ru', documents: [{ document: 'terms', version: '1.0' }] },
+    // A short wait of its own: the session is not kept until this one ends.
+    expect(consentCalls()).toEqual([
+      [
+        'POST',
+        CONSENTS,
+        {
+          timeoutMs: CONSENT_TIMEOUT_MS,
+          body: { language: 'ru', documents: [{ document: 'terms', version: '1.0' }] },
+        },
+      ],
     ])
     expect(token).toBe('tok_new')
     expect(getAuthToken()).toBeNull()
@@ -373,9 +410,8 @@ describe('EmailRegisterForm -- the legal documents', () => {
   it('a consent that was not recorded does not hold the new account at the spent code', async () => {
     const w = mountForm()
     await reachCode(w)
-    vi.mocked(api.post)
-      .mockResolvedValueOnce({ session_token: 'tok_new', user: {} })
-      .mockRejectedValueOnce(new ApiResponseError(500, 'x', 'server_error'))
+    vi.mocked(api.post).mockResolvedValueOnce({ session_token: 'tok_new', user: {} })
+    vi.mocked(api.request).mockRejectedValueOnce(new ApiTimeoutError(CONSENT_TIMEOUT_MS))
 
     await codeField(w).setValue('123456')
     await w.find('form').trigger('submit')
@@ -418,9 +454,7 @@ describe('EmailRegisterForm -- the code', () => {
     loginDestination.value = '/open/abc'
     const w = mountForm()
     await reachCode(w)
-    vi.mocked(api.post)
-      .mockResolvedValueOnce({ session_token: 'tok_new', user: {} })
-      .mockResolvedValueOnce({ consents: [] })
+    vi.mocked(api.post).mockResolvedValueOnce({ session_token: 'tok_new', user: {} })
 
     await codeField(w).setValue('123456')
     await w.find('form').trigger('submit')

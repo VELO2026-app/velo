@@ -5,8 +5,8 @@
 // WHY THIS FILE EXISTS: a 5-step welcome flow (FE-101 grew the carousel by
 // the birth-date (i18n:auth.onboarding.birth.title) and goals
 // (i18n:auth.onboarding.goals.title) form steps) whose
-// LAST step is also the finish step, with two re-entry guards (`advancing`,
-// `finishArmed`) and a real persistence call (authStore.updateProfile) that
+// LAST step is also the finish step (the goals, or the documents), with two re-entry guards (`advancing`,
+// `goalsArmed`) and a real persistence call (authStore.updateProfile) that
 // must carry the DEVICE timezone plus whatever FE-101 answers were
 // collected. There is no manual timezone step: the zone is auto-detected
 // via Intl, IANA-validated, with a UTC fallback, and stays editable later
@@ -29,12 +29,12 @@
 //
 // THE RACE THE GUARD DESCRIBES, PROVEN, NOT JUST READ: onPrimaryAction's
 // non-final branch is fully synchronous UNLESS the step it's entering is the
-// final one, in which case it awaits enterFinalStep(), which itself awaits a
-// bare `Promise.resolve()` between `step.value = FINAL_STEP_INDEX` and
-// `finishArmed.value = true`. Two clicks with NO await between them (SC-17
+// goals one, in which case it awaits enterGoalsStep(), which itself awaits a
+// bare `Promise.resolve()` between `step.value = GOALS_STEP` and
+// `goalsArmed.value = true`. Two clicks with NO await between them (SC-17
 // idiom) land IN that window: click 1 flips the step synchronously then
 // yields at the microtask; click 2 (still the same synchronous script) now
-// reads isFinalStep===true but finishArmed===false and returns a no-op.
+// is on the goals step but reads goalsArmed===false and returns a no-op.
 // Proven by asserting the outcome is "landed on the last step, nothing
 // submitted" -- not by reading the refs (they are not exposed).
 //

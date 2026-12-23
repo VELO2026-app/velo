@@ -73,11 +73,13 @@
 <template>
   <div v-if="step === DOCUMENTS_STEP" class="onboarding">
     <LegalSignUpStep
+      :key="legalStepTry"
       v-model="acceptedDocuments"
       :saving="submitting"
       :error="consentFailed ? t('legal.consent.saveFailed') : ''"
       @back="goBack"
       @submit="acceptAndFinish"
+      @retry="legalStepTry += 1"
     />
   </div>
 
@@ -163,6 +165,7 @@ import { getLocale, t } from '@/locales'
 import { ref, computed, defineAsyncComponent, nextTick, onMounted, watch } from 'vue'
 import { VBackButton, VPaginationDots } from '@/components/ui'
 import { useHorizontalSwipe, type SwipeDirection } from '@/composables/useHorizontalSwipe'
+import LegalStepFailed from '@/components/onboarding/LegalStepFailed.vue'
 import OnboardingDateStep from '@/components/onboarding/OnboardingDateStep.vue'
 import OnboardingGoalStep from '@/components/onboarding/OnboardingGoalStep.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -172,6 +175,7 @@ import { useQuery } from '@pinia/colada'
 import { shownTopicsQuery } from '@/composables/queries/topics'
 import { useAcceptLegalDocuments, useLegalSetAccepted } from '@/composables/queries/legal'
 import { ApiResponseError } from '@/api/client'
+import { dropWarmupChunkError } from '@/platform/chunk-reload'
 import { SKIN_IMAGE } from '@/utils/skinAssets'
 import { detectDeviceTimezone } from '@/utils/deviceTimezone'
 import type { UserUpdate } from '@/api/types'
@@ -179,7 +183,12 @@ import type { AcceptedDocument } from '@/api/legal'
 
 // FE-195: this view is in the startup bundle; the reader of the documents is not.
 const loadLegalStep = () => import('@/components/onboarding/LegalSignUpStep.vue')
-const LegalSignUpStep = defineAsyncComponent(loadLegalStep)
+const LegalSignUpStep = defineAsyncComponent({
+  loader: loadLegalStep,
+  errorComponent: LegalStepFailed,
+})
+// A new mount asks for the code again.
+const legalStepTry = ref(0)
 
 const emit = defineEmits<{
   /** Onboarding finished; the flag is already persisted. */
@@ -223,9 +232,10 @@ const documentsAccepted = useLegalSetAccepted('user')
 const acceptedDocuments = ref<AcceptedDocument[] | null>(null)
 const consentFailed = ref(false)
 const { mutateAsync: recordConsent } = useAcceptLegalDocuments()
-// Its code comes while the person is on the slides; a failure is met at the step.
+// Its code comes while the person is on the slides. A warm-up: a failure must not
+// reload the page under the answers, and the step asks for its code again.
 onMounted(() => {
-  loadLegalStep().catch(() => {})
+  loadLegalStep().catch(dropWarmupChunkError)
 })
 
 const isFinalStep = computed(() => step.value === GOALS_STEP && documentsAccepted.value)
