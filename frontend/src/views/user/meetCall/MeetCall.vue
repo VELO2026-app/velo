@@ -20,6 +20,9 @@
   for it himself from the settings and from the end screen; the others see the
   end screen turn into the way to Zoom.
 
+  The host also has a timer in the header (MeetTimer, FE-517): it is theirs
+  alone, nothing of it goes to the others.
+
   Emits `close`: `attended` says whether the person was in the call, the
   practice screen decides where they go next. Emits `zoom` when they go on to
   Zoom: with the host's own way in when it was he who moved the session.
@@ -52,6 +55,7 @@
             }}
           </p>
         </div>
+        <MeetTimer v-if="isHost && place === 'stage'" :speaker-id="media.speakerId.value" />
       </header>
 
       <Transition name="meet-note">
@@ -206,6 +210,7 @@ import MeetEnd from './MeetEnd.vue'
 import MeetLobby from './MeetLobby.vue'
 import MeetSink from './MeetSink.vue'
 import MeetStage from './MeetStage.vue'
+import MeetTimer from './MeetTimer.vue'
 
 const props = defineProps<{
   practiceId: string

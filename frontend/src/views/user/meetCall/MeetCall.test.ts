@@ -43,6 +43,7 @@ const media = {
   camera: kind(),
   picture: ref(null),
   devices: ref({ mic: [], camera: [], speaker: [] }),
+  speakerId: ref('default'),
   tracks: () => [],
   open: () => Promise.resolve(),
   reopen: () => Promise.resolve(),
@@ -301,5 +302,23 @@ describe('MeetCall: the session may go on in Zoom', () => {
     expect(byId('meet-note')?.textContent).not.toContain(WORDS)
     await go('unavailable')
     expect(byId('meet-move')).toBeNull()
+  })
+})
+
+describe('MeetCall: the host has a timer (FE-517)', () => {
+  it('on the stage, through a lost connection, and neither before it nor after', async () => {
+    await mount(true)
+    expect(byId('meet-timer')).not.toBeNull()
+    await go('reconnecting')
+    expect(byId('meet-timer')).not.toBeNull()
+    await go('idle')
+    expect(byId('meet-timer')).toBeNull()
+    await go('ended')
+    expect(byId('meet-timer')).toBeNull()
+  })
+
+  it('a participant has none', async () => {
+    await mount(false)
+    expect(byId('meet-timer')).toBeNull()
   })
 })
