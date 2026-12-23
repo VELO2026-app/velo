@@ -346,8 +346,7 @@
         "male": "Man"
       },
       "step1": {
-        "title": "Step 1: Profile ",
-        "privacyConsent": "I accept the Terms of Use and have read the Privacy Policy"
+        "title": "Step 1: Profile "
       },
       "step2": {
         "title": "Step 2: Experience "
@@ -372,7 +371,6 @@
       "validation": {
         "enterName": "Please enter your first and last name",
         "chooseGender": "Choose a gender",
-        "acceptTerms": "You must accept the terms of use",
         "chooseDirection": "Choose at least one direction",
         "chooseTopic": "Choose at least one topic",
         "topicsChanged": "The list of topics has changed. Check your choice",
