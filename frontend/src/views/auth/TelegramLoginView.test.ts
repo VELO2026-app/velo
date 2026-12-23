@@ -9,19 +9,44 @@
 // =============================================================================
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { flushPromises, mount } from '@vue/test-utils'
-import { createPinia, setActivePinia } from 'pinia'
+import { flushPromises, mount as mountComponent } from '@vue/test-utils'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
+import { PiniaColada } from '@pinia/colada'
 import TelegramLoginView from '@/views/auth/TelegramLoginView.vue'
 import { loginDestination, loginNotice, type LoginNotice } from '@/composables/useAuth'
 import { api, ApiResponseError } from '@/api/client'
 import { LOGIN_MARK_KEY } from '@/platform/browser-login'
 import { applyInstanceConfig } from '@/platform/instance'
+import { coladaOptions } from '@/composables/queries/setup'
 
 // The real auth store; only the network and the page change are stand-ins.
 vi.mock('@/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/client')>()
   return { ...actual, api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }
 })
+
+// One document in force, for the sign-up's documents step (FE-195).
+vi.mock('@/platform/legal', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/platform/legal')>()),
+  getLegalDocuments: async () => [
+    {
+      id: 'terms',
+      set: 'user',
+      version: '1.0',
+      effective_from: '2026-12-01',
+      title: { ru: 'Terms', uk: 'Terms', en: 'Terms' },
+    },
+  ],
+}))
+
+let pinia: Pinia
+
+function mount(component: typeof TelegramLoginView, options: { attachTo?: HTMLElement } = {}) {
+  return mountComponent(component, {
+    ...options,
+    global: { plugins: [pinia, [PiniaColada, coladaOptions]] },
+  })
+}
 
 const START = '/api/v1/auth/telegram/browser/start'
 
@@ -48,7 +73,8 @@ function button(w: ReturnType<typeof mount>) {
 }
 
 beforeEach(() => {
-  setActivePinia(createPinia())
+  pinia = createPinia()
+  setActivePinia(pinia)
   loginNotice.value = null
   loginDestination.value = null
   localStorage.clear()
@@ -127,6 +153,34 @@ describe('TelegramLoginView', () => {
       await formsLoaded()
     }
 
+    /** The sign-up's details are sent, its documents accepted: the letter goes. */
+    async function passDocuments(w: ReturnType<typeof mount>): Promise<void> {
+      await w.find('form').trigger('submit')
+      await flushPromises()
+      await w.get('[role="checkbox"]').trigger('click')
+      await w.get('.legal-step__action').trigger('click')
+      await flushPromises()
+    }
+
+    it('the sign-up documents take the whole screen: no logo, no other ways in, until back (FE-195)', async () => {
+      const w = await openWay(['Войти по почте', 'Регистрация'])
+      await w.find('input[autocomplete="given-name"]').setValue('Anna')
+      await w.find('input[type="email"]').setValue('anna@example.test')
+      await w.find('input[type="password"]').setValue('long enough secret')
+      await w.find('form').trigger('submit')
+      await flushPromises()
+
+      expect(w.find('[data-testid="legal-step"]').exists()).toBe(true)
+      expect(w.find('.login__logo').exists()).toBe(false)
+      expect(w.find('.login__switches').exists()).toBe(false)
+
+      await w.get('.legal-step__bar button').trigger('click')
+      await flushPromises()
+      expect(w.find('.login__logo').exists()).toBe(true)
+      expect(w.find('.login__switches').exists()).toBe(true)
+      w.unmount()
+    })
+
     const startsOf = (path: string) =>
       vi.mocked(api.post).mock.calls.filter((call) => call[0] === path)
 
@@ -136,8 +190,7 @@ describe('TelegramLoginView', () => {
       await w.find('input[autocomplete="given-name"]').setValue('Anna')
       await w.find('input[type="email"]').setValue('anna@example.test')
       await w.find('input[type="password"]').setValue('long enough secret')
-      await w.find('form').trigger('submit')
-      await flushPromises()
+      await passDocuments(w)
       await w.find('input[name="one-time-code"]').setValue('1234')
 
       await go(w, 'Войти по почте')
@@ -237,8 +290,7 @@ describe('TelegramLoginView', () => {
       await w.find('input[autocomplete="given-name"]').setValue('Anna')
       await w.find('input[type="email"]').setValue('anna@example.test')
       await w.find('input[type="password"]').setValue('long enough secret')
-      await w.find('form').trigger('submit')
-      await flushPromises()
+      await passDocuments(w)
 
       await go(w, 'Войти через Telegram')
       await go(w, 'Войти по почте')
