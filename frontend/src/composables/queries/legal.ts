@@ -30,7 +30,8 @@ export const legalDocumentsQuery = defineQueryOptions({
 
 /** What a screen reads of the documents in force. */
 export interface LegalDocuments extends ScreenQueryState {
-  /** Both sets, in the brand's order; undefined until the first answer. */
+  /** Both sets, in the brand's order; undefined until the first answer. An empty
+   *  list is no leave to go on past a consent (platform/legal.ts). */
   documents: ComputedRef<LegalDocument[] | undefined>
   /** Ask again now. Never rejects: a failure lands on the entry. */
   reload: () => Promise<void>

@@ -11,7 +11,8 @@
 // Two rules of its own:
 //   - an ordered item keeps the number it was written with. CommonMark counts
 //     from the first one, and "see clause 7" would then point elsewhere;
-//   - only https: and mailto: links open. Any other keeps its words.
+//   - only https: and mailto: links open. Any other keeps its words, and an
+//     http: or tel: one has its address printed after them.
 //
 // No lookbehind in the patterns: iOS before 16.4 fails to parse the module.
 // =============================================================================
@@ -36,7 +37,14 @@ const LINK =
   /\[((?:\\.|[^[\]\\])+)\]\([ \t]*([^\s()]+(?:\([^\s()]*\)[^\s()]*)*)(?:[ \t]+"[^"]*")?[ \t]*\)/y
 const PUNCTUATION = /[!-/:-@[-`{-~]/
 const WORD = /[\p{L}\p{N}]/u
+const DIGIT = /\p{N}/u
+const SPACE = /\s/
+const DASH = /\p{Pd}/u
+const QUOTATION = /["'\u201c]/
+const OPENING = /[\p{Ps}\p{Pi}]/u
+const ENDING = /[\p{Pe}\p{Pf}.,:;!?/|]/u
 const ALLOWED_URL = /^(?:https:\/\/|mailto:)/i
+const PRINTED_URL = /^(?:http:\/\/|tel:)/i
 
 const indentOf = (line: string): number => line.length - line.trimStart().length
 
@@ -48,9 +56,42 @@ function interrupts(line: string): boolean {
   return item !== null && Boolean(item[4]) && (item[3] === undefined || Number(item[3]) === 1)
 }
 
+/** A run of one emphasis character: its length, and whether it may open or close one. */
+interface Marks {
+  length: number
+  opens: boolean
+  closes: boolean
+}
+
+/**
+ * Read the run of `*` or `_` at `at`.
+ *
+ * @remarks
+ * CommonMark's rule of what stands beside the run, made stricter where a legal
+ * text has the character for itself: a mark inside a word, a footnote star
+ * ("price*, term*"), a blank to fill in ("__.__.20__") stay as written. A
+ * doubtful mark shown is better than one lost.
+ */
+function marksAt(text: string, at: number): Marks {
+  const char = text.charAt(at)
+  let length = 1
+  while (text[at + length] === char) length += 1
+  const before = text[at - 1] ?? ' '
+  const after = text[at + length] ?? ' '
+  const opens = !WORD.test(before) && !SPACE.test(after) && !ENDING.test(after)
+  const closes = !WORD.test(after) && !SPACE.test(before) && !OPENING.test(before)
+  if (char === '*') return { length, opens, closes }
+  const blank = length > 3
+  const quoted = QUOTATION.test(after) && !SPACE.test(before)
+  return {
+    length,
+    opens: opens && !blank && !quoted && !DASH.test(after),
+    closes: closes && !blank && !DIGIT.test(before),
+  }
+}
+
 /** Where the emphasis opened before `from` closes; -1 when it does not. */
 function closing(text: string, from: number, mark: string): number {
-  if (!text[from] || /\s/.test(text[from])) return -1
   const char = mark.charAt(0)
   let at = from
   while (at < text.length) {
@@ -62,14 +103,12 @@ function closing(text: string, from: number, mark: string): number {
       at += 1
       continue
     }
-    let run = 1
-    while (text[at + run] === char) run += 1
+    const { length, closes } = marksAt(text, at)
     // The inner mark of ***both*** closes first.
-    const end = at + run - mark.length
-    const fits = mark.length === 2 ? run >= 2 : run !== 2
-    const inWord = char === '_' && WORD.test(text[at + run] ?? '')
-    if (fits && end > from && !/\s/.test(text[at - 1] ?? '') && !inWord) return end
-    at += run
+    const end = at + length - mark.length
+    const fits = mark.length === 2 ? length >= 2 : length !== 2
+    if (fits && closes && end > from) return end
+    at += length
   }
   return -1
 }
@@ -77,6 +116,8 @@ function closing(text: string, from: number, mark: string): number {
 function inline(text: string, options: MarkdownOptions): Inline[] {
   const out: Inline[] = []
   let plain = ''
+  // The marks nothing closes from here on: not looked for again.
+  const unclosed = new Set<string>()
   const push = (node: VNode): void => {
     if (plain) out.push(plain)
     plain = ''
@@ -107,14 +148,24 @@ function inline(text: string, options: MarkdownOptions): Inline[] {
         continue
       }
       const words = inline(label, options)
-      push(ALLOWED_URL.test(url) ? link(url, words, options) : h('span', words))
+      push(
+        ALLOWED_URL.test(url)
+          ? link(url, words, options)
+          : h('span', [...words, printed(url, label)]),
+      )
       at += whole.length
     } else if (char === '*' || char === '_') {
-      const mark = next === char ? char + char : char
+      const { length, opens } = marksAt(text, at)
+      if (!opens) {
+        plain += char.repeat(length)
+        at += length
+        continue
+      }
+      const mark = length > 1 ? char + char : char
       const from = at + mark.length
-      const inWord = char === '_' && WORD.test(text[at - 1] ?? '')
-      const end = inWord ? -1 : closing(text, from, mark)
+      const end = unclosed.has(mark) ? -1 : closing(text, from, mark)
       if (end < 0) {
+        unclosed.add(mark)
         plain += mark
         at = from
       } else {
@@ -128,6 +179,14 @@ function inline(text: string, options: MarkdownOptions): Inline[] {
   }
   if (plain) out.push(plain)
   return out
+}
+
+/** The address of a link that does not open, unless its words already say it. */
+function printed(url: string, label: string): string {
+  if (!PRINTED_URL.test(url)) return ''
+  const address = url.replace(/^tel:/i, '')
+  const bare = (value: string): string => value.replace(/^http:\/\/|\/$|[\s()-]/gi, '')
+  return bare(label).includes(bare(address)) ? '' : ` (${address})`
 }
 
 function link(url: string, words: Inline[], { openLink }: MarkdownOptions): VNode {
@@ -171,7 +230,7 @@ function list(lines: string[], start: number, options: MarkdownOptions): [VNode,
       } else if (indentOf(line) >= base + 2) {
         // The text of "10. " stands four in, a nested list often only two.
         own.push(line.slice(Math.min(indentOf(line), base + (item[2] ?? '').length + 1)))
-      } else if (own.at(-1) !== '' && !ITEM.test(line) && !interrupts(line)) {
+      } else if (own[own.length - 1] !== '' && !ITEM.test(line) && !interrupts(line)) {
         own.push(line)
       } else break
       at += 1

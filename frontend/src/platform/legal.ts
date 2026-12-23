@@ -45,20 +45,25 @@ export class LegalTextMissingError extends Error {
 
 /** Read one file of legal/; null when the server has no such file. */
 async function readFile(file: string): Promise<string | null> {
+  // Not AbortSignal.timeout: older iOS webviews do not have it (platform/launch.ts).
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), LEGAL_TIMEOUT_MS)
   let response: Response
   let body: string
   try {
     // eslint-disable-next-line velo-api/no-headers-outside-api -- a static file of the frontend's own origin: no header, not the API
     response = await fetch(`${LEGAL_URL}${file}`, {
-      signal: AbortSignal.timeout(LEGAL_TIMEOUT_MS),
+      signal: controller.signal,
     })
     body = await response.text()
   } catch {
     throw new ApiNetworkError()
+  } finally {
+    clearTimeout(timer)
   }
   if (response.status === 404) return null
   // A page in place of the file (a captive portal, a dev server's fallback) is
-  // a failed read: taken for "no documents" it would let a person past them.
+  // a failed read, with a retry, and not "there are no documents".
   const isPage = (response.headers.get('content-type') ?? '').includes('text/html')
   if (!response.ok || isPage) {
     throw new ApiResponseError(response.status, `Cannot read ${LEGAL_URL}${file}`)
@@ -81,7 +86,8 @@ function isLegalDocument(value: unknown): value is LegalDocument {
 
 /**
  * The documents in force, both sets, in the brand's order. Empty when the
- * instance's package has none.
+ * instance's package has none or is not mounted: the two answer alike, so an
+ * empty list is no leave to go on past a consent (FE-195, FE-196).
  *
  * @throws ApiNetworkError or ApiResponseError when the index cannot be read; a
  *   broken index is a failed read, never a shorter list.
@@ -106,6 +112,7 @@ export async function getLegalDocuments(): Promise<LegalDocument[]> {
  * The Markdown of one version of a document.
  *
  * @throws LegalTextMissingError when that version is gone or its text is empty.
+ * @throws ApiNetworkError or ApiResponseError when the file cannot be read.
  */
 export async function getLegalText(id: string, version: string, language: string): Promise<string> {
   const file = `${id}/${version}/${language}.md`

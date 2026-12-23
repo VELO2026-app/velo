@@ -3,7 +3,7 @@
 // =============================================================================
 //
 // "There are no documents" and "the documents could not be read" are two
-// answers: a consent screen lets a person past the first one only.
+// answers: the second has a retry. Neither lets a person past a consent.
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -87,5 +87,51 @@ describe('getLegalText', () => {
   it('a page in place of the text is a failed read, not the text', async () => {
     answer('<!doctype html>', 'text/html')
     await expect(getLegalText('terms', '1.0', 'uk')).rejects.toBeInstanceOf(ApiResponseError)
+  })
+
+  it('works where AbortSignal.timeout does not exist (older iOS webviews)', async () => {
+    const own = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout')
+    Object.defineProperty(AbortSignal, 'timeout', { configurable: true, value: undefined })
+    try {
+      answer('Text', 'text/markdown')
+      await expect(getLegalText('terms', '1.0', 'uk')).resolves.toBe('Text')
+    } finally {
+      if (own) Object.defineProperty(AbortSignal, 'timeout', own)
+    }
+  })
+
+  describe('the time a read may take', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    /** Rejects when the reader gives up. */
+    const given = (init?: RequestInit) =>
+      new Promise<never>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+      })
+
+    it.each([
+      ['no answer', (init?: RequestInit) => given(init)],
+      [
+        'an answer whose body stalls',
+        async (init?: RequestInit) => Object.assign(new Response(''), { text: () => given(init) }),
+      ],
+    ])('%s ends as a network error', async (_, stalled) => {
+      fetchMock.mockImplementation((_url, init) => stalled(init))
+      const read = getLegalText('terms', '1.0', 'uk')
+      const failed = expect(read).rejects.toBeInstanceOf(ApiNetworkError)
+      await vi.advanceTimersByTimeAsync(15_000)
+      await failed
+    })
+
+    it('leaves no timer behind', async () => {
+      answer('Text', 'text/markdown')
+      await getLegalText('terms', '1.0', 'uk')
+      expect(vi.getTimerCount()).toBe(0)
+    })
   })
 })

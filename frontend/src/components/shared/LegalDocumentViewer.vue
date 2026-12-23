@@ -16,6 +16,9 @@
   A dialog of the kit (VModal) gives the focus, the inert page, Escape and the
   host's Back; this block covers its box.
 
+  The block of a failed read is the design's own (its icon, its size), hence not
+  LoadErrorState.
+
   A version below 1.0 is a draft (the brand's rule, texts/README.md there): the
   text carries a mark that it is a sample.
 

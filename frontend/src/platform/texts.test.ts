@@ -89,6 +89,28 @@ describe('loadInstanceTexts -- /texts/ui/<locale>.json (FE-133)', () => {
     expect(apply).not.toHaveBeenCalled()
   })
 
+  it('works where AbortSignal.timeout does not exist (older iOS webviews)', async () => {
+    const own = Object.getOwnPropertyDescriptor(AbortSignal, 'timeout')
+    Object.defineProperty(AbortSignal, 'timeout', { configurable: true, value: undefined })
+    try {
+      const words = { common: { save: 'x' } }
+      await loadInstanceTexts((async () => json(words)) as typeof fetch)
+      expect(apply).toHaveBeenCalledWith({ ru: words, en: words, uk: words })
+    } finally {
+      if (own) Object.defineProperty(AbortSignal, 'timeout', own)
+    }
+  })
+
+  it('leaves no timer behind', async () => {
+    vi.useFakeTimers()
+    try {
+      await loadInstanceTexts((async () => json({})) as typeof fetch)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('an overlay that makes applyInstanceOverrides throw is reported, the app starts', async () => {
     apply.mockImplementation(() => {
       throw new RangeError('too deep')

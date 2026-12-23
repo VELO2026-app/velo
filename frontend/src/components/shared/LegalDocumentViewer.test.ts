@@ -157,7 +157,7 @@ describe('LegalDocumentViewer', () => {
   })
 
   it('a retry that fails too brings the notice back', async () => {
-    getLegalText.mockRejectedValue(new ApiNetworkError())
+    getLegalText.mockImplementation(() => Promise.reject(new ApiNetworkError()))
     await open()
     await retry()
     expect(notice()).toBe('legal.viewer.failed')

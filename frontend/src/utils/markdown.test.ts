@@ -38,6 +38,48 @@ describe('renderMarkdown', () => {
     expect(html(source)).toBe(expected)
   })
 
+  it.each([
+    'Price*, term* and order',
+    'The «Basic»*, the «Full»* plan',
+    'Price**, term** and order',
+    '200*300*50 mm',
+    '«____» ________ 20__ y.',
+    '«__» ______ 20__ y.',
+    '"__" ____ and "__" ____',
+    '\u201e__\u201c ____ and \u201e__\u201c ____',
+    '__.__.20__',
+    '__/__/____',
+    '__-__ and x__',
+    'area __sq.m, by 20__ y.',
+    'No. ___ of the ____Seller____',
+    'signed «__ and «__',
+    'price*net, term* and order',
+    '*size: 200*300 mm',
+    '*one * two',
+    '__Date «__»',
+    '____Seller__ signs',
+    '__Seller____ signs',
+  ])('a footnote star and a blank to fill in stay as written: %s', (source) => {
+    expect(html(source)).toBe(`<p>${source}</p>`)
+  })
+
+  it.each([
+    ['**1. Term.** Text', '<strong>1. Term.</strong> Text'],
+    ['(**a**), «*b*»; __c__.', '(<strong>a</strong>), «<em>b</em>»; <strong>c</strong>.'],
+    ['**«Word»** and __"Word"__', '<strong>«Word»</strong> and <strong>"Word"</strong>'],
+    ['**Price*** and *a **b***', '<strong>Price*</strong> and <em>a <strong>b</strong></em>'],
+    ['**not closed and *closed*', '**not closed and <em>closed</em>'],
+  ])('emphasis beside punctuation: %s', (source, expected) => {
+    expect(html(source)).toBe(`<p>${expected}</p>`)
+  })
+
+  it('a run of marks nothing closes takes no time to speak of', () => {
+    const source = '*a '.repeat(16_000).trim()
+    const start = performance.now()
+    expect(html(source)).toBe(`<p>${source}</p>`)
+    expect(performance.now() - start).toBeLessThan(500)
+  })
+
   it('an ordered item keeps the number it was written with', () => {
     expect(html('7. a\n\n9. b')).toBe('<ol><li value="7">a</li><li value="9">b</li></ol>')
   })
@@ -79,8 +121,17 @@ describe('renderMarkdown', () => {
 
   it('a mail link is the browser’s; any other address keeps only its words', () => {
     expect(draw('[mail](mailto:a@b.test)').get('a').attributes('href')).toBe('mailto:a@b.test')
-    for (const url of ['javascript:alert(1)', 'http://a.test', '/admin', 'data:text/html,x']) {
+    for (const url of ['javascript:alert(1)', '/admin', 'data:text/html,x']) {
       expect(html(`[words](${url})`)).toBe('<p><span>words</span></p>')
     }
+  })
+
+  it.each([
+    ['[our site](http://a.test/x)', 'our site (http://a.test/x)'],
+    ['[call us](tel:+380441234567)', 'call us (+380441234567)'],
+    ['[a.test](http://a.test/)', 'a.test'],
+    ['[+380 (44) 123-45-67](tel:+380441234567)', '+380 (44) 123-45-67'],
+  ])('an address that does not open is printed once: %s', (source, expected) => {
+    expect(html(source)).toBe(`<p><span>${expected}</span></p>`)
   })
 })
