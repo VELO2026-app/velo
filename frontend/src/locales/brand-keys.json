@@ -187,6 +187,9 @@
     "legal.signUp.hintEmail",
     "legal.signUp.continue",
     "console.settings.values.field.late_master_change_requires_reason.label",
-    "console.settings.values.field.closed_practice_reveals_master.label"
+    "console.settings.values.field.closed_practice_reveals_master.label",
+    "user.screens.practiceClosed.title",
+    "user.screens.practiceClosed.students",
+    "user.screens.practiceClosed.group"
   ]
 }

@@ -24,10 +24,12 @@
                      the practice
                      (owner decision 12: no guest entry from the app)
         pending / failed / unavailable / cancelled -- honest states
-      A viewer the practice is closed to (its card answers 404 while the
-      answer is guest / pending / failed) gets the explanation
-      (i18n:user.screens.practiceUnavailable.text) in place of all of the
-      above (FE-447).
+      A viewer the practice is closed to (its card answers 403 / 404 while
+      the answer is guest / pending / failed) gets the explanation in place of
+      all of the above (FE-447): whose it is and the way to write to them
+      (i18n:user.screens.practiceClosed.title), or, on a plain 404,
+      i18n:user.screens.practiceUnavailable.text. Until the card has answered
+      such a viewer sees no action at all.
       + Check-in -- the student action, user zone only; hidden once done or
         once the practice has started (FE-49, product decision 2026-11-02 --
         the same decision removed the leave control: it only ever left the
@@ -82,14 +84,14 @@
 
     <!-- Themed direction placeholder until the meeting takes over the page. -->
     <PracticePlaceholder
-      v-if="!closedToViewer"
+      v-if="!cardHidden"
       class="live__video"
       :direction="practice?.direction"
       :title="practice?.title"
     />
 
     <!-- Info card -->
-    <VCard v-if="!closedToViewer" class="live__info">
+    <VCard v-if="!cardHidden" class="live__info">
       <h2 class="live__title">
         {{ practice?.title ?? t('user.screens.practiceLive.titleFallback') }}
       </h2>
@@ -126,8 +128,24 @@
         <VButton size="sm" :loading="resolving" @click="loadEntry">{{ t('common.retry') }}</VButton>
       </VEmptyState>
 
+      <!-- FE-447: who the viewer is here is not known yet -- no action that
+           the next answer would take away. -->
+      <VSkeleton v-else-if="undecided" shape="pill" data-testid="live-undecided" />
+
       <!-- FE-447: the zoom__ link of a closed practice lands here. Explain at
-           once, not after a tap on the way to a card that answers 404. -->
+           once, not after a tap on the way to a card that refuses. -->
+      <VEmptyState
+        v-else-if="closedToViewer && practicesStore.selectedClosed"
+        icon="group"
+        :title="t('user.screens.practiceClosed.title')"
+        :description="closedPracticeText(practicesStore.selectedClosed)"
+      >
+        <WriteToMasterButton
+          :master-id="practicesStore.selectedClosed.masterId"
+          :name="practicesStore.selectedClosed.masterName"
+          variant="primary"
+        />
+      </VEmptyState>
       <VEmptyState
         v-else-if="closedToViewer"
         icon="group"
@@ -295,11 +313,13 @@ import {
 } from '@/platform/zoom-sdk'
 import { useSafeArea } from '@/composables/useSafeArea'
 import { practiceHasEnded } from '@/utils/practiceStatus'
+import { closedPracticeText } from '@/utils/closedPractice'
 import { wentToZoom } from '@/utils/zoomEntryState'
-import { VButton, VBackButton, VCard, VBadge, VEmptyState } from '@/components/ui'
+import { VButton, VBackButton, VCard, VBadge, VEmptyState, VSkeleton } from '@/components/ui'
 import Banner from '@/components/shared/Banner.vue'
 import MoveToZoomDialog from '@/components/shared/MoveToZoomDialog.vue'
 import PracticePlaceholder from '@/components/shared/PracticePlaceholder.vue'
+import WriteToMasterButton from '@/components/shared/WriteToMasterButton.vue'
 import { joinZoomSdk, resolveEntry } from '@/api/practices'
 import { ApiResponseError, isGoneError } from '@/api/client'
 import type { EntryResolveResponse } from '@/api/types'
@@ -409,26 +429,46 @@ const bookingSearch = useBookingSearch(myBookings, () =>
  * person. */
 const canJoin = computed(() => zoomEntry.value?.kind === 'personal')
 
-/**
- * The practice is closed to this viewer: its card answers 404 (BE-374), while
- * GET .../entry, which checks no audience, still answers for a stranger --
- * 'guest', or 'pending' / 'failed' while there is no meeting yet. An answer
- * that carries an entry ('personal', 'host') is never taken away.
- */
-const closedToViewer = computed((): boolean => {
+/** The answers GET .../entry, which checks no audience, gives a stranger too:
+ * 'guest', or 'pending' / 'failed' while there is no meeting yet. */
+const strangerEntry = computed((): boolean => {
   const kind = zoomEntry.value?.kind
-  return (
-    practicesStore.selectedGone && (kind === 'guest' || kind === 'pending' || kind === 'failed')
-  )
+  return kind === 'guest' || kind === 'pending' || kind === 'failed'
 })
 
-/** Check-in belongs to a student in the user zone; never to the practice's
- * own master, nor to a viewer the practice is closed to. */
+/**
+ * The practice is closed to this viewer: its card is refused (BE-374), and the
+ * entry is one a stranger gets. An answer that carries an entry ('personal',
+ * 'host') is never taken away.
+ */
+const closedToViewer = computed(() => practicesStore.selectedGone && strangerEntry.value)
+
+/** The card has nothing to say to this viewer: closed, or cancelled and refused. */
+const cardHidden = computed(
+  () =>
+    closedToViewer.value || (practicesStore.selectedGone && zoomEntry.value?.kind === 'cancelled'),
+)
+
+/**
+ * The viewer may still turn out to be one the practice is closed to: the card
+ * is not known, and either the entry or the card has not answered yet. A card
+ * that failed otherwise (network, 5xx) decides nothing and holds nobody.
+ */
+const undecided = computed((): boolean => {
+  if (practice.value || resolveFailed.value) return false
+  return !zoomEntry.value || (strangerEntry.value && practicesStore.selectedError === null)
+})
+
+/** Check-in belongs to a student in the user zone; never to the practice's own
+ * master, nor to a viewer the practice is closed to, nor to a cancelled
+ * practice (the server refuses it). */
 const studentActions = computed(
   () =>
     !isMasterZone &&
     !resolveFailed.value &&
     !closedToViewer.value &&
+    !undecided.value &&
+    zoomEntry.value?.kind !== 'cancelled' &&
     zoomEntry.value?.kind !== 'host',
 )
 
