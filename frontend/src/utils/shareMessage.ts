@@ -15,7 +15,7 @@ import { formatUtcOffset } from '@/utils/practiceOptions'
 import type { PracticeResponse, UserResponse } from '@/api/types'
 
 /**
- * The practice's title, its day and time, and the link.
+ * What a practice's link is, its day and time, and the link.
  *
  * @remarks
  * The day and the time are the practice's own timezone's, as the master reads

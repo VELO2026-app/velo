@@ -576,15 +576,36 @@ describe('MasterPracticeDetailView', () => {
   })
 
   describe('the master-store cache read (.vue:575)', () => {
-    it('reads a warm cached practice INSTEAD of refetching it', async () => {
+    it('paints a warm cached practice at once, before the server answers', async () => {
       masterState.practices = [practice({ id: 'p1', title: 'Из кэша' })]
+      vi.mocked(practicesApi.getPractice).mockReturnValue(new Promise(() => {}))
       mount()
       await flush()
 
       expect(text()).toContain('Из кэша')
-      expect(practicesApi.getPractice).not.toHaveBeenCalled()
       // Attendance is never cached -- it must still be fetched.
       expect(practicesApi.getAttendance).toHaveBeenCalledWith('p1')
+    })
+
+    it("replaces the row with the server's answer", async () => {
+      masterState.practices = [practice({ title: 'Из кэша' })]
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ title: 'С сервера' }))
+      mount()
+      await flush()
+
+      expect(practicesApi.getPractice).toHaveBeenCalledExactlyOnceWith('p1')
+      expect(text()).toContain('С сервера')
+      expect(text()).not.toContain('Из кэша')
+    })
+
+    it('asks for the reviews when the practice ended since the row was read', async () => {
+      masterState.practices = [practice({ status: 'live' })]
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(practice({ status: 'completed' }))
+      mount()
+      await flush()
+
+      expect(loadInsights).toHaveBeenCalledExactlyOnceWith('p1')
+      expect(practicesApi.getPracticeReviews).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -782,6 +803,53 @@ describe('MasterPracticeDetailView', () => {
       expect(writeText).toHaveBeenCalledExactlyOnceWith(
         expect.stringMatching(/^masterScreens\.shareMessage\.ownTitle\n/),
       )
+    })
+  })
+
+  describe('the link of a practice opened from the list (FE-503)', () => {
+    const LINK = 'https://velo.link/z/EREREStERERM0RETURVVVQ'
+    const open = withPublicLink(practice({ link_access: 'guests' }), LINK)
+    const own: PracticeResponse = { ...open, link_access: 'own' }
+
+    async function copied(): Promise<string> {
+      host?.querySelector<HTMLElement>('.pd-shared-link button')?.click()
+      await flush()
+      return String(writeText.mock.calls[0]?.[0])
+    }
+
+    it('an audience closed since the list was read: the new hint, and no title in the copy', async () => {
+      masterState.practices = [open]
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(own)
+      mount()
+      await flush()
+
+      expect(host?.querySelector('.pd-shared-link__label')?.textContent).toBe(
+        'masterScreens.masterPracticeDetail.shareLinkHintOwn',
+      )
+      expect(await copied()).not.toContain('Утренняя практика')
+    })
+
+    it.each([
+      ['has not answered yet', () => new Promise<never>(() => {})],
+      ['could not be asked', () => Promise.reject(new Error('offline'))],
+    ])('the server %s: the message goes without the title', async (_when, answer) => {
+      masterState.practices = [open]
+      vi.mocked(practicesApi.getPractice).mockImplementation(answer)
+      mount()
+      await flush()
+
+      const message = await copied()
+      expect(message).toContain(LINK)
+      expect(message).not.toContain('Утренняя практика')
+    })
+
+    it('an open practice confirmed by the server is named', async () => {
+      masterState.practices = [own]
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(open)
+      mount()
+      await flush()
+
+      expect(await copied()).toMatch(/^Утренняя практика\n/)
     })
   })
 
@@ -1926,6 +1994,26 @@ describe('MasterPracticeDetailView -- «Zoom» (FE-413: the dashboard card butto
     expect(zoomButton()?.disabled).toBe(false)
   })
 
+  it('an answer asked for before the retry does not undo it', async () => {
+    let late: (p: PracticeResponse) => void = () => {}
+    const failed = practice({ zoom_meeting_status: 'create_failed' })
+    vi.mocked(practicesApi.retryZoomMeeting).mockResolvedValue(
+      practice({ zoom_meeting_status: 'active' }),
+    )
+    masterState.practices = [failed]
+    vi.mocked(practicesApi.getPractice)
+      .mockReturnValueOnce(new Promise((resolve) => (late = resolve)))
+      .mockResolvedValue(practice({ zoom_meeting_status: 'active' }))
+    mount()
+    await flush()
+    buttonByText('Повторить')?.click()
+    await flush()
+    late(failed)
+    await flush()
+
+    expect(zoomButton()?.disabled).toBe(false)
+  })
+
   it('a re-read that fails after the retry keeps the screen as it was', async () => {
     vi.mocked(practicesApi.retryZoomMeeting).mockResolvedValue(
       practice({ zoom_meeting_status: 'active' }),
@@ -2093,14 +2181,6 @@ describe('MasterPracticeDetailView -- a personal practice (FE-445)', () => {
 
     expect(text()).toContain('Теперь для Анны')
     expect(stub()?.textContent).toBe('p1|1')
-  })
-
-  it('takes another format from the list as it is', async () => {
-    masterState.practices = [practice()]
-    mount()
-    await flush()
-
-    expect(practicesApi.getPractice).not.toHaveBeenCalled()
   })
 
   it('keeps what is on screen when the read after a change does not come', async () => {

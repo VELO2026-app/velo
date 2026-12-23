@@ -634,7 +634,7 @@ const {
   retry: onRetryZoom,
   offersMove,
   move,
-} = useMasterZoomEntry(refreshZoomStatus)
+} = useMasterZoomEntry(refreshPractice)
 const authStore = useAuthStore()
 const now = useNow(60_000)
 
@@ -648,40 +648,41 @@ const zoomPractice = computed((): PracticeResponse | null => {
   return practiceHasEnded(p, now.value) ? null : p
 })
 
-/** Re-reads the practice for its meeting alone, all the button depends on. Never rejects: the screen keeps what it has. */
-async function refreshZoomStatus(): Promise<void> {
-  try {
-    const fresh = await getPractice(practiceId)
-    const held = practice.value
-    if (held) {
-      practice.value = {
-        ...held,
-        zoom_meeting_status: fresh.zoom_meeting_status ?? null,
-        meeting_platform: fresh.meeting_platform ?? null,
-      }
-    }
-  } catch {
-    // The status on screen stays; the dashboard asks its list again.
-  }
-}
+/** The practice on screen is the server's own answer, not a row of a list loaded earlier. */
+const confirmed = ref(false)
+let practiceReads = 0
+let appliedRead = 0
 
-// -- A personal practice (FE-445) --
-
-/** Re-reads a personal practice: its addressee changes under this screen when a request is
- *  answered. Never rejects: the screen keeps what it has. */
-async function refreshPersonal(): Promise<void> {
+/**
+ * Re-reads the practice under the screen: a list row may be old, a meeting gets made, a personal
+ * practice changes its addressee. An answer older than the one on screen is dropped. Never
+ * rejects: the screen keeps what it has.
+ */
+async function refreshPractice(): Promise<void> {
   const epoch = loadEpoch
+  const read = ++practiceReads
   try {
     const fresh = await getPractice(practiceId)
-    if (epoch === loadEpoch) practice.value = fresh
+    if (epoch !== loadEpoch || read < appliedRead) return
+    appliedRead = read
+    const wasPast = isPast.value
+    practice.value = fresh
+    confirmed.value = true
+    // It ended since the row was read: its past blocks have not been asked for.
+    if (!wasPast && isPast.value) {
+      void insightsCache.load(practiceId)
+      void loadReviews()
+    }
   } catch {
     // What is on screen stays.
   }
 }
 
+// -- A personal practice (FE-445) --
+
 function onPersonalChanged(): void {
   void loadAttendance()
-  void refreshPersonal()
+  void refreshPractice()
 }
 
 // Practices' insights in the Colada cache, shared with Analytics / Practices
@@ -749,7 +750,13 @@ async function onCopySharedLink(): Promise<void> {
   try {
     // Clipboard needs no backend -- same pattern as MasterGroupDetailView's
     // group-invite copy.
-    await navigator.clipboard.writeText(practiceShareMessage(practice.value, publicLink.value))
+    // Until the server confirms whom the link lets in, the title stays out of the message: an old
+    // list row may call an own-only practice open. Nothing is awaited here: WebKit writes to the
+    // clipboard only inside the tap.
+    const shared = confirmed.value
+      ? practice.value
+      : { ...practice.value, link_access: 'own' as const }
+    await navigator.clipboard.writeText(practiceShareMessage(shared, publicLink.value))
     toast.success(t('masterScreens.shareMessage.copied'))
   } catch (e) {
     toast.error(extractApiError(e, t('masterScreens.shareMessage.copyFailed')))
@@ -1009,19 +1016,21 @@ async function load(): Promise<void> {
     const loaded = cached ?? (await getPractice(practiceId))
     if (epoch !== loadEpoch) return
     practice.value = loaded
+    confirmed.value = !cached
+    const past = isPast.value
 
-    // A cached copy may predate the meeting's creation (series children get
-    // theirs in the background): ask again rather than hold «Zoom» disabled.
-    if (cached?.zoom_meeting_status === 'pending_creation') void refreshZoomStatus()
+    // The row paints the screen at once; the practice may have changed since the list was read
+    // (its audience, its meeting), so the server's answer replaces it.
+    if (cached) void refreshPractice()
 
     // Insights (anonymous rating distribution) only feed the PAST hero badges
     // -- load them lazily there.
-    if (isPast.value) await insightsCache.load(practiceId)
+    if (past) await insightsCache.load(practiceId)
     await attendanceDone
     if (epoch !== loadEpoch) return
 
     // Named reviews only exist for finished practices; non-fatal alongside the load.
-    if (isPast.value) void loadReviews()
+    if (past) void loadReviews()
   } catch (e) {
     if (epoch !== loadEpoch) return
     error.value = extractApiError(e, t('common.loadError'))
