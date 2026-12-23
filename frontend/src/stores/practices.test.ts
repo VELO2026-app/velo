@@ -84,6 +84,26 @@ describe('usePracticesStore', () => {
       expect(store.selectedGone).toBe(false)
     })
 
+    it('closed to the viewer: keeps whose practice it is, until the next fetch (FE-447)', async () => {
+      const refusal = new ApiResponseError(403, 'Only for students', 'not_a_student')
+      refusal.extra = { master_id: 'm1', master_name: 'Анна' }
+      vi.mocked(practicesApi.getPractice).mockRejectedValueOnce(refusal)
+      const store = usePracticesStore()
+
+      await store.fetchPractice('p1')
+
+      expect(store.selectedGone).toBe(true)
+      expect(store.selectedClosed).toEqual({
+        audience: 'students',
+        masterId: 'm1',
+        masterName: 'Анна',
+      })
+
+      vi.mocked(practicesApi.getPractice).mockResolvedValue(fakePractice({ id: 'p1' }))
+      await store.fetchPractice('p1')
+      expect(store.selectedClosed).toBeNull()
+    })
+
     describe('F-01 race guard', () => {
       it('a late SUCCESS for a superseded id does not overwrite the newer selection', async () => {
         let resolveA: (v: PracticeResponse) => void = () => {}
