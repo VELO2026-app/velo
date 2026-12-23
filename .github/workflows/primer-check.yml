@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
-      # The machine velo-dev runs: release v0.1.32 (tag at f9b85aac), pinned
+      # The machine velo-dev runs: release v0.1.33 (tag at 66499d4a), pinned
       # by its README's recipe -- the tag, the sha256 of its wheel (as the
       # release's SHA256SUMS has it) and of requirements.lock at the tag.
       # v0.1.12 and v0.1.13 added refusals an older pin does not know:
@@ -90,11 +90,16 @@ jobs:
       # (pridem-declared, pridem-fit, pridem-same) fall under the prefix no
       # product may take (contract 3 rule 67). Their requirements.lock is
       # v0.1.22's, byte for byte.
+      # v0.1.33 (DM-349, BE-372) lists velo's way to the API of meet --
+      # api.zzzz.stream under the option meet, the row of egress in
+      # primer.yaml; its schema only adds keys velo does not set (host.ports,
+      # an env value from the host, a secret file's check, a stack's
+      # restored), and its requirements.lock is v0.1.22's, byte for byte.
       # RULE: this pin is raised by a delivery on every machine release that
       # velo-dev gets (velo-dev updates by its Panel's button, not by this
       # file), so a green CI keeps meaning "the box takes this commit".
-      PRIDEM_TAG: v0.1.32
-      PRIDEM_WHEEL_SHA256: "2ffa3823fbb578b8060757f9d14a859881855e91b610369377ab640a10f6eac6"
+      PRIDEM_TAG: v0.1.33
+      PRIDEM_WHEEL_SHA256: "e1edeb27b41fd3147546f62ad216b9a9dfcf2124e45b40c58169681badf29f89"
       PRIDEM_LOCK_SHA256: "a58fcf190835bda62bd2bd8c2bf875a824137de2bb105c8bfefbe8bea024d7b8"
     steps:
       - uses: actions/checkout@v7

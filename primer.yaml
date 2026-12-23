@@ -332,9 +332,14 @@ packages:
 
 # In transition (protocol 4.2, 11.2): each host leaves with its channel.
 # A host opens only while one of its options is on (protocol 4.2).
+# meet is a product on a server of its own and velo its consumer, as of
+# Zoom: velo's backend calls meet's API (meet/client.py) under the option
+# meet -- a row of the machine's list for good, not in transition (BE-372;
+# DM-349, machine v0.1.33).
 egress:
   - { host: zoom.us, when: [zoom] }                  # Zoom, until velo-meet
   - { host: api.zoom.us, when: [zoom] }              # Zoom, until velo-meet
+  - { host: api.zzzz.stream, when: [meet] }          # meet's API (BE-372, DM-349)
 
 # The domain pay (BE-310; contract for products 1.6, DM-264): velpay's
 # payment page on an origin of its own -- not a path of the frontend, whose
