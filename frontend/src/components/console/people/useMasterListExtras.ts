@@ -2,15 +2,14 @@
 // VELO Frontend -- what the masters list adds to its rows (FE-369)
 // =============================================================================
 //
-// The sessions and the rate of every row, and in a demo build the tab of the
-// invite links. A normal build reads the API (BE-246, BE-249): the paid sessions
-// of the current month from the month's accruals, and the rate holding today,
-// the master's own or the default. A demo build answers both from invented
-// figures (api/adminMasterExtras.ts) and alone has the invite links. One file
-// per screen: each folds into its screen's own chunk.
+// The sessions and the rate of every row. A normal build reads the API (BE-246,
+// BE-249): the paid sessions of the current month from the month's accruals,
+// and the rate holding today, the master's own or the default. A demo build
+// answers both from invented figures (api/adminMasterExtras.ts). One file per
+// screen: each folds into its screen's own chunk.
 // =============================================================================
 
-import { computed, defineAsyncComponent, type Component } from 'vue'
+import { computed } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { DateTime } from 'luxon'
 import type { AdminMasterListItem } from '@/api/admin'
@@ -35,14 +34,6 @@ type MasterRow = Pick<AdminMasterListItem, 'id' | 'master_status'>
 /** A master who was admitted: has a profile, a rate and sessions to count. */
 function hasWorked(master: MasterRow): boolean {
   return master.master_status === 'verified' || master.master_status === 'suspended'
-}
-
-/** The tab of the invite links, or null in a build without it. */
-export function masterInvitesPanel(): Component | null {
-  if (__FINANCE_DEMO__) {
-    return defineAsyncComponent(() => import('@/components/console/people/MasterInvitesPanel.vue'))
-  }
-  return null
 }
 
 /**

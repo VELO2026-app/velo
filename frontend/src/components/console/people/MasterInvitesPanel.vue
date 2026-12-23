@@ -1,23 +1,19 @@
 <!--
   VELO Frontend -- MasterInvitesPanel (FE-369)
 
-  The "invitations" tab of the console masters list: the issued invite links --
-  who issued, when, whether the link was used -- and "revoke" for an unused one,
-  for a role that manages Masters.
+  The "invitations" tab of the console masters list: the issued invite links
+  (GET /admin/masters/invites, BE-298) -- who issued, when, and what became of
+  the link: open until a day, used, revoked or run out -- and "revoke" for an
+  open one, for a role that manages Masters. The link itself is shown once, by
+  "Invite a master": here only its last characters tell it apart.
 
-  DATA IS INVENTED until the API exists (api/adminMasterExtras.ts), and the tab
-  says so: a link made by "Invite a master" is real and does not appear here,
-  and nothing here switches it off.
+  "Used" names who OPENED the link: that leads to the application form and does
+  not say the person became a master.
 
   Background refetch keeps the table on screen; a failed one is told once.
 -->
 
 <template>
-  <p class="invites__note" data-testid="master-invites-note">
-    <ConsoleBadge tone="warning">{{ t('console.finance.demo.badge') }}</ConsoleBadge>
-    <span>{{ t('console.masters.invites.note') }}</span>
-  </p>
-
   <PeopleListCard
     :loading="loading"
     :failed="failed"
@@ -27,7 +23,7 @@
   >
     <ConsoleTable :columns="columns" :rows="rows" :label="t('console.masters.tabs.invites')">
       <template #cell-link="{ row }">…{{ row.invite.link_tail }}</template>
-      <template #cell-by="{ row }">{{ row.invite.issued_by_name }}</template>
+      <template #cell-by="{ row }">{{ row.invite.issued_by_name ?? DASH }}</template>
       <template #cell-at="{ row }">{{ row.issued }}</template>
       <template #cell-status="{ row }">
         <span class="invites__status">
@@ -72,8 +68,10 @@ import ConsolePager from '@/components/console/ConsolePager.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import { formatDay } from '@/components/console/finance/financeFormat'
 import PeopleListCard from '@/components/console/people/PeopleListCard.vue'
+import { DASH } from '@/components/console/people/peopleTable'
+import { revokeMasterInvite } from '@/api/admin'
 import { ApiResponseError } from '@/api/client'
-import { revokeMasterInvite, type MasterInvite } from '@/api/adminMasterExtras'
+import type { AdminMasterInvite } from '@/api/types'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { lastPageOf } from '@/composables/console/useRouteListState'
 import { useClampedPage } from '@/composables/console/useUrlPage'
@@ -110,20 +108,36 @@ onFailedRequest(query, (e) => {
 const date = (iso: string): string => formatDay(iso, zone.value)
 
 /** What became of a link: its word, the colour and the line under it. */
-function stateOf(invite: MasterInvite): { state: string; tone: ConsoleTone; detail: string } {
-  if (invite.used_at !== null)
-    return {
-      state: t('console.masters.invites.used'),
-      tone: 'success',
-      detail: `${invite.used_by_name ?? ''} · ${date(invite.used_at)}`,
-    }
-  if (invite.revoked_at !== null)
-    return {
-      state: t('console.masters.invites.revokedState'),
-      tone: 'muted',
-      detail: date(invite.revoked_at),
-    }
-  return { state: t('console.masters.invites.open'), tone: 'info', detail: '' }
+function stateOf(invite: AdminMasterInvite): { state: string; tone: ConsoleTone; detail: string } {
+  switch (invite.status) {
+    case 'used':
+      return {
+        state: t('console.masters.invites.used'),
+        tone: 'success',
+        // The name is gone with the account.
+        detail: [invite.used_by_name, invite.used_at && date(invite.used_at)]
+          .filter(Boolean)
+          .join(' · '),
+      }
+    case 'revoked':
+      return {
+        state: t('console.masters.invites.revokedState'),
+        tone: 'muted',
+        detail: invite.revoked_at ? date(invite.revoked_at) : '',
+      }
+    case 'expired':
+      return {
+        state: t('console.masters.invites.expired'),
+        tone: 'muted',
+        detail: date(invite.expires_at),
+      }
+    case 'active':
+      return {
+        state: t('console.masters.invites.open'),
+        tone: 'info',
+        detail: t('console.masters.invites.until', { date: date(invite.expires_at) }),
+      }
+  }
 }
 
 const rows = computed(() =>
@@ -131,7 +145,7 @@ const rows = computed(() =>
     id: invite.id,
     invite,
     issued: date(invite.issued_at),
-    open: invite.used_at === null && invite.revoked_at === null,
+    open: invite.status === 'active',
     ...stateOf(invite),
   })),
 )
@@ -145,11 +159,11 @@ const columns = computed<ConsoleTableColumn[]>(() => [
 ])
 
 // -- Revoke, after a confirm --
-const asked = ref<MasterInvite | null>(null)
+const asked = ref<AdminMasterInvite | null>(null)
 const revoking = ref(false)
 const mutation = useAdminMutation('revokeInvite', (id: string) => revokeMasterInvite(id))
 
-function ask(invite: MasterInvite): void {
+function ask(invite: AdminMasterInvite): void {
   asked.value = invite
 }
 
@@ -163,7 +177,7 @@ async function revoke(): Promise<void> {
     toast.success(t('console.masters.invites.done'))
   } catch (e) {
     toast.error(extractApiError(e, t('console.masters.invites.failed')))
-    // Used or revoked meanwhile: the question is over, the list is read again.
+    // Used, revoked or run out meanwhile: the question is over, the list is read again.
     if (e instanceof ApiResponseError && e.status === 409) {
       asked.value = null
       void invalidateKeys(queryCache, ADMIN_INVALIDATES.revokeInvite)
@@ -175,27 +189,18 @@ async function revoke(): Promise<void> {
 </script>
 
 <style scoped>
-.invites__note {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-  font-size: var(--velo-fs-14);
-  /* On the page itself, not on a card: the skin's page-text pair. */
-  color: var(--velo-text-on-bg-muted);
-}
-
 .invites__status {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
   min-width: 0;
+  padding: var(--space-2) 0;
 }
 
 .invites__detail {
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
+  overflow-wrap: anywhere;
 }
 </style>

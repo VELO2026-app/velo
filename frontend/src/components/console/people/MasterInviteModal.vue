@@ -71,7 +71,6 @@ const toast = useToast()
 const canShare = computed(() => props.shareable === true && platform.canShare())
 const creating = ref(false)
 const inviteLink = ref('')
-// No list shows invites: the mutation row invalidates nothing.
 const invite = useAdminMutation('inviteMaster', () => inviteMaster())
 
 // A link belongs to one opening: reopening starts from the form again.

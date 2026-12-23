@@ -3,32 +3,11 @@
 // =============================================================================
 //
 // DEMO ONLY. Imported by the demo modules behind the __FINANCE_DEMO__ literal,
-// so a normal build does not carry this file. A demo stands in for the backend:
-// where it filters or joins real data it reads the existing lists whole, which
-// no screen of a normal build may do.
+// so a normal build does not carry this file.
 // =============================================================================
 
 /** Starts every id the console demos invent; the build matrix looks for it. */
 export const DEMO_EXTRA = 'demo-extra-'
-
-/** Rows per request: the largest page the admin lists allow. */
-const PAGE = 100
-
-/** Requests of one whole read at most (3000 rows): a stand holds far fewer. */
-const MAX_PAGES = 30
-
-/** Every row of an offset-paged list. */
-export async function readEveryRow<T>(
-  read: (limit: number, offset: number) => Promise<{ items: T[]; total: number }>,
-): Promise<T[]> {
-  const rows: T[] = []
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const slice = await read(PAGE, rows.length)
-    rows.push(...slice.items)
-    if (slice.items.length === 0 || rows.length >= slice.total) break
-  }
-  return rows
-}
 
 /** One page cut from the whole list. */
 export function pageOf<T>(

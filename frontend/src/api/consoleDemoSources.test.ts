@@ -26,10 +26,7 @@ describe('a normal build', () => {
     ['getMasterSessions', () => masters.getMasterSessions([MASTER])],
     ['getMasterRates', () => masters.getMasterRates([MASTER])],
     ['getMasterMoney', () => masters.getMasterMoney(MASTER)],
-    ['getMasterPractices', () => masters.getMasterPractices('Anna', 1, 0)],
     ['getMasterHistory', () => masters.getMasterHistory({ ...MASTER, name: 'A' }, true, 1, 0)],
-    ['getMasterInvites', () => masters.getMasterInvites(1, 0)],
-    ['revokeMasterInvite', () => masters.revokeMasterInvite('i1')],
   ])('has no source for %s', async (_name, call) => {
     await expect(call()).rejects.toThrow('this build has no data source')
     for (const read of Object.values(vi.mocked(adminApi)))

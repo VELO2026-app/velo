@@ -2,7 +2,8 @@
   VELO Frontend -- ConsoleMastersView (FE-262, slice 1)
 
   The masters module of the web console: a table of masters in three tabs
-  (all, under review, rejected) with the count of each on its label, and the
+  (all, under review, rejected) with the count of each on its label, a fourth
+  tab with the issued invite links (MasterInvitesPanel, BE-298), and the
   "Invite a master" button. A row opens the master's card
   (console-masters-detail). The tab and the page live in the URL.
 
@@ -19,7 +20,7 @@
 
   A demo build answers the sessions and the rate from invented data instead
   (api/adminMasterExtras.ts, FE-369), marked so, in place of the practices and
-  students counts, and has a fourth tab with the invite links. A role that only views Masters gets no invite button; one
+  students counts. A role that only views Masters gets no invite button; one
   without Finance gets neither the rate nor the payout balance.
 -->
 
@@ -45,7 +46,7 @@
 
     <MasterFilterBar v-if="!onInvites" />
 
-    <component :is="invitesPanel" v-if="invitesPanel && onInvites" />
+    <MasterInvitesPanel v-if="onInvites" />
     <PeopleListCard
       v-else
       :loading="loading"
@@ -133,6 +134,7 @@ import { VButton, VSegment } from '@/components/ui'
 import ConsolePage from '@/components/console/ConsolePage.vue'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import MasterInviteModal from '@/components/console/people/MasterInviteModal.vue'
+import MasterInvitesPanel from '@/components/console/people/MasterInvitesPanel.vue'
 import PeopleListCard from '@/components/console/people/PeopleListCard.vue'
 import ConsolePager from '@/components/console/ConsolePager.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
@@ -163,10 +165,7 @@ import { masterDisplayName } from '@/utils/adminHelpers'
 import { consoleHasPayments } from '@/utils/console/options'
 import MasterFilterBar from '@/components/console/filters/MasterFilterBar.vue'
 import { anyFilterSet, masterFiltersOf } from '@/components/console/filters/listFilters'
-import {
-  masterInvitesPanel,
-  useMasterFigures,
-} from '@/components/console/people/useMasterListExtras'
+import { useMasterFigures } from '@/components/console/people/useMasterListExtras'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 
 const route = useRoute()
@@ -175,10 +174,7 @@ const toast = useToast()
 
 type ListTab = ConsoleMastersTab | 'invites'
 
-const invitesPanel = masterInvitesPanel()
-const TABS: readonly [ListTab, ...ListTab[]] = invitesPanel
-  ? ['all', 'pending', 'rejected', 'invites']
-  : ['all', 'pending', 'rejected']
+const TABS: readonly [ListTab, ...ListTab[]] = ['all', 'pending', 'rejected', 'invites']
 
 const { tab, page, setTab, setPage, clampTo } = useRouteListState<ListTab>(TABS)
 const onInvites = computed(() => tab.value === 'invites')

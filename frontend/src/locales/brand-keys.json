@@ -185,6 +185,8 @@
     "legal.signUp.hintEmail",
     "legal.signUp.continue",
     "console.settings.values.field.late_master_change_requires_reason.label",
-    "console.settings.values.field.closed_practice_reveals_master.label"
+    "console.settings.values.field.closed_practice_reveals_master.label",
+    "console.masters.invites.expired",
+    "console.masters.invites.until"
   ]
 }

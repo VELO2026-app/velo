@@ -18,6 +18,9 @@
   from the list). Not on the backend yet, so not here: rating and writing to the
   master.
 
+  A second tab lists the master's practices (MasterPracticesTab, FE-369: GET
+  /admin/practices?master_id=, BE-254), for a role that may open Practices.
+
   A verified master has the actions card (FE-451): create a practice for them
   and copy their link into their students (BE-373), for a role that manages
   Masters.
@@ -26,7 +29,7 @@
   are the figures of this month on top of the overview of an admitted master
   (MasterMonthTiles, FE-369: GET /admin/finance/accruals/{id}, BE-249). A demo
   build has, on invented data and marked so: its own figures on top of the
-  overview and the tabs practices, finance, rights and history (FE-369; the
+  overview and the tabs finance, rights and history (FE-369; the
   rights move to their tab). An admin whose role has no Finance gets no rate
   card, no money figures, no finance tab, no payout balance and no request for
   any of them (roles exist in a demo build only). A role that only views
@@ -52,13 +55,13 @@
     <template #actions>
       <VButton variant="ghost" @click="back">{{ t('console.masters.detail.back') }}</VButton>
     </template>
-    <template v-if="extras && master" #tabs>
+    <template v-if="master" #tabs>
       <VSegment
         compact
         :model-value="tab"
-        :options="extras.options.value"
+        :options="tabOptions"
         :aria-label="t('console.masters.cardTabs.label')"
-        @update:model-value="extras.setTab"
+        @update:model-value="setTab"
       />
     </template>
 
@@ -120,10 +123,10 @@
 
       <div class="master-detail__main">
         <component
-          :is="extras.tiles"
-          v-if="extras && hasWorked"
+          :is="demo.tiles"
+          v-if="demo && hasWorked"
           :master="master"
-          :money="extras.money.value"
+          :money="demo.money.value"
         />
         <MasterMonthTiles v-else-if="hasWorked && maySeeMoney()" :master-id="master.id" />
         <MasterReviewCard v-if="isPending && canManage" :master="master" @decided="toQueue" />
@@ -145,19 +148,20 @@
           :master-id="master.id"
           :readonly="!canSetRate"
         />
-        <MasterRightsCard v-if="isVerified && !extras" :master="master" />
+        <MasterRightsCard v-if="isVerified && !demo" :master="master" />
       </div>
     </div>
 
-    <!-- The other tabs of a demo build; without them the tab is the overview. -->
-    <template v-else-if="master && extras">
-      <component :is="extras.practices" v-if="tab === 'practices'" :master="master" />
-      <component :is="extras.finance" v-else-if="tab === 'finance'" :master="master" />
+    <MasterPracticesTab v-else-if="master && tab === 'practices'" :master-id="master.id" />
+
+    <!-- The other tabs of a demo build; without them the tab is one of the two above. -->
+    <template v-else-if="master && demo">
+      <component :is="demo.finance" v-if="tab === 'finance'" :master="master" />
       <component
-        :is="extras.history"
+        :is="demo.history"
         v-else-if="tab === 'history'"
         :master="master"
-        :money="extras.money.value"
+        :money="demo.money.value"
       />
       <template v-else>
         <MasterRightsCard v-if="isVerified" :master="master" :readonly="!canManage" />
@@ -181,11 +185,12 @@ import ConsolePage from '@/components/console/ConsolePage.vue'
 import MasterActionsCard from '@/components/console/people/MasterActionsCard.vue'
 import MasterDocumentsCard from '@/components/console/people/MasterDocumentsCard.vue'
 import MasterMonthTiles from '@/components/console/people/MasterMonthTiles.vue'
+import MasterPracticesTab from '@/components/console/people/MasterPracticesTab.vue'
 import MasterProfileForm from '@/components/console/people/MasterProfileForm.vue'
 import MasterReviewCard from '@/components/console/people/MasterReviewCard.vue'
 import MasterRightsCard from '@/components/console/people/MasterRightsCard.vue'
 import MasterTopicsCard from '@/components/console/people/MasterTopicsCard.vue'
-import { useMasterCardExtras } from '@/components/console/people/useMasterCardExtras'
+import { useMasterCardTabs } from '@/components/console/people/useMasterCardTabs'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import MasterRateCard from '@/components/console/finance/MasterRateCard.vue'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
@@ -224,8 +229,7 @@ const canManage = computed(() => manages('masters'))
 // The rate is money: changing it takes managing Finance as well.
 const canSetRate = computed(() => canManage.value && manages('finance'))
 
-const extras = useMasterCardExtras(() => master.value)
-const tab = computed(() => extras?.tab.value ?? 'overview')
+const { demo, tab, options: tabOptions, setTab } = useMasterCardTabs(masterId, () => master.value)
 // A master who was never admitted has no sessions to count.
 const hasWorked = computed(
   () => master.value?.master_status === 'verified' || master.value?.master_status === 'suspended',
@@ -294,7 +298,7 @@ const stats = computed(() => {
     },
   ].filter(
     // Without the demo there are no roles: the balance is the instance's alone.
-    (stat) => stat.key !== 'payout' || (paymentsEnabled && (!extras || maySeeMoney())),
+    (stat) => stat.key !== 'payout' || (paymentsEnabled && (!demo || maySeeMoney())),
   )
 })
 

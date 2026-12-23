@@ -163,15 +163,12 @@ export const adminKeys = {
     ['admin', 'financePrices', 'masterRatesToday', { masters }] as const,
   /** What one master earned and was paid. Under the prices for the same reason. */
   masterMoney: (masterId: string) => ['admin', 'financePrices', 'masterMoney', masterId] as const,
-  /** One page of the practices of one master. Under the practices prefix. */
-  masterPractices: (name: string, page: number) =>
-    ['admin', 'practices', { masterName: name, page }] as const,
   /** One page of the actions taken on one master. Under the journal's prefix. */
   masterHistory: (masterId: string, money: boolean, page: number) =>
     ['admin', 'audit', { master: masterId, money, page }] as const,
   /** Prefix of every page of the invite links. */
   masterInvitesAll: () => ['admin', 'masterInvites'] as const,
-  /** One page of the issued invite links. */
+  /** `GET /admin/masters/invites` -- one page of the issued invite links. */
   masterInvites: (page: number) => ['admin', 'masterInvites', { page }] as const,
   /** Prefix of every master's detail (and what hangs under it). */
   masterAll: () => ['admin', 'master'] as const,

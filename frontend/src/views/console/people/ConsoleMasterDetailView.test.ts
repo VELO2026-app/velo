@@ -10,7 +10,8 @@
 // router; @/api/admin is the mocked boundary. The method picker and the
 // approval read the server catalog (FE-374), mocked below: a label outside it
 // reads as a custom method. The figures of the month on an admitted master's
-// card read @/api/financeReports (FE-369), mocked as well.
+// card read @/api/financeReports (FE-369), mocked as well. The practices of the
+// master are a tab of their own, read by the master's id (BE-254).
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -22,6 +23,8 @@ import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { adminKeys } from '@/composables/queries/adminKeys'
 import { coladaOptions } from '@/composables/queries/setup'
 import ConsoleMasterDetailView from '@/views/console/people/ConsoleMasterDetailView.vue'
+// Named for src/colada-refresh.test.ts: its background refetch is tested below.
+import '@/components/console/people/MasterPracticesTab.vue'
 import * as adminApi from '@/api/admin'
 import * as accessApi from '@/api/adminAccess'
 import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useConsoleAccess.testing'
@@ -31,7 +34,7 @@ import { TEST_CATALOG } from '@/utils/taxonomy.test.fixture'
 import { useAuthStore } from '@/stores/auth'
 import * as pricesApi from '@/api/financePrices'
 import * as reportsApi from '@/api/financeReports'
-import type { MasterMonthAccrual } from '@/api/types'
+import type { AdminPracticeListItem, MasterMonthAccrual } from '@/api/types'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import * as topicsApi from '@/api/topics'
 import type { AdminTopic } from '@/api/topics'
@@ -150,7 +153,7 @@ function change(patch: Partial<AdminMasterDetail>): void {
   server = { ...server, ...patch }
 }
 
-async function mount(expectCard = true): Promise<HTMLElement> {
+async function mount(expectCard = true, query = ''): Promise<HTMLElement> {
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -165,9 +168,14 @@ async function mount(expectCard = true): Promise<HTMLElement> {
         name: 'console-masters-new-practice',
         component: { render: () => null },
       },
+      {
+        path: '/admin/practices/:id',
+        name: 'console-practices-detail',
+        component: { render: () => null },
+      },
     ],
   })
-  await router.push('/admin/masters/m1')
+  await router.push(`/admin/masters/m1${query}`)
   pinia = createPinia()
   setActivePinia(pinia)
   root = document.createElement('div')
@@ -225,6 +233,9 @@ beforeEach(() => {
   // No topics: an instance without them has no topics card.
   vi.mocked(topicsApi.getAdminTopics).mockReset().mockResolvedValue({ topics: [] })
   vi.mocked(reportsApi.getMasterMonthAccrual).mockReset().mockResolvedValue(month())
+  vi.mocked(adminApi.getAdminPracticesCounts)
+    .mockReset()
+    .mockResolvedValue({ all: 0, upcoming: 0, past: 0, draft: 0 })
 })
 
 afterEach(async () => {
@@ -1406,5 +1417,150 @@ describe('ConsoleMasterDetailView: the figures of the month (FE-369)', () => {
 
     expect(toastError).toHaveBeenCalledTimes(1)
     expect(tile('sessions')).toContain('12')
+  })
+})
+
+describe('ConsoleMasterDetailView: the practices of the master (FE-369)', () => {
+  const OF_MASTER = { q: '', direction: '', master: 'm1', format: '', from: '', to: '' }
+  const TAB = '?tab=practices'
+
+  function practice(n: number, over: Partial<AdminPracticeListItem> = {}): AdminPracticeListItem {
+    return {
+      id: `p${n}`,
+      title: `Practice ${n}`,
+      direction: null,
+      master_name: 'Anna L',
+      master_verified: true,
+      scheduled_at: '2026-12-10T09:00:00Z',
+      duration_minutes: 45,
+      booked: 1,
+      capacity: 10,
+      status: 'past',
+      timezone: 'UTC',
+      master_id: 'm1',
+      practice_type: 'live',
+      price_cents: 2500,
+      currency: 'EUR',
+      ...over,
+    }
+  }
+
+  /** The server holds these practices of the master. */
+  function servePractices(items: AdminPracticeListItem[]): void {
+    vi.mocked(adminApi.getAdminPractices)
+      .mockReset()
+      .mockImplementation(async (_scope, limit = 20, offset = 0) => ({
+        items: items.slice(offset, offset + limit),
+        total: items.length,
+        limit,
+        offset,
+      }))
+    vi.mocked(adminApi.getAdminPracticesCounts).mockResolvedValue({
+      all: items.length,
+      upcoming: 0,
+      past: items.length,
+      draft: 4,
+    })
+  }
+
+  const tabs = (): HTMLElement[] =>
+    Array.from(root?.querySelectorAll<HTMLElement>('[role="tab"]') ?? [])
+  const labels = (): string[] =>
+    tabs().map((el) => el.textContent?.replace(/\s+/g, ' ').trim() ?? '')
+  const rows = (): HTMLElement[] =>
+    Array.from(root?.querySelectorAll<HTMLElement>('[data-testid="console-table-row"]') ?? [])
+
+  it('is a tab counted by the server; the rows are asked for when it opens', async () => {
+    servePractices([practice(1), practice(2)])
+    await mount()
+    await vi.waitFor(() => expect(labels()).toEqual(['Обзор', 'Практики · 2']))
+    expect(adminApi.getAdminPracticesCounts).toHaveBeenCalledWith(OF_MASTER)
+    expect(adminApi.getAdminPractices).not.toHaveBeenCalled()
+
+    tabs()[1]?.click()
+
+    await vi.waitFor(() => expect(rows()).toHaveLength(2))
+    expect(adminApi.getAdminPractices).toHaveBeenCalledWith('all', 20, 0, OF_MASTER)
+    expect(router.currentRoute.value.query.tab).toBe('practices')
+    expect(row('Почта')).toBeUndefined()
+  })
+
+  it('names the length, the type and the price of a practice, and a row opens it', async () => {
+    servePractices([practice(1)])
+    await mount(false, TAB)
+    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+
+    const text = rows()[0]?.textContent?.replace(/\s+/g, ' ')
+    expect(text).toContain('45 мин')
+    expect(text).toContain('Practice 1')
+    expect(text).toMatch(/25(,00)? ?€/)
+
+    rows()[0]?.click()
+
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/admin/practices/p1'))
+  })
+
+  it('has the tab without a number when the count does not come', async () => {
+    servePractices([practice(1)])
+    vi.mocked(adminApi.getAdminPracticesCounts).mockRejectedValue(new ApiResponseError(500, 'down'))
+    await mount()
+
+    await vi.waitFor(() => expect(adminApi.getAdminPracticesCounts).toHaveBeenCalled())
+    expect(labels()).toEqual(['Обзор', 'Практики'])
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it('says so when the master has none', async () => {
+    servePractices([])
+    await mount(false, TAB)
+
+    await vi.waitFor(() => expect(root?.textContent).toContain('У мастера пока нет практик'))
+  })
+
+  it.each(['finance', 'rights', 'history'])(
+    'reads "?tab=%s", a tab this build does not have, as the overview',
+    async (name) => {
+      await mount(true, `?tab=${name}`)
+
+      expect(tabs()[0]?.getAttribute('aria-selected')).toBe('true')
+    },
+  )
+
+  it('turns the pages, and brings one past the end back to the last', async () => {
+    servePractices(Array.from({ length: 25 }, (_, i) => practice(i + 1)))
+    await mount(false, `${TAB}&page=7`)
+
+    await vi.waitFor(() => expect(rows()).toHaveLength(5))
+    expect(router.currentRoute.value.query).toEqual({ tab: 'practices', page: '2' })
+    expect(rows()[0]?.textContent).toContain('Practice 21')
+  })
+
+  it('tells a failed first read by the screen alone, and retries', async () => {
+    servePractices([practice(1)])
+    vi.mocked(adminApi.getAdminPractices).mockRejectedValueOnce(new ApiResponseError(500, 'down'))
+    await mount(false, TAB)
+    await vi.waitFor(() => expect(inside(root ?? undefined, 'Повторить')).toBeDefined())
+    expect(toastError).not.toHaveBeenCalled()
+
+    inside(root ?? undefined, 'Повторить')?.click()
+
+    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+  })
+
+  it('keeps the rows when a background refetch fails, and tells it once', async () => {
+    servePractices([practice(1)])
+    await mount(false, TAB)
+    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+    vi.mocked(adminApi.getAdminPractices).mockRejectedValue(new ApiResponseError(500, 'down'))
+    const again = () =>
+      useQueryCache(pinia)
+        .invalidateQueries({ key: adminKeys.practicesAll() })
+        .catch(() => {})
+
+    await again()
+    await again()
+
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(rows()).toHaveLength(1)
   })
 })

@@ -3,20 +3,17 @@
 // =============================================================================
 //
 // The rules the demo holds in the server's place: who has sessions and a rate,
-// when a month is paid, which actions are about money, which link can be
-// revoked. What the screens do with the answers is tested on the screens.
+// when a month is paid, which actions are about money. What the screens do with
+// the answers is tested on the screens.
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { __resetAdminDemoForTest } from '@/components/console/settings/adminAccessDemo'
 import {
-  __resetMasterExtrasDemoForTest,
   demoMasterHistory,
-  demoMasterInvites,
   demoMasterMoney,
   demoMasterRates,
   demoMasterSessions,
-  demoRevokeInvite,
 } from '@/components/console/people/masterExtrasDemo'
 
 const master = (status: string) => ({ id: 'm1', master_status: status })
@@ -24,7 +21,6 @@ const master = (status: string) => ({ id: 'm1', master_status: status })
 beforeEach(() => {
   sessionStorage.clear()
   __resetAdminDemoForTest()
-  __resetMasterExtrasDemoForTest()
 })
 
 afterEach(() => {
@@ -98,23 +94,5 @@ describe('the history of a master', () => {
 
   it('is empty for an application that was never admitted', () => {
     expect(read('pending', true)).toEqual({ items: [], total: 0 })
-  })
-})
-
-describe('revoking a link', () => {
-  const first = () => demoMasterInvites(20, 0).items
-
-  it('closes an unused one, once', () => {
-    const open = first().find((i) => i.used_at === null && i.revoked_at === null)
-
-    expect(demoRevokeInvite(open?.id ?? '').revoked_at).not.toBeNull()
-    expect(() => demoRevokeInvite(open?.id ?? '')).toThrow('invite is closed')
-  })
-
-  it('refuses a used one and one that is not there', () => {
-    const used = first().find((i) => i.used_at !== null)
-
-    expect(() => demoRevokeInvite(used?.id ?? '')).toThrow('invite is closed')
-    expect(() => demoRevokeInvite('nothing')).toThrow('no such invite')
   })
 })

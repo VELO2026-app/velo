@@ -2,8 +2,8 @@
 // VELO Frontend -- what a demo build adds to the masters screens (FE-369)
 // =============================================================================
 //
-// The month columns and the invite links of the list, the tabs and figures of
-// the card, and what a role that only views Masters or has no Finance gets.
+// The month columns of the list, the tabs and figures of the card, and what a
+// role that only views Masters, or has no Finance or no Practices, gets.
 // Real Pinia + Pinia Colada and a real memory router; @/api/admin is the mocked
 // boundary, the demo layer behind api/adminMasterExtras.ts is real. A normal
 // build is the other suites' subject; here it is only checked to have none.
@@ -21,7 +21,7 @@ import ConsoleMastersView from '@/views/console/people/ConsoleMastersView.vue'
 import ConsoleMasterDetailView from '@/views/console/people/ConsoleMasterDetailView.vue'
 import * as adminApi from '@/api/admin'
 import type { AdminMasterDetail, AdminMasterListItem } from '@/api/admin'
-import type { AdminPracticeListItem } from '@/api/types'
+import type { AdminMasterInvite, AdminPracticeListItem } from '@/api/types'
 import * as extrasApi from '@/api/adminMasterExtras'
 import * as accessApi from '@/api/adminAccess'
 import * as pricesApi from '@/api/financePrices'
@@ -31,11 +31,7 @@ import { mockRoleLevels, roleLevelsReceived } from '@/composables/console/useCon
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import { applyInstanceConfig } from '@/platform/instance'
 import { __resetAdminDemoForTest } from '@/components/console/settings/adminAccessDemo'
-import {
-  __resetMasterExtrasDemoForTest,
-  demoMasterMoney,
-  demoMasterSessions,
-} from '@/components/console/people/masterExtrasDemo'
+import { demoMasterMoney, demoMasterSessions } from '@/components/console/people/masterExtrasDemo'
 import { setLocale } from '@/locales'
 // The lazy pieces of a demo build, loaded up front: a wait must not include
 // their first transform.
@@ -43,8 +39,6 @@ import '@/components/console/finance/MasterRateCard.vue'
 import '@/components/console/people/MasterFigureTiles.vue'
 import '@/components/console/people/MasterFinanceTab.vue'
 import '@/components/console/people/MasterHistoryTab.vue'
-import '@/components/console/people/MasterInvitesPanel.vue'
-import '@/components/console/people/MasterPracticesTab.vue'
 
 vi.mock('@/api/admin')
 vi.mock('@/api/taxonomy')
@@ -113,13 +107,29 @@ const practice = (over: Partial<AdminPracticeListItem>): AdminPracticeListItem =
     master_name: 'Anna L',
     scheduled_at: '2026-12-10T09:00:00Z',
     timezone: 'UTC',
+    duration_minutes: 60,
     booked: 1,
     capacity: 10,
     status: 'upcoming',
+    practice_type: 'live',
+    price_cents: 2500,
+    currency: 'UAH',
     ...over,
   }) as AdminPracticeListItem
 
-const PRACTICES = [practice({}), practice({ id: 'p2', title: 'Quiet hour', master_name: 'Boris' })]
+const PRACTICES = [practice({})]
+
+const INVITE: AdminMasterInvite = {
+  id: 'i1',
+  link_tail: '7f3ac1',
+  status: 'active',
+  issued_by_name: 'Alina Vyshnia',
+  issued_at: '2026-12-20T10:00:00Z',
+  expires_at: '2026-12-27T10:00:00Z',
+  used_by_name: null,
+  used_at: null,
+  revoked_at: null,
+}
 
 let app: App | null = null
 let root: HTMLElement | null = null
@@ -180,8 +190,6 @@ function button(text: string, scope: ParentNode = document.body): HTMLButtonElem
   )
 }
 
-const dialog = (): HTMLElement | null => document.body.querySelector('.v-modal__overlay')
-
 const text = (id: string): string => testid(id)?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
 
 /** A money amount as the screen writes it, spaces folded. */
@@ -194,7 +202,6 @@ beforeEach(() => {
   applyInstanceConfig({ currency: 'uah' })
   sessionStorage.clear()
   __resetAdminDemoForTest()
-  __resetMasterExtrasDemoForTest()
   toastError.mockReset()
   toastSuccess.mockReset()
   mockRoleLevels()
@@ -222,6 +229,9 @@ beforeEach(() => {
       limit,
       offset,
     }))
+  vi.mocked(adminApi.getAdminPracticesCounts)
+    .mockReset()
+    .mockResolvedValue({ all: 3, upcoming: 1, past: 2, draft: 0 })
 })
 
 afterEach(async () => {
@@ -253,16 +263,15 @@ const cell = (row: number, header: string): string =>
 const sessionsHeader = (): string => headers().find((h) => h.startsWith('Сессий ·')) ?? ''
 
 describe('the masters list', () => {
-  it('has the real month columns, no demo mark and no invitations in a normal build', async () => {
+  it('has the real month columns and no demo mark in a normal build', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', false)
     // A normal build reads the figures from the API (FE-369); the demo's are not asked.
     vi.spyOn(reportsApi, 'getFinanceAccruals').mockReturnValue(new Promise(() => {}))
     vi.spyOn(pricesApi, 'getMasterRatesToday').mockReturnValue(new Promise(() => {}))
     const demoSessions = vi.spyOn(extrasApi, 'getMasterSessions')
-    await open('/admin/masters?tab=invites')
+    await open('/admin/masters')
     await vi.waitFor(() => expect(rows().length).toBe(2))
 
-    expect(tabs()).toHaveLength(3)
     expect(headers()).toEqual(expect.arrayContaining(['Практик', 'Ученики', 'Ставка', 'К выводу']))
     expect(testid('masters-demo-note')).toBeNull()
     expect(demoSessions).not.toHaveBeenCalled()
@@ -348,173 +357,25 @@ describe('the masters list', () => {
   })
 })
 
-// -- the invite links ----------------------------------------------------------
-
-async function openInvites(url = '/admin/masters?tab=invites'): Promise<void> {
-  await open(url)
-  await roleLevelsReceived()
-  await vi.waitFor(() => expect(rows().length).toBeGreaterThan(0))
-}
-
-/** The row of a link by the end of it. */
-const link = (tail: string): HTMLElement | undefined =>
-  rows().find((row) => row.textContent?.includes(`…${tail}`))
-
 describe('the invite links tab', () => {
-  it('lists who issued each link and what became of it, without reading the masters', async () => {
-    await openInvites()
-
-    expect(tabs()[3]).toBe('Приглашения')
-    expect(link('7f3ac1')?.textContent).toContain('Alina Vyshnia')
-    expect(link('7f3ac1')?.textContent).toContain('Не использована')
-    expect(link('4d18aa')?.textContent).toContain('Использована')
-    expect(link('4d18aa')?.textContent).toContain('Olha Marchenko')
-    expect(link('e6c904')?.textContent).toContain('Отозвана')
-    expect(button('Отозвать', link('4d18aa'))).toBeUndefined()
-    expect(button('Отозвать', link('e6c904'))).toBeUndefined()
-    // The tab labels count the masters; the table itself is not asked for.
-    expect(adminApi.getMastersCounts).toHaveBeenCalled()
-    expect(adminApi.getMastersList).not.toHaveBeenCalled()
-    expect(testid('master-invites-note')?.textContent).toContain('не выключает')
-    // Nothing of the masters table around them.
-    expect(testid('console-filters')).toBeNull()
-    expect(testid('masters-demo-note')).toBeNull()
+  beforeEach(() => {
+    vi.mocked(adminApi.getMasterInvites)
+      .mockReset()
+      .mockResolvedValue({ items: [INVITE], total: 1, limit: 20, offset: 0 })
   })
 
-  it('keeps the page of the links, whatever the masters list had', async () => {
-    const link = (n: number) => ({
-      id: `i${n}`,
-      link_tail: `tail${n}`,
-      issued_by_name: 'Admin',
-      issued_at: '2026-01-01T00:00:00Z',
-      used_by_name: null,
-      used_at: null,
-      revoked_at: null,
-    })
-    vi.spyOn(extrasApi, 'getMasterInvites').mockResolvedValue({ items: [link(1)], total: 45 })
-    // The masters had one page: asked for the second, they came back to the first.
-    await open('/admin/masters?page=2')
-    await vi.waitFor(() => expect(router.currentRoute.value.query.page).toBeUndefined())
-
-    await router.push('/admin/masters?tab=invites&page=2')
-    await vi.waitFor(() => expect(rows().length).toBe(1))
-    await vi.dynamicImportSettled()
-
-    expect(router.currentRoute.value.query.page).toBe('2')
-  })
-
-  it('revokes an unused link after a confirm', async () => {
-    await openInvites()
-    button('Отозвать', link('7f3ac1'))?.click()
-    await vi.waitFor(() => expect(dialog()?.textContent).toContain('…7f3ac1'))
-
-    button('Отозвать', dialog() as HTMLElement)?.click()
-
-    await vi.waitFor(() => expect(link('7f3ac1')?.textContent).toContain('Отозвана'))
-    expect(toastSuccess).toHaveBeenCalledWith('Ссылка отозвана')
-    expect(button('Отозвать', link('7f3ac1'))).toBeUndefined()
-    await vi.waitFor(() => expect(dialog()).toBeNull())
-  })
-
-  it('keeps the question open when the revoke fails', async () => {
-    const revoke = vi.spyOn(extrasApi, 'revokeMasterInvite').mockImplementation(async () => {
-      throw new ApiResponseError(500, 'down')
-    })
-    await openInvites()
-    button('Отозвать', link('7f3ac1'))?.click()
-    await vi.waitFor(() => expect(dialog()).not.toBeNull())
-
-    button('Отозвать', dialog() as HTMLElement)?.click()
-    await vi.waitFor(() => expect(toastError).toHaveBeenCalled())
-
-    expect(dialog()).not.toBeNull()
-    expect(revoke).toHaveBeenCalledTimes(1)
-    // The failed press is over: the next one is sent.
-    await vi.waitFor(() =>
-      expect(button('Отозвать', dialog() as HTMLElement)?.disabled).toBe(false),
-    )
-    button('Отозвать', dialog() as HTMLElement)?.click()
-    await vi.waitFor(() => expect(revoke).toHaveBeenCalledTimes(2))
-  })
-
-  it('closes the question and reads the list again when the link is closed already', async () => {
-    vi.spyOn(extrasApi, 'revokeMasterInvite').mockImplementation(async () => {
-      throw new ApiResponseError(409, 'closed', 'invite_closed')
-    })
-    const read = vi.spyOn(extrasApi, 'getMasterInvites')
-    await openInvites()
-    button('Отозвать', link('7f3ac1'))?.click()
-    await vi.waitFor(() => expect(dialog()).not.toBeNull())
-    const before = read.mock.calls.length
-
-    button('Отозвать', dialog() as HTMLElement)?.click()
-
-    await vi.waitFor(() => expect(dialog()).toBeNull())
-    await vi.waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(before))
-  })
-
-  it('sends one revoke for two presses, and holds the question until it ends', async () => {
-    const revoke = vi
-      .spyOn(extrasApi, 'revokeMasterInvite')
-      .mockImplementation(() => new Promise(() => {}))
-    await openInvites()
-    button('Отозвать', link('7f3ac1'))?.click()
-    await vi.waitFor(() => expect(dialog()).not.toBeNull())
-    const confirm = button('Отозвать', dialog() as HTMLElement)
-
-    confirm?.click()
-    confirm?.click()
-    await vi.waitFor(() => expect(revoke).toHaveBeenCalled())
-
-    expect(revoke).toHaveBeenCalledTimes(1)
-    dialog()?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-    button('Отмена', dialog() as HTMLElement)?.click()
-    await vi.dynamicImportSettled()
-    expect(dialog()).not.toBeNull()
-  })
-
-  it('offers no revoke to a role that only views Masters', async () => {
-    mockRoleLevels({ masters: 'view' })
-    await openInvites()
-
-    expect(link('7f3ac1')?.textContent).toContain('Не использована')
-    expect(button('Отозвать')).toBeUndefined()
-  })
-
-  it('brings a page past the end back to the last one', async () => {
-    await openInvites('/admin/masters?tab=invites&page=4')
-
-    await vi.waitFor(() => expect(router.currentRoute.value.query.page).toBeUndefined())
-    expect(router.currentRoute.value.query.tab).toBe('invites')
-  })
-
-  it('tells a failed first read by the screen alone, and retries', async () => {
-    vi.spyOn(extrasApi, 'getMasterInvites').mockRejectedValueOnce(new ApiResponseError(500, 'down'))
+  it.each([
+    ['manage', true],
+    ['view', false],
+  ] as const)('at the level "%s" of Masters offers a revoke: %s', async (level, offered) => {
+    mockRoleLevels({ masters: level })
     await open('/admin/masters?tab=invites')
-    await vi.waitFor(() => expect(button('Повторить')).toBeDefined())
-    expect(toastError).not.toHaveBeenCalled()
+    await roleLevelsReceived()
+    await vi.waitFor(() => expect(rows()[0]?.textContent).toContain('…7f3ac1'))
 
-    button('Повторить')?.click()
-
-    await vi.waitFor(() => expect(link('7f3ac1')).toBeDefined())
-  })
-
-  it('keeps the table on screen when a background refetch fails, and tells it once', async () => {
-    const read = vi.spyOn(extrasApi, 'getMasterInvites')
-    await openInvites()
-    read.mockImplementation(async () => {
-      throw new ApiResponseError(500, 'down')
-    })
-    const again = () =>
-      useQueryCache(pinia)
-        .invalidateQueries({ key: adminKeys.masterInvitesAll() })
-        .catch(() => {})
-
-    await again()
-    await again()
-
-    expect(toastError).toHaveBeenCalledTimes(1)
-    expect(link('7f3ac1')).toBeDefined()
+    expect(button('Отозвать') !== undefined).toBe(offered)
+    // The links are real: the note about the invented figures is not theirs.
+    expect(testid('masters-demo-note')).toBeNull()
   })
 })
 
@@ -534,7 +395,7 @@ const figures = (): string[] =>
   )
 
 describe('the master card: tabs and figures', () => {
-  it('is one page with the rights on it in a normal build', async () => {
+  it('has no demo tab, and the rights on the overview, in a normal build', async () => {
     vi.stubGlobal('__FINANCE_DEMO__', false)
     // The rate is a real request in a normal build. Unmocked, it goes to the
     // network and fails some time later, in the next test (FE-408).
@@ -543,7 +404,7 @@ describe('the master card: tabs and figures', () => {
     await open('/admin/masters/m1?tab=history')
     await vi.waitFor(() => expect(testid('master-rights-card')).not.toBeNull())
 
-    expect(tabs()).toEqual([])
+    await vi.waitFor(() => expect(tabs()).toEqual(['Обзор', 'Практики · 3']))
     expect(testid('master-figures')).toBeNull()
     // The real figures of the month stand in their place (FE-369).
     expect(testid('master-month')).not.toBeNull()
@@ -696,61 +557,41 @@ describe('the master card: finance, practices and history', () => {
     await vi.waitFor(() => expect(rows(testid('master-months')).length).toBe(6))
   })
 
-  it.each([
-    ['practices', 'getMasterPractices', 'master-practices'],
-    ['history', 'getMasterHistory', 'master-history'],
-  ] as const)(
-    'tells a failed first read of the %s by the screen alone, and retries',
-    async (name, call, block) => {
-      vi.spyOn(extrasApi, call).mockRejectedValueOnce(new ApiResponseError(500, 'down'))
-      await openCard(`?tab=${name}`)
-      await vi.waitFor(() => expect(button('Повторить')).toBeDefined())
-      expect(toastError).not.toHaveBeenCalled()
+  it('tells a failed first read of the history by the screen alone, and retries', async () => {
+    vi.spyOn(extrasApi, 'getMasterHistory').mockRejectedValueOnce(new ApiResponseError(500, 'down'))
+    await openCard('?tab=history')
+    await vi.waitFor(() => expect(button('Повторить')).toBeDefined())
+    expect(toastError).not.toHaveBeenCalled()
 
-      button('Повторить')?.click()
+    button('Повторить')?.click()
 
-      await vi.waitFor(() => expect(rows(testid(block)).length).toBeGreaterThan(0))
-    },
-  )
-
-  it.each([
-    ['practices', 'getMasterPractices', 'master-practices', () => adminKeys.practicesAll()],
-    ['history', 'getMasterHistory', 'master-history', () => adminKeys.auditAll()],
-  ] as const)(
-    'keeps the %s when a background refetch fails, and tells it once',
-    async (name, call, block, key) => {
-      const read = vi.spyOn(extrasApi, call)
-      await openCard(`?tab=${name}`)
-      await vi.waitFor(() => expect(rows(testid(block)).length).toBeGreaterThan(0))
-      read.mockImplementation(async () => {
-        throw new ApiResponseError(500, 'down')
-      })
-      const again = () =>
-        useQueryCache(pinia)
-          .invalidateQueries({ key: key() })
-          .catch(() => {})
-
-      await again()
-      await again()
-
-      expect(toastError).toHaveBeenCalledTimes(1)
-      expect(rows(testid(block)).length).toBeGreaterThan(0)
-    },
-  )
-
-  it.each(['practices', 'history'])('brings a page of the %s past the end back', async (name) => {
-    await openCard(`?tab=${name}&page=7`)
-
-    await vi.waitFor(() => expect(router.currentRoute.value.query.page).toBeUndefined())
-    expect(router.currentRoute.value.query.tab).toBe(name)
+    await vi.waitFor(() => expect(rows(testid('master-history')).length).toBeGreaterThan(0))
   })
 
-  it('picks the practices by the first name of a master without a display name', async () => {
-    served = master({ display_name: null, first_name: 'Boris' })
-    await open('/admin/masters/m1?tab=practices')
+  it('keeps the history when a background refetch fails, and tells it once', async () => {
+    const read = vi.spyOn(extrasApi, 'getMasterHistory')
+    await openCard('?tab=history')
+    await vi.waitFor(() => expect(rows(testid('master-history')).length).toBeGreaterThan(0))
+    read.mockImplementation(async () => {
+      throw new ApiResponseError(500, 'down')
+    })
+    const again = () =>
+      useQueryCache(pinia)
+        .invalidateQueries({ key: adminKeys.auditAll() })
+        .catch(() => {})
 
-    await vi.waitFor(() => expect(rows()).toHaveLength(1))
-    expect(rows()[0]?.textContent).toContain('Quiet hour')
+    await again()
+    await again()
+
+    expect(toastError).toHaveBeenCalledTimes(1)
+    expect(rows(testid('master-history')).length).toBeGreaterThan(0)
+  })
+
+  it('brings a page of the history past the end back', async () => {
+    await openCard('?tab=history&page=7')
+
+    await vi.waitFor(() => expect(router.currentRoute.value.query.page).toBeUndefined())
+    expect(router.currentRoute.value.query.tab).toBe('history')
   })
 
   it('lists the accruals by month and the payouts', async () => {
@@ -778,37 +619,37 @@ describe('the master card: finance, practices and history', () => {
     expect(text('master-payouts')).toContain('Выплат ещё не было')
   })
 
-  it('lists the practices of this master alone, and a row opens the practice', async () => {
+  it('has no price of a practice for a role without Finance', async () => {
     await openCard('?tab=practices')
+    await vi.waitFor(() => expect(headers()).toContain('Цена'))
 
-    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+    mockRoleLevels({ finance: 'none' })
+    await useQueryCache(pinia).invalidateQueries({ key: adminKeys.myAccess() })
+
+    await vi.waitFor(() => expect(headers()).not.toContain('Цена'))
     expect(rows()[0]?.textContent).toContain('Morning breath')
-
-    rows()[0]?.click()
-
-    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/admin/practices/p1'))
   })
 
   it('gives a role without the Practices module no tab and no practices (FE-371)', async () => {
     mockRoleLevels({ practices: 'none' })
-    const read = vi.spyOn(extrasApi, 'getMasterPractices')
     await openCard('?tab=practices')
     await vi.waitFor(() => expect(figures()).toContain('sessions'))
 
     expect(tabs()).toEqual(['Обзор', 'Финансы', 'Права и доступ', 'История'])
     expect(testid('master-practices')).toBeNull()
-    expect(read).not.toHaveBeenCalled()
+    expect(adminApi.getAdminPractices).not.toHaveBeenCalled()
+    expect(adminApi.getAdminPracticesCounts).not.toHaveBeenCalled()
   })
 
   it('asks for no practices while the levels are unknown (FE-371)', async () => {
     vi.spyOn(accessApi, 'getMyAdminAccess').mockReturnValue(new Promise(() => {}))
-    const read = vi.spyOn(extrasApi, 'getMasterPractices')
     await open(`/admin/masters/${served.id}?tab=practices`)
     await vi.waitFor(() => expect(tabs()).toContain('История'))
     await vi.dynamicImportSettled()
 
     expect(testid('master-practices')).toBeNull()
-    expect(read).not.toHaveBeenCalled()
+    expect(adminApi.getAdminPractices).not.toHaveBeenCalled()
+    expect(adminApi.getAdminPracticesCounts).not.toHaveBeenCalled()
   })
 
   it('names the actions on the master, those about money included', async () => {
