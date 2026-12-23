@@ -43,6 +43,7 @@ const media = {
   camera: kind(),
   picture: ref(null),
   devices: ref({ mic: [], camera: [], speaker: [] }),
+  speakerId: ref('default'),
   tracks: () => [],
   open: () => Promise.resolve(),
   reopen: () => Promise.resolve(),
@@ -301,5 +302,44 @@ describe('MeetCall: the session may go on in Zoom', () => {
     expect(byId('meet-note')?.textContent).not.toContain(WORDS)
     await go('unavailable')
     expect(byId('meet-move')).toBeNull()
+  })
+})
+
+describe('MeetCall: the host has a timer (FE-517)', () => {
+  it('on the stage, through a lost connection, and neither before it nor after', async () => {
+    await mount(true)
+    expect(byId('meet-timer')).not.toBeNull()
+    await go('reconnecting')
+    expect(byId('meet-timer')).not.toBeNull()
+    await go('idle')
+    expect(byId('meet-timer')).toBeNull()
+    await go('ended')
+    expect(byId('meet-timer')).toBeNull()
+  })
+
+  // The sheet would lie over the question, and a press on it would reach the
+  // button below: the move cannot be taken back.
+  it('its sheet goes away when the call is lost for long and the move is asked', async () => {
+    await mount(true)
+    await press(byId('meet-timer'))
+    await go('reconnecting')
+    expect(byId('meet-timer-sheet')).not.toBeNull()
+    await go('reconnecting', true)
+    expect(asked()).toBe(true)
+    await vi.waitFor(() => expect(byId('meet-timer-sheet')).toBeNull())
+  })
+
+  it('its sheet does not come back by itself with the next call', async () => {
+    await mount(true)
+    await press(byId('meet-timer'))
+    await go('failed')
+    await go('inCall')
+    expect(byId('meet-timer')).not.toBeNull()
+    expect(byId('meet-timer-sheet')).toBeNull()
+  })
+
+  it('a participant has none', async () => {
+    await mount(false)
+    expect(byId('meet-timer')).toBeNull()
   })
 })
