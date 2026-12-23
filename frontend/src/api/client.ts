@@ -25,7 +25,8 @@ import i18n from '@/locales'
 import { INSTANCE } from '@/platform/instance'
 
 const BASE_URL = INSTANCE.apiBaseUrl
-const REQUEST_TIMEOUT_MS = 15_000
+/** How long a request waits when its caller names no timeout of its own (ms). */
+export const REQUEST_TIMEOUT_MS = 15_000
 
 // -- Error classes --
 

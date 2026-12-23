@@ -22,14 +22,23 @@
   (EmailResetForm). A sign-up already started is kept while the person looks
   at the email sign-in (FE-289); going to Telegram ends it, and the reset is
   always a new one. With the option off the screen is the Telegram one alone.
+
+  FE-195: the sign-up's documents take the whole screen: the logo, the name and
+  the switches stand aside until the person goes on or back.
 -->
 
 <template>
-  <div class="login velo-kbd-scroll" data-testid="login">
-    <div class="login__logo">
-      <VeloLogo :size="way === 'telegram' ? 120 : 72" />
-    </div>
-    <h1 class="login__title">{{ t('common.brandName') }}</h1>
+  <div
+    class="login velo-kbd-scroll"
+    :class="{ 'login--documents': documentsOpen }"
+    data-testid="login"
+  >
+    <template v-if="!documentsOpen">
+      <div class="login__logo">
+        <VeloLogo :size="way === 'telegram' ? 120 : 72" />
+      </div>
+      <h1 class="login__title">{{ t('common.brandName') }}</h1>
+    </template>
     <template v-if="way === 'telegram'">
       <p class="login__message">{{ t('auth.tagline1') }}<br />{{ t('auth.tagline2') }}</p>
       <button type="button" class="login__button" :disabled="starting" @click="onLogin">
@@ -46,10 +55,10 @@
          that block is outside this cache. -->
     <KeepAlive v-else include="EmailRegisterForm">
       <EmailLoginForm v-if="way === 'email'" :initial-address="resetAddress" />
-      <EmailRegisterForm v-else-if="way === 'register'" />
+      <EmailRegisterForm v-else-if="way === 'register'" @documents="documentsOpen = $event" />
       <EmailResetForm v-else @sign-in="onResetDone" />
     </KeepAlive>
-    <div v-if="emailOn" class="login__switches">
+    <div v-if="emailOn && !documentsOpen" class="login__switches">
       <button
         v-for="target in switches"
         :key="target"
@@ -118,6 +127,8 @@ const starting = ref(false)
 const emailOn = isOptionEnabled('login_email')
 type Way = 'telegram' | 'email' | 'register' | 'reset'
 const way = ref<Way>('telegram')
+// The sign-up is on its documents step (FE-195).
+const documentsOpen = ref(false)
 // The address a finished password reset hands to the email sign-in.
 const resetAddress = ref('')
 
@@ -187,6 +198,12 @@ async function onLogin(): Promise<void> {
   padding: var(--space-5);
   background: transparent;
   text-align: center;
+}
+
+/* A screen of its own, from the top: the step holds its button at the bottom. */
+.login--documents {
+  align-items: stretch;
+  justify-content: flex-start;
 }
 
 .login__logo {

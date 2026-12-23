@@ -14,6 +14,9 @@
 // -- Re-export everything from generated backend types -----------------------
 
 export type {
+  AcceptedDocument,
+  LegalConsentsRequest,
+  LegalConsentsResponse,
   AdminMasterCounts,
   AdminPracticeCounts,
   AdminUserCounts,
