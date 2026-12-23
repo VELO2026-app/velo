@@ -29,6 +29,8 @@ import type {
   PracticeResponse,
   CreatePracticeRequest,
   UpdatePracticeRequest,
+  LateChangeConfirmation,
+  MasterCancelPracticeRequest,
   AttendanceResponse,
   PaginatedReviewsResponse,
   PaginatedPracticeAnalyticsPairs,
@@ -150,14 +152,22 @@ export function deletePractice(id: string): Promise<void> {
  *   'this_and_future' -- this occurrence and every later one in the series.
  *   A non-series practice has no siblings, so omitting scope behaves like
  *   'this'.
+ * @param lateChange - The master's word for a late cancellation of a booked
+ *   practice (BE-319). Without it, where the instance asks for one: 409
+ *   `late_change_needs_reason`, nothing cancelled.
  */
 export function cancelPractice(
   id: string,
   scope?: 'this' | 'this_and_future',
+  lateChange?: LateChangeConfirmation,
 ): Promise<PracticeResponse> {
+  const body: MasterCancelPracticeRequest = {
+    ...(scope && { scope }),
+    ...(lateChange && { late_change: lateChange }),
+  }
   return api.post<PracticeResponse>(
     path`/api/v1/practices/${id}/cancel`,
-    scope ? { scope } : undefined,
+    Object.keys(body).length > 0 ? body : undefined,
   )
 }
 

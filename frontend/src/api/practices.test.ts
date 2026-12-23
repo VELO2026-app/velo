@@ -9,12 +9,12 @@
 // =============================================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getPractices } from '@/api/practices'
+import { cancelPractice, getPractices } from '@/api/practices'
 import { api } from '@/api/client'
 
 vi.mock('@/api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/client')>()
-  return { ...actual, api: { get: vi.fn() } }
+  return { ...actual, api: { get: vi.fn(), post: vi.fn() } }
 })
 
 function requestedQuery(): URLSearchParams {
@@ -23,6 +23,7 @@ function requestedQuery(): URLSearchParams {
 }
 
 beforeEach(() => {
+  vi.mocked(api.post).mockReset()
   vi.mocked(api.get).mockReset().mockResolvedValue({ items: [], total: 0, limit: 20, offset: 0 })
 })
 
@@ -65,5 +66,18 @@ describe('getPractices -- the gender facet', () => {
     vi.mocked(api.get).mockClear()
     await getPractices({ gender: undefined })
     expect(requestedQuery().has('gender')).toBe(false)
+  })
+})
+
+describe('cancelPractice -- the word for a late cancellation (FE-385)', () => {
+  const word = { agreed_with_client: true, reason: 'Ill' }
+
+  it.each([
+    ['the scope alone, with no key for a word that is not needed', undefined, { scope: 'this' }],
+    ['the scope and the word', word, { scope: 'this', late_change: word }],
+  ])('sends %s', async (_name, lateChange, body) => {
+    await cancelPractice('p1', 'this', lateChange)
+
+    expect(api.post).toHaveBeenCalledExactlyOnceWith('/api/v1/practices/p1/cancel', body)
   })
 })

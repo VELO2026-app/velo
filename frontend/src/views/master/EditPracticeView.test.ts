@@ -399,6 +399,46 @@ function sentBody(): UpdatePracticeRequest {
   return call[1]
 }
 
+// -- FE-385: a late cancellation or move of a booked practice --
+
+/** The instance asks for the master's word closer than 24 hours to the start. */
+function askForReason(): void {
+  applyAppSettings({ ...APP_SETTINGS_START, late_master_change_requires_reason: true })
+}
+
+/** The server's refusal without the word (BE-319). */
+function needsReason(): ApiResponseError {
+  const e = new ApiResponseError(409, 'say why', 'late_change_needs_reason')
+  e.extra = { deadline_hours: 24 }
+  return e
+}
+
+function lateReasonField(): HTMLTextAreaElement | null {
+  return document.body.querySelector('.v-modal__overlay textarea')
+}
+
+/** Tick "agreed with the client" and write the reason in the open dialog. */
+async function answerLate(reason: string): Promise<void> {
+  document.body.querySelector<HTMLElement>('.v-modal__overlay [role="checkbox"]')?.click()
+  const el = lateReasonField()
+  if (!el) throw new Error('the reason is not asked')
+  el.value = reason
+  el.dispatchEvent(new Event('input'))
+  await flush()
+}
+
+/** A button of the late-move dialog. */
+function moveButton(label: string): HTMLButtonElement | undefined {
+  return Array.from(
+    document.body.querySelectorAll<HTMLButtonElement>('[data-testid="move-practice"] button'),
+  ).find((b) => b.textContent?.trim() === label)
+}
+
+/** Whether a modal is on show: a closed one stays in the DOM, leaving. */
+function modalShown(): boolean {
+  return document.body.querySelector('.v-modal__overlay:not(.v-modal-leave-active)') !== null
+}
+
 beforeEach(() => {
   vi.setSystemTime(NOW)
   masterState.practices = []
@@ -1202,7 +1242,7 @@ describe('EditPracticeView', () => {
       await flush()
 
       expect(practicesApi.cancelPractice).toHaveBeenCalledTimes(1)
-      expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p7', 'this')
+      expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p7', 'this', undefined)
     })
 
     it('a non-series practice offers NO scope radio', async () => {
@@ -1244,7 +1284,7 @@ describe('EditPracticeView', () => {
       cancelModalConfirm()?.click()
       await flush()
 
-      expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p7', 'this')
+      expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p7', 'this', undefined)
     })
 
     it('picking «Эту и будущие» on a series sends this_and_future', async () => {
@@ -1267,7 +1307,7 @@ describe('EditPracticeView', () => {
       cancelModalConfirm()?.click()
       await flush()
 
-      expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p7', 'this_and_future')
+      expect(practicesApi.cancelPractice).toHaveBeenCalledWith('p7', 'this_and_future', undefined)
     })
 
     it('on success: says the refunds ran, invalidates the cache, leaves the editor', async () => {
@@ -2163,6 +2203,167 @@ describe('EditPracticeView', () => {
 
       expect(sentBody()).toEqual({ title: 'Новое имя' })
       expect(text()).not.toContain('Дата должна быть в будущем')
+    })
+  })
+
+  describe('FE-385: a late cancellation or move of a booked practice', () => {
+    const MOVE = 'masterScreens.lateChange.move'
+    const WORD = { agreed_with_client: true, reason: 'Заболел' }
+    // 22:00Z = 01:00 on the 21st in Moscow, 10 hours from NOW.
+    const near = (overrides: Partial<PracticeResponse> = {}): PracticeResponse =>
+      practice({ scheduled_at: '2026-07-20T22:00:00Z', current_participants: 1, ...overrides })
+
+    async function saveOnDay(day: number): Promise<void> {
+      await flush()
+      await pickDay(day)
+      button('Сохранить')?.click()
+      await flush()
+    }
+
+    it('10 hours before: the cancellation waits for the word and carries it', async () => {
+      askForReason()
+      mountCached(near())
+      await flush()
+      button('Отменить практику')?.click()
+      await flush()
+
+      expect(cancelModalConfirm()?.disabled).toBe(true)
+      await answerLate('Заболел')
+      cancelModalConfirm()?.click()
+      await flush()
+
+      expect(practicesApi.cancelPractice).toHaveBeenCalledExactlyOnceWith('p1', 'this', WORD)
+    })
+
+    it('a cancellation the server refuses keeps the modal and asks there', async () => {
+      vi.mocked(practicesApi.cancelPractice).mockRejectedValueOnce(needsReason())
+      mountCached(near({ current_participants: 0 }))
+      await flush()
+      button('Отменить практику')?.click()
+      await flush()
+      cancelModalConfirm()?.click()
+      await flush()
+
+      expect(toastError).not.toHaveBeenCalled()
+      expect(push).not.toHaveBeenCalled()
+      expect(cancelModalConfirm()?.disabled).toBe(true)
+      expect(lateReasonField()).not.toBeNull()
+    })
+
+    it('a refusal that comes after the modal was closed opens it again', async () => {
+      let refuse!: (e: ApiResponseError) => void
+      vi.mocked(practicesApi.cancelPractice).mockReturnValueOnce(
+        new Promise((_, reject) => {
+          refuse = reject
+        }),
+      )
+      mountCached(near({ current_participants: 0 }))
+      await flush()
+      button('Отменить практику')?.click()
+      await flush()
+      cancelModalConfirm()?.click()
+      await flush()
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await flush()
+      expect(modalShown()).toBe(false)
+
+      refuse(needsReason())
+      await flush()
+
+      expect(modalShown()).toBe(true)
+      expect(lateReasonField()).not.toBeNull()
+    })
+
+    it('10 hours before: a move is saved only with the word', async () => {
+      askForReason()
+      mountCached(near())
+      await saveOnDay(25)
+
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+      expect(moveButton(MOVE)?.disabled).toBe(true)
+
+      await answerLate('Заболел')
+      moveButton(MOVE)?.click()
+      await flush()
+
+      expect(practicesApi.updatePractice).toHaveBeenCalledTimes(1)
+      expect(sentBody()).toEqual({ scheduled_at: '2026-07-24T22:00:00.000Z', late_change: WORD })
+      expect(toastSuccess).toHaveBeenCalledWith('Сохранено')
+      expect(modalShown()).toBe(false)
+    })
+
+    it('a far start moved closer than the deadline is a late move too', async () => {
+      askForReason()
+      // 13:00 Moscow on the 22nd -> on the 21st: 22 hours from NOW.
+      mountCached(practice())
+      await saveOnDay(21)
+
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+      expect(moveButton(MOVE)).toBeDefined()
+    })
+
+    it('leaving the question saves nothing and keeps the new date in the form', async () => {
+      askForReason()
+      mountCached(near())
+      await saveOnDay(25)
+      expect(modalShown()).toBe(true)
+      moveButton('Отмена')?.click()
+      await flush()
+
+      expect(modalShown()).toBe(false)
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+      expect(host?.querySelector('.practice-schedule-picker__trigger')?.textContent).toContain(
+        '25 июля 2026',
+      )
+    })
+
+    it('an edit that moves nothing is saved without a question', async () => {
+      askForReason()
+      mountCached(near())
+      await flush()
+      await editTitle()
+      button('Сохранить')?.click()
+      await flush()
+
+      expect(sentBody()).toEqual({ title: 'Новое имя' })
+    })
+
+    it('where the rule is off a late move is saved as before', async () => {
+      mountCached(near())
+      await saveOnDay(25)
+
+      expect(sentBody()).toEqual({ scheduled_at: '2026-07-24T22:00:00.000Z' })
+    })
+
+    it('a move the server refuses opens the question, and the answer saves it', async () => {
+      vi.mocked(practicesApi.updatePractice).mockRejectedValueOnce(needsReason())
+      mountCached(near({ current_participants: 0 }))
+      await saveOnDay(25)
+
+      expect(toastError).not.toHaveBeenCalled()
+      await answerLate('Заболел')
+      moveButton(MOVE)?.click()
+      await flush()
+
+      expect(practicesApi.updatePractice).toHaveBeenLastCalledWith('p1', {
+        scheduled_at: '2026-07-24T22:00:00.000Z',
+        late_change: WORD,
+      })
+    })
+
+    it('comes after the warning about the audience, not instead of it', async () => {
+      askForReason()
+      vi.mocked(practicesApi.previewAudienceChange).mockResolvedValue({ stranded_count: 1 })
+      mountCached(near())
+      await flush()
+      button('Все мои ученики')?.click()
+      await saveOnDay(25)
+      expect(moveButton(MOVE)).toBeUndefined()
+
+      confirmDialogConfirm('Сохранить всё равно')?.click()
+      await flush()
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+      expect(moveButton(MOVE)).toBeDefined()
     })
   })
 
