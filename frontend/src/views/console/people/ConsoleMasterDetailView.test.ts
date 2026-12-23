@@ -40,6 +40,7 @@ import * as topicsApi from '@/api/topics'
 import type { AdminTopic } from '@/api/topics'
 import { ApiResponseError } from '@/api/client'
 import { setLocale } from '@/locales'
+import { CONSOLE_NARROW_QUERY } from '@/utils/console/layout'
 import type { AdminMasterDetail, RevokeMasterAdvisory } from '@/api/admin'
 
 vi.mock('@/api/admin')
@@ -1470,6 +1471,10 @@ describe('ConsoleMasterDetailView: the practices of the master (FE-369)', () => 
   const rows = (): HTMLElement[] =>
     Array.from(root?.querySelectorAll<HTMLElement>('[data-testid="console-table-row"]') ?? [])
 
+  const headers = (): HTMLElement[] =>
+    Array.from(root?.querySelectorAll<HTMLElement>('[role="columnheader"]') ?? [])
+  const headerText = (el: HTMLElement): string | undefined => el.textContent?.trim()
+
   it('is a tab counted by the server; the rows are asked for when it opens', async () => {
     servePractices([practice(1), practice(2)])
     await mount()
@@ -1498,6 +1503,52 @@ describe('ConsoleMasterDetailView: the practices of the master (FE-369)', () => 
     rows()[0]?.click()
 
     await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/admin/practices/p1'))
+  })
+
+  it('names the direction before the type, and the type alone without one', async () => {
+    servePractices([
+      practice(1, { direction: 'yoga', practice_type: 'one_on_one' }),
+      practice(2, { direction: null, practice_type: 'series' }),
+    ])
+    await mount(false, TAB)
+    await vi.waitFor(() => expect(rows()).toHaveLength(2))
+
+    const kinds = rows().map((el) => {
+      const lines = el.querySelectorAll('[role="cell"]')[1]?.querySelectorAll('span span')
+      return lines?.[1]?.textContent?.trim()
+    })
+    expect(kinds).toEqual(['Йога · Личная', 'Серия'])
+  })
+
+  it.each([
+    { window: 'narrow', narrow: true, widths: ['150px', '120px'] },
+    { window: 'wide', narrow: false, widths: ['180px', '160px'] },
+  ])('keeps the date and the seats at $widths in a $window window', async ({ narrow, widths }) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: narrow && query === CONSOLE_NARROW_QUERY,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+    servePractices([practice(1)])
+    await mount(false, TAB)
+    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+
+    const [when, , booked] = headers()
+    expect([when?.style.flexBasis, booked?.style.flexBasis]).toEqual(widths)
+  })
+
+  it('has the price column only when there are practices', async () => {
+    servePractices([practice(1)])
+    await mount(false, TAB)
+    await vi.waitFor(() => expect(rows()).toHaveLength(1))
+    expect(headers().map(headerText)).toEqual(['Когда', 'Практика', 'Записано', 'Цена'])
+
+    app?.unmount()
+    root?.remove()
+    servePractices([])
+    await mount(false, TAB)
+    await vi.waitFor(() => expect(root?.textContent).toContain('У мастера пока нет практик'))
+    expect(headers().map(headerText)).toEqual(['Когда', 'Практика', 'Записано'])
   })
 
   it('has the tab without a number when the count does not come', async () => {
