@@ -272,7 +272,7 @@
           data-testid="master-web-practice-link"
         >
           <p class="master-web-practice__muted">
-            {{ t('masterScreens.masterPracticeDetail.shareLinkHint') }}
+            {{ practiceLinkHint(practice) }}
           </p>
           <div>
             <VButton size="sm" variant="secondary" :loading="copying" @click="emit('copy-link')">
@@ -310,6 +310,7 @@ import ClientEmail from '@/components/shared/ClientEmail.vue'
 import ClientRequest from '@/components/shared/ClientRequest.vue'
 import MoodAvatar from '@/components/shared/MoodAvatar.vue'
 import { MOOD_SCALE_ICON } from '@/utils/ratingIcons'
+import { practiceLinkHint } from '@/utils/shareMessage'
 import type { ConsoleTone } from '@/utils/console/tone'
 import type { MoodScaleKey } from '@/utils/moodScale'
 import type { ZoomEntryStateKind } from '@/utils/zoomEntryState'

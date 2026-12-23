@@ -15,25 +15,42 @@ import { formatUtcOffset } from '@/utils/practiceOptions'
 import type { PracticeResponse, UserResponse } from '@/api/types'
 
 /**
- * The practice's title, its day and time, and the link.
+ * What a practice's link is, its day and time, and the link.
  *
  * @remarks
  * The day and the time are the practice's own timezone's, as the master reads
  * them on the practice's screen. The reader of a forwarded message may live
  * elsewhere, so the offset is written too -- the one in force on that day.
+ *
+ * A practice for the master's own people (`link_access` "own") is not named: a
+ * forwarded message must not tell a stranger its topic (FE-503). The day and
+ * the time stay, for the invited to know which meeting it is.
  */
 export function practiceShareMessage(
-  practice: Pick<PracticeResponse, 'title' | 'scheduled_at' | 'timezone'>,
+  practice: Pick<PracticeResponse, 'title' | 'scheduled_at' | 'timezone' | 'link_access'>,
   link: string,
 ): string {
-  const { title, scheduled_at, timezone } = practice
+  const { title, scheduled_at, timezone, link_access } = practice
   return t('masterScreens.shareMessage.practice', {
-    title,
+    title: link_access === 'own' ? t('masterScreens.shareMessage.ownTitle') : title,
     date: formatCalendarDay(scheduled_at, timezone),
     time: formatTime(scheduled_at, timezone),
     zone: formatUtcOffset(timezone, new Date(scheduled_at)),
     link,
   })
+}
+
+/**
+ * The line beside a practice's link: whom the link lets in (FE-504).
+ *
+ * @remarks
+ * The kind is the server's (`link_access`); the app keeps no rule of its own.
+ */
+export function practiceLinkHint(practice: Pick<PracticeResponse, 'link_access'>): string {
+  const { link_access } = practice
+  if (link_access === 'own') return t('masterScreens.masterPracticeDetail.shareLinkHintOwn')
+  if (link_access === 'booked') return t('masterScreens.masterPracticeDetail.shareLinkHintBooked')
+  return t('masterScreens.masterPracticeDetail.shareLinkHint')
 }
 
 /**
