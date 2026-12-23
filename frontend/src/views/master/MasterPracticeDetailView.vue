@@ -124,6 +124,7 @@
         :destructive-label="destructiveLabel"
         @zoom="onWebZoom"
         @retry-zoom="onWebRetryZoom"
+        @move-to-zoom="move.ask(practice.id, 'choice')"
         @edit="goEdit"
         @destructive="openDestructive"
         @check-ins="goCheckins"
@@ -215,8 +216,21 @@
             :disabled="zoomStateFor(zoomPractice) !== 'ready'"
             @click="onZoom(zoomPractice)"
           >
-            Zoom
+            {{ zoomLabelFor(zoomPractice) }}
           </VButton>
+          <template v-if="offersMove(zoomPractice)">
+            <VBadge variant="warning" class="pd-zoom__note">
+              {{ t('user.screens.meetCall.end.unavailable.title') }}
+            </VBadge>
+            <VButton
+              variant="secondary"
+              size="lg"
+              block
+              @click="move.ask(zoomPractice.id, 'choice')"
+            >
+              {{ t('user.screens.meetCall.move.action') }}
+            </VButton>
+          </template>
         </div>
 
         <!-- T-35: THE link for this practice -- ours, not Zoom's. It used to
@@ -488,6 +502,8 @@
       @cancel="showCancel = false"
     />
 
+    <MoveToZoomDialog :move="move" />
+
     <!-- Delete a draft practice. -->
     <VConfirmDialog
       :open="showDelete"
@@ -552,6 +568,7 @@ import { formatDateShort, formatTime } from '@/utils/format'
 import { practiceShareMessage } from '@/utils/shareMessage'
 import { useToast } from '@/composables/useToast'
 import { useMasterZoomEntry } from '@/composables/useMasterZoomEntry'
+import MoveToZoomDialog from '@/components/shared/MoveToZoomDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { practiceHasEnded } from '@/utils/practiceStatus'
 import type {
@@ -615,7 +632,10 @@ const {
   retryingId,
   stateFor: zoomStateFor,
   enter: onZoom,
+  labelFor: zoomLabelFor,
   retry: onRetryZoom,
+  offersMove,
+  move,
 } = useMasterZoomEntry(refreshZoomStatus)
 const authStore = useAuthStore()
 const now = useNow(60_000)
@@ -630,13 +650,18 @@ const zoomPractice = computed((): PracticeResponse | null => {
   return practiceHasEnded(p, now.value) ? null : p
 })
 
-/** Re-reads the practice for its meeting status alone, the one field the
- *  button depends on. Never rejects: the screen keeps what it has. */
+/** Re-reads the practice for its meeting alone, all the button depends on. Never rejects: the screen keeps what it has. */
 async function refreshZoomStatus(): Promise<void> {
   try {
     const fresh = await getPractice(practiceId)
     const held = practice.value
-    if (held) practice.value = { ...held, zoom_meeting_status: fresh.zoom_meeting_status ?? null }
+    if (held) {
+      practice.value = {
+        ...held,
+        zoom_meeting_status: fresh.zoom_meeting_status ?? null,
+        meeting_platform: fresh.meeting_platform ?? null,
+      }
+    }
   } catch {
     // The status on screen stays; the dashboard asks its list again.
   }
@@ -742,8 +767,16 @@ const directionName = computed((): string | null =>
 
 const webZoom = computed((): PracticeDetailZoom => {
   const p = zoomPractice.value
-  if (!p || !zoomEnabled) return { shown: false, state: 'pending', retrying: false }
-  return { shown: true, state: zoomStateFor(p), retrying: retryingId.value === p.id }
+  if (!p || !zoomEnabled) {
+    return { shown: false, state: 'pending', retrying: false, label: '', movable: false }
+  }
+  return {
+    shown: true,
+    state: zoomStateFor(p),
+    retrying: retryingId.value === p.id,
+    label: zoomLabelFor(p),
+    movable: offersMove(p),
+  }
 })
 function onWebZoom(): void {
   if (zoomPractice.value) void onZoom(zoomPractice.value)

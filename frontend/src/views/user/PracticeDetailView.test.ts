@@ -1138,6 +1138,31 @@ describe('PracticeDetailView', () => {
       expect(text()).toContain('Zoom недоступен')
     })
 
+    it('moved from meet, not registered yet (FE-505): says so, and «Войти» opens the live screen', async () => {
+      bookingsState.bookings = [
+        booking(
+          { zoom_registrant_ready: false },
+          { meeting_platform: 'zoom', meeting_fallback: true },
+        ),
+      ]
+      mount()
+      await flush()
+
+      expect(text()).toContain('user.screens.meetCall.end.moved.title')
+      expect(button('Zoom')).toBeUndefined()
+      button('Войти')?.click()
+      expect(push).toHaveBeenCalledWith({ name: 'practice-live', params: { practiceId: 'p1' } })
+    })
+
+    it('on meet (FE-505): «Войти» with no word of a move', async () => {
+      bookingsState.bookings = [booking({}, { meeting_platform: 'meet' })]
+      mount()
+      await flush()
+
+      expect(button('Войти')?.disabled).toBe(false)
+      expect(text()).not.toContain('user.screens.meetCall.end.moved.title')
+    })
+
     it('zoom option off (FE-163): a plain note, no button', async () => {
       applyInstanceConfig({ options: { zoom: 'false' } })
       onTestFinished(() => applyInstanceConfig(null))

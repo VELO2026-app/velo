@@ -11,6 +11,9 @@
 // starts inside VELO (Meeting SDK, as host). No Zoom link is opened anywhere,
 // and the server decides there whether he may start it; the button only stays
 // honest.
+//
+// A practice on meet (FE-505) opens the same screen under another word. When
+// its call did not open, the way in has the move (i18n:user.screens.meetCall.move.action) beside it.
 // =============================================================================
 
 import { ref } from 'vue'
@@ -20,9 +23,11 @@ import { t } from '@/locales'
 import { ApiResponseError } from '@/api/client'
 import { retryZoomMeeting } from '@/api/practices'
 import { myPracticesChanged } from '@/composables/queries/master'
+import { useMoveToZoom } from '@/composables/useMoveToZoom'
 import { useToast } from '@/composables/useToast'
 import { isOptionEnabled } from '@/platform/instance'
-import { zoomEntryState, type ZoomEntryStateKind } from '@/utils/zoomEntryState'
+import { useMeetOutageStore } from '@/stores/meetOutage'
+import { onMeet, zoomEntryState, type ZoomEntryStateKind } from '@/utils/zoomEntryState'
 import type { PracticeResponse } from '@/api/types'
 
 /**
@@ -51,7 +56,28 @@ export function useMasterZoomEntry(onMeetingChanged?: () => Promise<void>) {
   /** 'failed' (A4 V2 / PROMPT №572) and 'pending' as for every list row
    *  (utils/zoomEntryState.ts). */
   function stateFor(p: PracticeResponse): ZoomEntryStateKind {
+    if (onMeet(p)) return 'ready'
     return zoomEntryState(p.zoom_meeting_status === 'active', p.zoom_meeting_status)
+  }
+
+  /** The word on the way in. */
+  function labelFor(p: PracticeResponse): string {
+    return onMeet(p) ? t('user.screens.practiceLive.start') : 'Zoom'
+  }
+
+  function openLive(practiceId: string): void {
+    void router.push({ name: 'master-practice-live', params: { practiceId } })
+  }
+
+  const outage = useMeetOutageStore()
+  const move = useMoveToZoom(
+    (_entry, practiceId) => openLive(practiceId),
+    () => void onMeetingChanged?.(),
+  )
+
+  /** The practice's call did not open: it can go on in Zoom. */
+  function offersMove(p: PracticeResponse): boolean {
+    return enabled && onMeet(p) && outage.isDown(p.id)
   }
 
   function enter(p: PracticeResponse): void {
@@ -59,7 +85,7 @@ export function useMasterZoomEntry(onMeetingChanged?: () => Promise<void>) {
       toast.info(t('masterScreens.masterDashboard.zoom.preparing'))
       return
     }
-    void router.push({ name: 'master-practice-live', params: { practiceId: p.id } })
+    openLive(p.id)
   }
 
   async function refresh(): Promise<void> {
@@ -99,5 +125,5 @@ export function useMasterZoomEntry(onMeetingChanged?: () => Promise<void>) {
     }
   }
 
-  return { enabled, retryingId, stateFor, enter, retry }
+  return { enabled, retryingId, stateFor, labelFor, enter, retry, offersMove, move }
 }

@@ -149,6 +149,13 @@
               >
                 {{ t('masterScreens.masterDashboard.zoomCreateFailed') }}
               </VBadge>
+              <VBadge
+                v-else-if="zoom.offersMove(row.practice)"
+                variant="warning"
+                class="master-web-dashboard__note"
+              >
+                {{ t('user.screens.meetCall.end.unavailable.title') }}
+              </VBadge>
             </span>
           </span>
         </template>
@@ -190,7 +197,15 @@
               :disabled="zoom.stateFor(row.practice) !== 'ready'"
               @click="emit('zoom', row.practice)"
             >
-              Zoom
+              {{ zoom.labelFor(row.practice) }}
+            </VButton>
+            <VButton
+              v-if="zoom.offersMove(row.practice)"
+              size="sm"
+              variant="secondary"
+              @click="emit('move-to-zoom', row.practice)"
+            >
+              {{ t('user.screens.meetCall.move.action') }}
             </VButton>
             <VButton size="sm" variant="primary" @click="emit('check-ins', row.practice)">
               Check-ins
@@ -265,6 +280,10 @@ export interface MasterDashboardZoom {
   retryingId: string | null
   /** The meeting's state for a row. */
   stateFor: (practice: PracticeResponse) => ZoomEntryStateKind
+  /** The word on a row's way in. */
+  labelFor: (practice: PracticeResponse) => string
+  /** The row's call did not open: the move (i18n:user.screens.meetCall.move.action) stands beside the way in (FE-505). */
+  offersMove: (practice: PracticeResponse) => boolean
 }
 
 const PERIODS: readonly MasterDashboardPeriod[] = ['week', 'month', 'quarter']
@@ -295,6 +314,7 @@ const emit = defineEmits<{
   'check-ins': [practice: PracticeResponse]
   zoom: [practice: PracticeResponse]
   'retry-zoom': [practice: PracticeResponse]
+  'move-to-zoom': [practice: PracticeResponse]
   'create-practice': []
   'open-groups': []
 }>()

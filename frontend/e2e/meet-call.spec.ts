@@ -194,3 +194,71 @@ test('the call page tells PostHog nothing: the mark is on while it is open', asy
   await expect(page.getByTestId('meet-call')).toHaveCount(0)
   await expect(page.locator('html')).not.toHaveClass(/velo-meet-call/)
 })
+
+// -- The session goes on in Zoom (FE-505) --
+
+const ENTRY_WAY = `/api/v1/practices/${PRACTICE_ID}/entry`
+const MOVE_PATH = `/api/v1/practices/${PRACTICE_ID}/meeting/move-to-zoom`
+const SDK_PATH = `/api/v1/practices/${PRACTICE_ID}/zoom/sdk-join`
+/** Zoom itself is not part of the scenario: it ends where Zoom is asked for. */
+const ZOOM_ASKED = {
+  reason: 'the scenario ends at the request for Zoom',
+  api: [{ method: 'POST', path: /\/zoom\/sdk-join$/, status: 409 }],
+}
+const zoomRefused = { status: 409, body: { error: 'zoom_not_ready', message: 'x' } }
+
+test('the host: the call is gone for half a minute, moves it to Zoom and is taken there', async ({
+  page,
+  crashes,
+}) => {
+  crashes.allow(ZOOM_ASKED)
+  crashes.allow({
+    reason: 'Zoom is busy at first',
+    api: [{ method: 'POST', path: /\/meeting\/move-to-zoom$/, status: 409 }],
+  })
+  await page.clock.install()
+  const { api, meet } = await openCall(page, { people: [ANNA] }, 'host')
+  let busy = true
+  api.on('POST', MOVE_PATH, () => {
+    if (!busy) {
+      return { status: 200, body: { kind: 'host', platform: 'zoom', meeting_fallback: true } }
+    }
+    busy = false
+    return { status: 409, body: { error: 'zoom_busy', message: 'x' } }
+  })
+  api.on('POST', SDK_PATH, () => zoomRefused)
+  await enter(page)
+  await expect(phase(page, 'inCall')).toBeVisible()
+  await meet.set({ join: 'silent' })
+  await meet.drop()
+  await expect(phase(page, 'reconnecting')).toBeVisible()
+  const dialog = page.getByTestId('move-to-zoom')
+  await page.clock.runFor(20_000)
+  await expect(dialog).toHaveCount(0)
+  await page.clock.runFor(11_000)
+  await expect(dialog).toBeVisible()
+
+  const confirm = dialog.getByRole('button').last()
+  await confirm.click()
+  await expect.poll(() => api.calls.filter((c) => c.includes(MOVE_PATH)).length).toBe(1)
+  await expect(dialog).toBeVisible()
+  await expect(confirm).toBeEnabled()
+  await confirm.click()
+  await expect(page.getByTestId('meet-call')).toHaveCount(0)
+  await expect.poll(() => api.calls.filter((c) => c.includes(SDK_PATH)).length).toBe(1)
+})
+
+test('a participant: the host is gone to Zoom, the screen says so and leads there', async ({
+  page,
+  crashes,
+}) => {
+  crashes.allow(ZOOM_ASKED)
+  const { api } = await openCall(page, { people: [ANNA] })
+  api.on('POST', SDK_PATH, () => zoomRefused)
+  api.on('GET', ENTRY_WAY, { kind: 'personal', platform: 'zoom', meeting_fallback: true })
+  await enter(page)
+  await expect(phase(page, 'moved')).toBeVisible()
+  await page.getByTestId('meet-to-zoom').click()
+  await expect(page.getByTestId('meet-call')).toHaveCount(0)
+  await expect.poll(() => api.calls.filter((c) => c.includes(SDK_PATH)).length).toBe(1)
+})

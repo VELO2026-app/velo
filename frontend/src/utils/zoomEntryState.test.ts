@@ -15,7 +15,13 @@
 // =============================================================================
 
 import { describe, it, expect } from 'vitest'
-import { zoomEntryState } from '@/utils/zoomEntryState'
+import type { BookingWithPracticeResponse } from '@/api/types'
+import {
+  bookingEntryLabel,
+  bookingZoomEntryState,
+  wentToZoom,
+  zoomEntryState,
+} from '@/utils/zoomEntryState'
 
 describe('zoomEntryState', () => {
   it('is ready when the row says it can be entered', () => {
@@ -78,5 +84,39 @@ describe('zoomEntryState', () => {
     // carries both, the per-person fact ("no link for YOU, ever") is the one
     // that cannot be fixed by the master retrying the meeting.
     expect(zoomEntryState(false, 'create_failed', true)).toBe('unavailable')
+  })
+})
+
+// FE-505: a row of a practice on meet carries nothing about its meeting.
+describe('a booking by where its practice meets', () => {
+  const row = (
+    meeting_platform: 'zoom' | 'meet' | undefined,
+    meeting_fallback?: boolean,
+    zoom_registrant_ready = false,
+  ) =>
+    ({
+      zoom_registrant_ready,
+      practice: { meeting_platform, meeting_fallback },
+    }) as BookingWithPracticeResponse
+
+  it.each([
+    ['on meet: open, whatever Zoom says', row('meet'), 'ready', 'Войти', false],
+    ['moved, not registered yet: open too', row('zoom', true), 'ready', 'Войти', true],
+    ['in Zoom from the start, not registered', row('zoom', false), 'pending', 'Zoom', false],
+    ['moved, registered', row('zoom', true, true), 'ready', 'Войти', true],
+    ['always in Zoom', row('zoom', false, true), 'ready', 'Zoom', false],
+    ['a server that names no platform', row(undefined), 'pending', 'Zoom', false],
+  ])('%s', (_label, b, state, word, moved) => {
+    expect(bookingZoomEntryState(b)).toBe(state)
+    expect(bookingEntryLabel(b)).toBe(word)
+    expect(wentToZoom(b.practice)).toBe(moved)
+  })
+  it('moved, but there will be no way in: told so, not opened', () => {
+    const b = row('zoom', true)
+    b.zoom_registrant_link_unavailable = true
+    expect(bookingZoomEntryState(b)).toBe('unavailable')
+    const failed = row('zoom', true)
+    failed.practice.zoom_meeting_status = 'create_failed'
+    expect(bookingZoomEntryState(failed)).toBe('failed')
   })
 })
