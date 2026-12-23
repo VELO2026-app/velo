@@ -53,6 +53,10 @@
   nothing to choose and the line shows the kind the practice holds, if any. The
   roster card shows, under an outcome, the kind that outcome snapshotted (it can
   differ from the practice's kind); the screen gives it the name of a kind.
+
+  The late changes (FE-519, BE-319): a booked practice its master cancelled or
+  moved past the deadline has a card under "About" with who did it, when and the
+  reason (PracticeLateChangesCard); with none there is no card.
 -->
 
 <template>
@@ -350,6 +354,12 @@
           </dl>
         </ConsoleCard>
 
+        <PracticeLateChangesCard
+          v-if="practice.late_changes.length > 0"
+          :changes="practice.late_changes"
+          :timezone="practice.timezone"
+        />
+
         <PracticePaymentRuleCard
           :threshold-hours="practice.late_cancel_threshold_hours"
           :company-event="practice.company_event"
@@ -379,6 +389,7 @@ import ConsoleLoading from '@/components/console/ConsoleLoading.vue'
 import ConsoleStat from '@/components/console/content/ConsoleStat.vue'
 import { usePracticeExtras } from '@/components/console/content/usePracticeExtras'
 import PracticeRosterCard from '@/components/console/content/PracticeRosterCard.vue'
+import PracticeLateChangesCard from '@/components/console/content/PracticeLateChangesCard.vue'
 import PracticePaymentRuleCard from '@/components/console/content/PracticePaymentRuleCard.vue'
 import PracticeEventTermsCard from '@/components/console/content/PracticeEventTermsCard.vue'
 import PracticeActs from '@/components/console/content/PracticeActs.vue'

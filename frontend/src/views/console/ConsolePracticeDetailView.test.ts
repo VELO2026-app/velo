@@ -37,6 +37,7 @@ import type {
   AdminPracticeDetailResponse,
   AdminRosterEntry,
   GroupListResponse,
+  LateChangeItem,
   PracticeResponse,
 } from '@/api/types'
 
@@ -529,6 +530,69 @@ describe('ConsolePracticeDetailView', () => {
 
       expect(host?.querySelector('[data-testid="practice-not-found"]')).toBeNull()
       expect(tableRows('Участники практики')).toHaveLength(5)
+    })
+  })
+
+  describe('late changes by the master (FE-519)', () => {
+    const MOVED: LateChangeItem = {
+      kind: 'moved',
+      actor_id: 'u_master',
+      actor_name: 'Анна Лебедева',
+      starts_at: '2026-03-01T07:00:00Z',
+      moved_to: '2026-03-02T07:00:00Z',
+      bookings: 5,
+      reason: 'Заболела.\nСогласовала с группой',
+      created_at: '2026-02-28T19:30:00Z',
+    }
+    const CANCELLED: LateChangeItem = {
+      ...MOVED,
+      kind: 'cancelled',
+      actor_id: 'u_curator',
+      actor_name: 'Ольга Бондарь',
+      starts_at: '2026-03-02T07:00:00Z',
+      moved_to: null,
+      reason: 'Нет света',
+      created_at: '2026-03-02T05:00:00Z',
+    }
+    // The card's own words are the brands' (locales/brand-keys.json): the core
+    // catalogs of the suite have none, so a word reads as its key's last part.
+    const entries = (): string[][] | null => {
+      const card = host?.querySelector('[data-testid="practice-late-changes"]')
+      if (!card) return null
+      return Array.from(card.querySelectorAll('li')).map((li) => [
+        li.querySelector('.console-badge')?.textContent?.trim().split('.').pop() ?? '',
+        ...Array.from(li.querySelectorAll('p')).map((p) => p.textContent?.trim() ?? ''),
+      ])
+    }
+
+    it('name each action, its reason, who did it and when, in the zone of the practice', async () => {
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+        detail({ late_changes: [MOVED, CANCELLED] }),
+      )
+      await mount()
+
+      expect(entries()).toEqual([
+        [
+          'moved',
+          '1 марта, 10:00 → 2 марта, 10:00',
+          'Заболела.\nСогласовала с группой',
+          'Анна Лебедева · 28 февраля, 22:30',
+        ],
+        // A cancellation has no new start to tell.
+        ['cancelled', 'Нет света', 'Ольга Бондарь · 2 марта, 08:00'],
+      ])
+    })
+
+    it('have no card while there is none, and get it with a background refetch', async () => {
+      await mount()
+      expect(entries()).toBeNull()
+
+      vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(
+        detail({ late_changes: [CANCELLED] }),
+      )
+      await refetchInBackground(adminKeys.practiceAll())
+
+      expect(entries()).toHaveLength(1)
     })
   })
 
