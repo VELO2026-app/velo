@@ -13,10 +13,11 @@
 #   builder-test  builder + the dev dependencies of
 #                 backend/requirements-dev.txt, the same way.
 #   runtime       what runs on a server: the venv of `builder`, app/,
-#                 migrations/, alembic.ini, scripts/ -- no tests, no dev
-#                 tools. docker-compose.yml builds this.
+#                 migrations/, alembic.ini, scripts/, and editions.json and
+#                 primer.yaml at / -- no tests, no dev tools.
+#                 docker-compose.yml builds this.
 #   test          runtime + the venv of `builder-test` + tests/,
-#                 pyproject.toml (the pytest configuration), primer.yaml and
+#                 pyproject.toml (the pytest configuration), primer.lock and
 #                 docker-compose.yml at /, and the comms profile at
 #                 /comms-profile. primer.yaml's
 #                 test.target and CI (.github/workflows/backend-tests.yml) build
