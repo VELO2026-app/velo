@@ -33,6 +33,9 @@
   `open=false` and a screen kept alive off-stage (`onDeactivated`) still close
   the dialog without asking. Default true = byte-identical to before.
 
+  `dialogLabel` (FE-523): the dialog's accessible name, set on the
+  `role="dialog"` box. Caller attrs cannot name it: they land on the overlay.
+
   Usage:
     <VModal :open="showModal" close-label="Close" @close="showModal = false">
       <h2>Title</h2>
@@ -68,6 +71,7 @@
           class="v-modal__container"
           role="dialog"
           aria-modal="true"
+          :aria-label="dialogLabel"
           tabindex="-1"
         >
           <button
@@ -107,6 +111,8 @@ const props = withDefaults(
      *  P3 gives the kit its own i18n story, so the attribute is simply
      *  omitted for a pure kit consumer that passes none. */
     closeLabel?: string
+    /** The dialog's accessible name (FE-523). Undefined: no name is set. */
+    dialogLabel?: string
     /** False: every way a PERSON leaves (scrim, Escape, ×) emits
      *  `dismissAttempt` instead of `close` -- for a form with unsaved edits
      *  (FE-233). Does NOT guard the parent's own `open=false`, nor a tab

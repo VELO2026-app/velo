@@ -66,6 +66,12 @@ describe('VModal (barrel): the localized × label', () => {
     expect(button?.getAttribute('aria-label')).toBe('Закрыть окно')
   })
 
+  it('a template-style :dialog-label binding names the dialog through the wrapper (FE-523)', () => {
+    mountModal({ 'dialog-label': 'Группа' })
+    const dialog = document.body.querySelector('[role="dialog"]')
+    expect(dialog?.getAttribute('aria-label')).toBe('Группа')
+  })
+
   it('the wrapper forwards the default slot -- the dialog body renders through the barrel', () => {
     mountModal({})
     const overlay = document.body.querySelector('.v-modal__overlay:not(.v-modal-leave-active)')

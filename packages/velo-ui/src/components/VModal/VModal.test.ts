@@ -183,6 +183,21 @@ describe('VModal (markup)', () => {
     expect(closeButton()).toBeNull()
     expect(liveContainer()?.textContent).toContain('Диалоговое тело')
   })
+
+  it('dialogLabel names the role=dialog box, not the overlay the other attrs land on', async () => {
+    mountApp({ open: true, props: { dialogLabel: 'Название диалога' } })
+    await flush()
+
+    expect(liveContainer()?.getAttribute('aria-label')).toBe('Название диалога')
+    expect(liveModal()?.hasAttribute('aria-label')).toBe(false)
+  })
+
+  it('with no dialogLabel the dialog carries no aria-label', async () => {
+    mountApp({ open: true })
+    await flush()
+
+    expect(liveContainer()?.hasAttribute('aria-label')).toBe(false)
+  })
 })
 
 describe('VModal (close events)', () => {

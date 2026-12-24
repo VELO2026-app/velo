@@ -417,6 +417,25 @@ for (const width of [390, 430]) {
     expect((await chips.nth(2).boundingBox())!.height).toBe(44)
   })
 
+  test(`a long group name wraps inside the add sheet's chips at ${width} px`, async ({ page }) => {
+    const all = [group(WORD), { ...group(PHRASE), id: 'g2' }, { ...group('VIP'), id: 'g3' }]
+    // `g2` already holds the student: the darker chip wraps like the others.
+    const memberOf = [{ id: 'g2', name: PHRASE }]
+    await openStudent(page, width, { name: 'Anna Petrova' }, { all, memberOf })
+    await page.getByRole('button', { name: 'Student menu' }).click()
+    await page.getByRole('menuitem', { name: 'Add to a group' }).click()
+    const chips = page.locator('.add-to-group__chips .v-chip')
+    await expect(chips).toHaveCount(3)
+    expect(await spill(page.locator('.v-sheet__panel'))).toBe(0)
+    for (const chip of await chips.all()) expect(await hidden(chip)).toBe(0)
+    // A short name stays a one-line chip.
+    expect((await chips.nth(2).boundingBox())!.height).toBe(44)
+    // The add button stays reachable under the tall chips.
+    const add = page.getByRole('button', { name: 'Add', exact: true })
+    await add.scrollIntoViewIfNeeded()
+    await expect(add).toBeInViewport({ ratio: 1 })
+  })
+
   test(`a long tag in a group's members opens in a card at ${width} px`, async ({
     page,
     browserName,
@@ -438,7 +457,8 @@ for (const width of [390, 430]) {
     await expect(reveal).toBeFocused()
     expect(await reveal.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid')
 
-    const dialog = page.getByRole('dialog')
+    // The card is a dialog named with the whole text (FE-523).
+    const dialog = page.getByRole('dialog', { name: WORD, exact: true })
     for (const key of ['Enter', 'Space']) {
       await page.keyboard.press(key)
       await expect(dialog).toContainText(WORD)
@@ -537,6 +557,7 @@ for (const width of [390, 430]) {
     await reveal.click()
     const card = page.locator('.v-modal__container')
     await expect(card).toContainText(twins[1]!)
+    await expect(card).toHaveAccessibleName(twins[1]!)
     await page.keyboard.press('Escape')
     // Escape closed the card only; the sheet keeps the pick.
     await expect(card).toHaveCount(0)
