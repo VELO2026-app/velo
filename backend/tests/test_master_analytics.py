@@ -402,7 +402,7 @@ async def test_rate_denominator_is_bookings_not_attendance(
     """A CONFIRMED booking counts in the denominator; ATTENDED is not required.
 
     This is the D4 bug, third occurrence. Between a practice ending and the
-    attendance decision landing -- which a deferred Zoom practice can sit in
+    attendance decision landing -- which a practice that had a meeting can sit in
     for the whole deadline window -- every booking is still CONFIRMED while
     the check-in already exists. Scoping the denominator to ATTENDED reports
     a 0% check-in rate for a practice where everyone checked in.
@@ -866,8 +866,8 @@ async def test_a_row_is_the_practices_own_analytics(
     One practice carries every booking state the five figures distinguish:
     attended with a PRE check-in and a review with text (a pair), attended
     with a PRE check-in only, attended with a blank review, attended with a
-    review without text, and a PRE check-in on a no-show, on a booking Zoom
-    has not judged yet and on a cancelled one -- none of those last three is
+    review without text, and a PRE check-in on a no-show, on a booking not
+    judged yet and on a cancelled one -- none of those last three is
     «до». A second practice has different numbers, so a batch that mixed
     practices up would show; a third has nobody, so a practice missing from
     every grouped result still reads zeroes with all five zones.

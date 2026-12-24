@@ -6,7 +6,7 @@
 # 5.2.3); the instance's edition comes from its passport (EDITION ->
 # Settings.edition) and its modules are reported in /health (protocol
 # 9.1). Owner ruling 5.11: one edition, `ai`, with the one module `ai`;
-# payments, schools, mcp, zoom, telegram and llm are instance OPTIONS
+# payments, schools, stream, telegram and llm are instance OPTIONS
 # (Settings.option_*), not modules of an edition.
 #
 # ONE TABLE FOR THE REPOSITORY (BE-182): editions.json at the repository

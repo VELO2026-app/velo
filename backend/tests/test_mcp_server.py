@@ -276,7 +276,7 @@ async def test_the_public_link_host_serves_mcp(
     (https://<domains.api>), so /mcp is served on the very host the links
     are built from -- the old refusal on the short-link host would have
     closed /mcp on every instance. Pair: the link really is on that host."""
-    from app.modules.zoom.service import build_public_practice_link
+    from app.modules.stream.links import build_public_practice_link
 
     # BE-325: the domain first -- a comms token's `aud` is /mcp's address
     # on it.
@@ -537,7 +537,8 @@ async def test_the_calendar_reads_the_window_in_the_students_zone(
         "has_reflection",
         "practice",
     }
-    assert "zoom" not in json.dumps(body)
+    # Nothing of the meeting: neither its state nor a way in.
+    assert not {"entry_state", "public_link", "meeting"} & set(item["practice"])
 
     # Against REST: same booking, same status and master name.
     rest = (await client.get("/api/v1/bookings/me", headers=headers)).json()["items"]

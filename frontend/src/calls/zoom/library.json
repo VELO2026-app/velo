@@ -1,0 +1,13 @@
+[
+  "@zoom/meetingsdk",
+  "react",
+  "react-dom",
+  "react-redux",
+  "redux",
+  "redux-thunk",
+  "lodash",
+  "scheduler",
+  "use-sync-external-store",
+  "hoist-non-react-statics",
+  "react-is"
+]

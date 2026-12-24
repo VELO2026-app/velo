@@ -23,9 +23,8 @@
 //   - the attributes of an element that may hold a name (`title`,
 //     `aria-label`, `href`, `data-*` ...): a recording keeps only those that
 //     draw the layout (maskAttribute), autocapture keeps none;
-//   - a meeting, on Zoom or on meet: nothing at all leaves while it holds the
-//     page (MEETING_CLASS on <html>, platform/zoom-sdk.ts; MEET_CALL_CLASS,
-//     platform/dom.ts): no recording, no taps, no heatmap points;
+//   - a call: nothing at all leaves while it holds the page (CALL_CLASS on
+//     <html>, platform/dom.ts): no recording, no taps, no heatmap points;
 //   - the address's query and fragment (a Telegram launch carries the
 //     person's data in the fragment, a screen may carry a name in the query,
 //     a sign-in link its code): every URL that leaves -- a value or the key
@@ -53,13 +52,12 @@ import type { CaptureResult, PostHogConfig } from 'posthog-js'
 import type { AnalyticsPersonSource } from './analytics'
 import type { PosthogTarget } from './instance'
 import { host } from './host'
-import { MEET_CALL_CLASS } from './dom'
-import { MEETING_CLASS } from './zoom-sdk'
+import { CALL_CLASS } from './dom'
 
 /** Marks a block whose content a recording never has (posthog-js's own class). */
 export const BLOCK_CLASS = 'ph-no-capture'
 
-/** Recorded as empty boxes: Zoom's root, frames (the payment page), media, canvases. */
+/** Recorded as empty boxes: a call library's own root on <body>, frames (the payment page), media, canvases. */
 export const BLOCK_SELECTOR = '#zmmtg-root, iframe, img, picture, video, canvas'
 
 /** Every text node of a recording is masked. */
@@ -202,7 +200,7 @@ function stripUrls(props: Record<string, unknown>): void {
 
 /** What the gate of sending reads at the moment an event leaves. */
 export interface SendGate {
-  /** True while nothing may leave (an admin is in the app, or a Zoom meeting is open). */
+  /** True while nothing may leave (an admin is in the app, or a call is open). */
   blocked(): boolean
 }
 
@@ -303,12 +301,11 @@ export interface MeetingWatch {
   observe(changed: () => void): void
 }
 
-/** The meeting as its screen marks it on <html>: MEETING_CLASS (Zoom), MEET_CALL_CLASS (meet). */
+/** The meeting as every call screen marks it on <html>: CALL_CLASS. */
 function hostMeetingWatch(): MeetingWatch {
   const root = host.document.documentElement
   return {
-    active: () =>
-      root.classList.contains(MEETING_CLASS) || root.classList.contains(MEET_CALL_CLASS),
+    active: () => root.classList.contains(CALL_CLASS),
     observe: (changed) => {
       new MutationObserver(changed).observe(root, { attributes: true, attributeFilter: ['class'] })
     },

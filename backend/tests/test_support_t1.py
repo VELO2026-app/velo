@@ -4,7 +4,7 @@
 # Band 89870-89899 (widened PROMPT №713, see below).
 #
 # ⚠ NOT 89850-89859 as originally picked (PROMPT №711): the merge that landed
-# the teammate's T-35 work brought in test_zoom_public_link.py, which claims
+# the teammate's T-35 work brought in test_public_link.py, which claims
 # 89840-89859 (own file, see its _TID_MIN/_TID_MAX) -- a genuine NEW collision
 # with both this file's old band AND test_master_groups.py's PROMPT №710
 # relocation (89840-89849), neither of which existed when either side picked
@@ -19,7 +19,7 @@
 # only comment mentions (test_master_groups.py:133, test_comms_t1.py:5,
 # test_student_entitlement_t20.py:8). Adjacent to this file's own existing
 # band, so widened in place rather than opening a second disjoint pair.
-# test_master_groups.py's own 89840-89849 vs test_zoom_public_link.py's
+# test_master_groups.py's own 89840-89849 vs test_public_link.py's
 # 89840-89859 collision is STILL a separate, unrequested fix, still reported
 # not touched (minimal scope, unchanged from №712).
 #

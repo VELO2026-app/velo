@@ -48,6 +48,7 @@ from app.core.config import settings
 from app.core.database import dispose_engine, get_session_factory
 from app.core.instance_settings import read_instance_settings
 from app.core.redis import close_redis, get_redis, init_redis
+from app import main as main_module
 from app.main import app
 from tests import pg_isolation
 from tests.ci_environment import STORAGE_MODE, storage_gate, storage_reachable
@@ -86,12 +87,10 @@ async def setup_infrastructure():
     # via FOR UPDATE SKIP LOCKED and cause flaky results (e.g. a test
     # practice finalized out from under an assertion).
     settings.practice_autofinalize_enabled = False
-    settings.zoom_retry_enabled = False
-    settings.zoom_report_enabled = False
-    # BE-400, BE-401: meet's three workers -- the tests drive them by hand.
-    settings.meet_lifecycle_enabled = False
-    settings.meet_feed_enabled = False
-    settings.meet_attendance_enabled = False
+    # BE-422: the workers of the practices' meetings -- the tests drive them
+    # by hand.
+    settings.stream_worker_enabled = False
+    settings.attendance_worker_enabled = False
     settings.support_spam_purge_enabled = False  # BE-162 delivery 2
     # Phase 6 / T0: relay tests drive relay_pending_batch manually --
     # the same no-background-race rationale as the workers above.
@@ -102,20 +101,14 @@ async def setup_infrastructure():
     # BE-311: the reader of velpay's feed -- its tests drive the reader on a
     # fake feed; a live loop would read velpay's address in the suite.
     settings.velpay_feed_enabled = False
-    # PROMPT №543: pin Zoom to stub mode for the whole suite. Several tests
-    # once asserted on a server that happened to have no Zoom keys instead of
-    # pinning the stub, and took the opposite branch the day real keys
-    # arrived. Since BE-192 the stub exists for the suite alone (no role runs
-    # it, owner ruling) and every instance -- velo-test, whose environment
-    # the deploy machine runs this suite with, included -- carries real Zoom
-    # keys, so the pin is what keeps every test away from Zoom. A test that
-    # explicitly wants non-stub Zoom (e.g. test_zoom_attendance_decision.py's
-    # test_zoom_tracked_practice_defers_instead_of_deciding_immediately)
-    # monkeypatches _zoom_stub to False itself -- monkeypatch snapshots and
-    # restores whatever was here before it ran.
-    settings._zoom_stub = True
+    # BE-422: practices get meetings, and no stream service is connected --
+    # whatever the environment holds: on the deploy machine the suite runs with
+    # velo-test's own, whose services are real. A test that wants one connects
+    # an invented (tests/stream_world.py).
+    settings.option_stream = True
+    main_module.CONNECTIONS_FILE = None
     # BE-196: every product language on, en the default -- for the reason of
-    # the Zoom pin above: a test's branch must not depend on the environment
+    # the pin above: a test's branch must not depend on the environment
     # it happens to run in. On the deploy machine the suite runs with velo-test's
     # passport, whose languages may be any subset; a test that PATCHes uk or
     # expects a person's language to read as en must not turn on which. A

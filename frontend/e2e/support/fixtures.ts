@@ -100,8 +100,8 @@ export function makePractice(overrides: Record<string, unknown> = {}): Record<st
     is_paid: false,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: null,
-    zoom_public_link: null,
-    zoom_meeting_status: null,
+    public_link: null,
+    entry_state: 'none',
     ...overrides,
   }
 }
@@ -130,6 +130,7 @@ export function makeBooking(
     has_feedback: false,
     has_checkin: false,
     has_reflection: false,
+    entry_state: 'none',
     practice,
     ...overrides,
   }

@@ -5,7 +5,7 @@
 # telegram_id band: 83120-83159.
 #
 # The grid is the gate's. The page, the kind and the guests' entry are one
-# rule (zoom/service.py LinkAccess), so every shape of a practice is asked of
+# rule (stream/links.py LinkAccess), so every shape of a practice is asked of
 # the page and of the master's answer in one test.
 # =============================================================================
 from collections.abc import AsyncGenerator
@@ -24,10 +24,12 @@ from app.modules.masters.groups_models import MasterStudent
 from app.modules.practices.models import Practice
 from app.modules.practices.service_kind_models import PracticeServiceKind
 from app.modules.schools.models import School, SchoolMember
+from app.modules.stream.links import encode_practice_code
+from app.modules.stream.models import PracticeMeeting
 from app.modules.users.models import UserRole
-from app.modules.zoom.service import encode_practice_code
 from tests.be254_world import person
 from tests.helpers import InstanceValues, full_cleanup_range
+from tests.stream_world import page_service
 
 BAND_MIN, BAND_MAX = 83120, 83159
 HOST, STRANGER, CURATOR = 83120, 83121, 83122
@@ -144,7 +146,7 @@ async def _kind(client: AsyncClient, host: dict, practice_id: UUID) -> str | Non
     assert listed.status_code == 200, listed.text
     [mine] = [i for i in listed.json()["items"] if i["id"] == str(practice_id)]
     assert mine["link_access"] == detail["link_access"]
-    assert (detail["link_access"] is None) == (detail["zoom_public_link"] is None)
+    assert (detail["link_access"] is None) == (detail["public_link"] is None)
     return detail["link_access"]
 
 
@@ -195,10 +197,10 @@ async def test_it_is_the_page_of_an_invite(client: AsyncClient, host: dict) -> N
     code = encode_practice_code(practice)
     own = (await client.get(f"/z/{code}")).text
     invite = (await client.get("/i/students__abc")).text
-    assert own.replace(f"zoom__{code}", "X") == invite.replace("students__abc", "X")
+    assert own.replace(f"meeting__{code}", "X") == invite.replace("students__abc", "X")
 
 
-@pytest.mark.parametrize("meet", [False, True], ids=["zoom", "meet"])
+@pytest.mark.parametrize("page", [False, True], ids=["app", "page"])
 @pytest.mark.parametrize("paid,kind", [(False, "guests"), (True, "booked")])
 async def test_an_open_practice_is_shown(
     client: AsyncClient,
@@ -206,21 +208,30 @@ async def test_an_open_practice_is_shown(
     monkeypatch: pytest.MonkeyPatch,
     paid: bool,
     kind: str,
-    meet: bool,
+    page: bool,
 ) -> None:
-    async def _platform(*_a) -> str:
-        return "meet" if meet else "zoom"
-
-    monkeypatch.setattr(
-        "app.modules.practices.meeting_platform.meeting_platform", _platform,
-    )
+    """Whether the service takes its guests from the page or inside the app."""
+    service = page_service(monkeypatch)
+    if not page:
+        service.guest_page = None
     practice = await _practice(host, paid=paid)
+    async with get_session_factory()() as s:
+        s.add(
+            PracticeMeeting(
+                practice_id=practice,
+                connection="main",
+                connector="c-main",
+                external_id="x",
+                status="active",
+            )
+        )
+        await s.commit()
     landing, guest, enter = await _pages(client, practice)
     assert TITLE in landing.text
     assert "24 декабря в 19:00. Ведёт Анна." in landing.text
-    for page in (landing, guest, enter):
-        assert INVITATION_MESSAGE not in page.text
-        _assert_words(page.text)
+    for answer in (landing, guest, enter):
+        assert INVITATION_MESSAGE not in answer.text
+        _assert_words(answer.text)
     assert await _kind(client, host, practice) == kind
 
 
@@ -316,7 +327,7 @@ async def test_the_kind_is_told_to_the_master_alone(
     for who in (stranger, curator):
         seen = (await client.get(f"{PRACTICES}/{practice}", headers=who["h"])).json()
         assert (seen["title"], seen["link_access"]) == (TITLE, None)
-        assert seen["zoom_public_link"] is None
+        assert seen["public_link"] is None
     listed = await client.get(
         f"/api/v1/masters/me/schools/{school}/practices/manage",
         headers=curator["h"],

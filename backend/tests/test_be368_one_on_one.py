@@ -19,8 +19,7 @@
 #     equal to the cache, the hold back whole;
 #   - the races: two openings, accept vs decline, accept vs cancel, a
 #     request vs a block, the expiry vs an accept, an accept vs a block --
-#     no deadlock (tests/school_race_harness.py);
-#   - the migration down and up, and its refusal while money is held.
+#     no deadlock (tests/school_race_harness.py).
 # Every assertion reads the rows in a fresh session or the route's answer.
 # =============================================================================
 
@@ -28,25 +27,19 @@ import hashlib
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from importlib.util import module_from_spec, spec_from_file_location
-from pathlib import Path
-from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from httpx import AsyncClient
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.modules.bookings.service as bookings_module
 import app.modules.practices.one_on_one_service as one_on_one_module
-import app.modules.zoom.service as zoom_service
 from app.core.app_links import PERSONAL_INVITE, parse_invite
 from app.core.comms import IDEMPOTENCY_HEADER
 from app.core.config import settings
-from app.core.database import get_engine, get_session_factory
+from app.core.database import get_session_factory
 from app.core.events.models import OutboxEvent
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.bookings.service import auto_start_practice
@@ -65,8 +58,8 @@ from app.modules.practices.one_on_one_models import (
 )
 from app.modules.schools import service as school_service
 from app.modules.schools.models import School, SchoolMember, SchoolMemberKind
+from app.modules.stream.links import encode_practice_code
 from app.modules.users.models import User, UserRole
-from app.modules.zoom.service import encode_practice_code
 from tests.helpers import auth_headers, fresh_execute, full_cleanup_range, login_user
 from tests.school_race_harness import assert_no_deadlock, race
 
@@ -83,12 +76,6 @@ REQUESTED = "practice.one_on_one_requested"
 DECLINED = "practice.one_on_one_declined"
 EXPIRED = "practice.one_on_one_expired"
 
-_REVISION = (
-    Path(__file__).resolve().parents[1]
-    / "migrations/versions/2026_12_15_be368a1b2c3d_one_on_one_addressee.py"
-)
-
-
 # ---------------------------------------------------------------------------
 # The world
 # ---------------------------------------------------------------------------
@@ -103,14 +90,6 @@ async def _cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
     await _wipe()
     yield
     await _wipe()
-
-
-@pytest.fixture(autouse=True)
-def _zoom(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
-    """No network: the publication's Zoom meeting is stubbed."""
-    stub = AsyncMock()
-    monkeypatch.setattr(zoom_service, "create_meeting_for_practice", stub)
-    return stub
 
 
 @pytest.fixture(autouse=True)
@@ -445,7 +424,7 @@ async def test_path_one_names_a_student_who_is_told_at_the_publication(
     ).json()
     assert master_view["addressee_name"] == "Sasha"
     # No public link of a «Личная», the owner's answer included.
-    assert master_view["zoom_public_link"] is None
+    assert master_view["public_link"] is None
     own = (await client.get(f"{PRACTICES}/{data['id']}", headers=w.student["h"])).json()
     assert own["addressee_name"] is None
     booked = await client.post(
@@ -1406,96 +1385,6 @@ async def test_an_accept_against_a_block(
     assert result.rival.committed, result.rival.error
     assert await _live_bookings(pid) == []
     assert await _balance(w.holder) == 10 * PRICE
-
-
-# ---------------------------------------------------------------------------
-# The migration
-# ---------------------------------------------------------------------------
-
-
-def _revision():
-    spec = spec_from_file_location("be368", _REVISION)
-    rev = module_from_spec(spec)
-    spec.loader.exec_module(rev)
-    return rev
-
-
-async def _down_up(steps) -> object:
-    async with get_engine().connect() as conn:
-        tx = await conn.begin()
-        try:
-            return await conn.run_sync(steps)
-        finally:
-            await tx.rollback()
-
-
-async def test_the_migration_goes_down_and_up_keeping_the_secret(
-    client: AsyncClient,
-    w: _W,
-) -> None:
-    """Down: a «Личная» keeps its secret the one way the code of before
-    reads -- the audience 'groups' with no group; up: back to 'addressee'
-    is not possible without its addressee, so the up makes the tables and
-    the column again, empty, and turns the format of before 'live' -- in
-    one transaction rolled back."""
-    pid = await _published(client, w, addressee_user_id=w.student["id"])
-    rev = _revision()
-
-    def steps(conn) -> list:
-        def audience() -> tuple:
-            return tuple(
-                conn.execute(
-                    text(
-                        "SELECT practice_type, audience_kind FROM practices "
-                        "WHERE id = :p"
-                    ),
-                    {"p": pid},
-                ).one()
-            )
-
-        with Operations.context(MigrationContext.configure(conn)):
-            before = audience()
-            rev.downgrade()
-            down = audience()
-            gone = conn.execute(
-                text("SELECT to_regclass('one_on_one_link')")
-            ).scalar_one()
-            conn.execute(
-                text("UPDATE practices SET audience_kind = 'public' WHERE id = :p"),
-                {"p": pid},
-            )
-            rev.upgrade()
-            up = audience()
-            back = conn.execute(
-                text("SELECT count(*) FROM one_on_one_link")
-            ).scalar_one()
-            return [before, down, gone, up, back]
-
-    before, down, gone, up, back = await _down_up(steps)
-    assert before == ("one_on_one", "addressee")
-    assert down == ("one_on_one", "groups")
-    assert gone is None
-    assert up == ("live", "public")
-    assert back == 0
-
-
-async def test_the_migration_refuses_to_go_down_over_held_money(
-    client: AsyncClient,
-    w: _W,
-) -> None:
-    pid = await _published(client, w)
-    await _requested(client, w, pid)
-    rev = _revision()
-
-    def steps(conn) -> str:
-        with Operations.context(MigrationContext.configure(conn)):
-            try:
-                rev.downgrade()
-            except RuntimeError as refused:
-                return str(refused)
-            return ""
-
-    assert "hold money" in await _down_up(steps)
 
 
 # ---------------------------------------------------------------------------

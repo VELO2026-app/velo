@@ -32,6 +32,8 @@ from app.modules.practices.service import (
     practice_to_response,
     user_flags_for_practices,
 )
+from app.modules.stream.entry import meeting_facts
+from app.modules.stream.links import link_accesses
 from app.modules.topics.service import shown_topic_ids
 from app.modules.users.models import User
 
@@ -124,21 +126,7 @@ async def list_master_practices(
     # unconditionally here -- the owner-only gate lives on the shared public
     # detail endpoint (get_practice_detail) instead.
     attendance = await attendance_counts_for_practices(page_practices, session)
-    from app.modules.zoom.service import get_zoom_meeting_statuses, link_accesses
-    # A4 V2 (PROMPT №572): batched Zoom meeting status for this page --
-    # MasterDashboardView's "nearest practices" and MasterPracticesView both
-    # read practicesUpcoming (this endpoint), and their Zoom button needs to
-    # tell "готовится" apart from "не удалось создать встречу".
-    zoom_meeting_statuses = await get_zoom_meeting_statuses(
-        [p.id for p in page_practices], session,
-    )
-    # BE-400: the platform of each practice's meeting, one query a table.
-    from app.modules.practices.meeting_platform import (
-        meeting_fallbacks,
-        meeting_platforms,
-    )
-    platforms = await meeting_platforms([p.id for p in page_practices], session)
-    fallbacks = await meeting_fallbacks([p.id for p in page_practices], session)
+    meetings = await meeting_facts([p.id for p in page_practices], session)
     accesses = await link_accesses(page_practices, session)
 
     return PaginatedPracticesResponse(
@@ -149,11 +137,9 @@ async def list_master_practices(
                 # Z-6: the master's OWN list (get_current_master) -- every row
                 # is owned by the requester, so the owner-only fields are
                 # exposed here by the same rule get_practice_detail applies.
-                zoom_public_link_visible=True,
+                public_link_visible=True,
                 link_access=accesses[p.id],
-                zoom_meeting_status=zoom_meeting_statuses.get(p.id),
-                meeting_platform=platforms.get(p.id),
-                meeting_fallback=p.id in fallbacks,
+                meeting=meetings[p.id],
                 **series_meta_kwargs(series_meta.get(p.id)),
                 **attendance_counts_kwargs(attendance.get(p.id)),
             )
@@ -191,9 +177,9 @@ async def list_school_practices_for_curator(
     id as the tie-break so a page boundary is stable.
 
     The school must be the caller's (404 otherwise, the same answer as for
-    a school that does not exist). The owner-only Zoom fields stay the
-    masters' (as on every curator-facing response): no host link, no
-    public link -- unless the curator is the practice's own master.
+    a school that does not exist). The owner-only field stays the
+    masters' (as on every curator-facing response): no public link --
+    unless the curator is the practice's own master.
     """
     from app.modules.schools.service import _get_school_or_404
 
@@ -219,28 +205,16 @@ async def list_school_practices_for_curator(
     ).all()
     page_practices = [p for p, _first, _last in rows]
     series_meta = await series_meta_for_practices(page_practices, session)
-    from app.modules.zoom.service import get_zoom_meeting_statuses, link_accesses
-    zoom_meeting_statuses = await get_zoom_meeting_statuses(
-        [p.id for p in page_practices], session,
-    )
-    # BE-400: the platform of each practice's meeting, one query a table.
-    from app.modules.practices.meeting_platform import (
-        meeting_fallbacks,
-        meeting_platforms,
-    )
-    platforms = await meeting_platforms([p.id for p in page_practices], session)
-    fallbacks = await meeting_fallbacks([p.id for p in page_practices], session)
+    meetings = await meeting_facts([p.id for p in page_practices], session)
     accesses = await link_accesses(page_practices, session)
     return PaginatedPracticesResponse(
         items=[
             practice_to_response(
                 p,
                 master_full_name(first, last),
-                zoom_public_link_visible=p.master_id == user.id,
+                public_link_visible=p.master_id == user.id,
                 link_access=accesses[p.id],
-                zoom_meeting_status=zoom_meeting_statuses.get(p.id),
-                meeting_platform=platforms.get(p.id),
-                meeting_fallback=p.id in fallbacks,
+                meeting=meetings[p.id],
                 **series_meta_kwargs(series_meta.get(p.id)),
             )
             for p, first, last in rows
@@ -564,13 +538,7 @@ async def list_public_practices(
     # -- Per-user flags for the practices on this page (single query) --
     practice_ids = [p.id for p, _first, _last in rows]
     flags = await user_flags_for_practices(user.id, practice_ids, session)
-    # BE-400: the platform of each practice's meeting, one query a table.
-    from app.modules.practices.meeting_platform import (
-        meeting_fallbacks,
-        meeting_platforms,
-    )
-    platforms = await meeting_platforms(practice_ids, session)
-    fallbacks = await meeting_fallbacks(practice_ids, session)
+    meetings = await meeting_facts(practice_ids, session)
 
     return PaginatedPracticesResponse(
         items=[
@@ -579,8 +547,7 @@ async def list_public_practices(
                 master_full_name(first, last),
                 is_booked=flags.get(p.id, (False, False))[0],
                 is_paid=flags.get(p.id, (False, False))[1],
-                meeting_platform=platforms.get(p.id),
-                meeting_fallback=p.id in fallbacks,
+                meeting=meetings[p.id],
             )
             for p, first, last in rows
         ],

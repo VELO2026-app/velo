@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db_reader, get_db_session
 from app.modules.auth.dependencies import get_current_user
 from app.modules.practices.schemas import PracticeSummary
+from app.modules.stream.entry import meeting_facts
 from app.modules.users.models import User
 from app.modules.waitlist.models import WaitlistStatus
 from app.modules.waitlist.schemas import (
@@ -113,13 +114,7 @@ async def list_my_waitlist_endpoint(
         mid = row[1].master_id
         if mid not in master_names:
             master_names[mid] = await get_master_display_name(mid, session)
-    # BE-400: the platform of each practice's meeting, one query a table.
-    from app.modules.practices.meeting_platform import (
-        meeting_fallbacks,
-        meeting_platforms,
-    )
-    platforms = await meeting_platforms([row[1].id for row in items], session)
-    fallbacks = await meeting_fallbacks([row[1].id for row in items], session)
+    meetings = await meeting_facts([row[1].id for row in items], session)
 
     return PaginatedWaitlistResponse(
         items=[
@@ -134,14 +129,10 @@ async def list_my_waitlist_endpoint(
                 expires_at=entry.expires_at,
                 created_at=entry.created_at,
                 updated_at=entry.updated_at,
-                # T-35: the summary carries no Zoom URL at all any more (the
-                # zoom_link column and its fail-closed gate are gone), so
-                # there is nothing here for a waitlisted user to be denied.
                 practice=PracticeSummary.from_practice(
                     practice,
                     master_name=master_names[practice.master_id],
-                    meeting_platform=platforms.get(practice.id),
-                    meeting_fallback=practice.id in fallbacks,
+                    meeting_fallback=meetings[practice.id].moved,
                 ),
             )
             for entry, practice in items

@@ -2,7 +2,7 @@
 // VELO Frontend -- one conference of a meet call (FE-197)
 // =============================================================================
 //
-// joinMeet() takes one entry minted by the server (POST .../meet/entry), one
+// joinMeet() takes one entry minted by the server (POST .../meeting/entry), one
 // person and their tracks, and turns the library's events into the few facts
 // the call is made of: joined, waiting for the host, refused, ended, lost.
 // What to DO about each -- wait, ask the server again, reconnect -- is
@@ -20,7 +20,6 @@
 // (RESERVATION_ERROR): the library forgets the failed request.
 // =============================================================================
 
-import type { MeetEntryResponse } from '@/api/types'
 import {
   loadMeetLibrary,
   type LibConference,
@@ -29,6 +28,18 @@ import {
   type LibTrack,
 } from './meet-lib'
 import type { MeetLocalTrack } from './meet-media'
+
+/** An entry as meet gives it (`data` of the meeting's entry). The token is a
+ * credential: handed to the library and dropped. */
+export interface MeetEntry {
+  token: string
+  expires_at: string
+  room: string
+  service_url: string
+  xmpp_domain: string
+  muc_domain: string
+  stun_urls: string[]
+}
 
 /** Anything a tile or an audio sink can play. */
 export type MeetTrack = Pick<LibTrack, 'attach' | 'detach'>
@@ -137,7 +148,7 @@ function personOf(p: LibParticipant, tracks: Iterable<LibRemoteTrack>): MeetPers
  * @throws MeetUnavailableError - no calls on this page, or the code did not load.
  */
 export async function joinMeet(
-  entry: MeetEntryResponse,
+  entry: MeetEntry,
   self: MeetSelf,
   events: MeetSessionEvents,
 ): Promise<MeetSession> {

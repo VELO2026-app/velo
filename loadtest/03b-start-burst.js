@@ -7,9 +7,9 @@
 //   dashboard card        GET  /bookings/me/upcoming    (finds the booking)
 //   PRE check-in          POST /practices/{id}/checkin  {mood}
 //   live screen           GET  /practices/{id}
-//                         GET  /practices/{id}/zoom/resolve
-//   "Войти"               POST /bookings/{booking}/join (only when resolve
-//                         returned a url -- PracticeLiveView.vue canJoin)
+//                         GET  /practices/{id}/entry
+//   "Войти"               POST /bookings/{booking}/join (only when the answer
+//                         is "personal" -- PracticeLiveView.vue canJoin)
 //
 // NAMED HONESTLY in the report as "peak before the start": the check-in
 // window closes AT the start (checkin_window_closed) and join has no time
@@ -39,7 +39,7 @@ const sessions = loadSessions(START_COHORT.offset + START_COHORT.size);
 
 const flowOk = new Counter('start_flow_ok');
 const noBooking = new Counter('start_no_booking');
-const noUrl = new Counter('start_no_url');
+const noEntry = new Counter('start_no_entry');
 
 const buckets = [];
 for (let b = 0; b <= Math.ceil(WINDOW_S / 10) + 3; b += 1) buckets.push(`b${String(b).padStart(2, '0')}`);
@@ -61,12 +61,12 @@ export const options = {
       unexpected_4xx: ['count<=0'],
       start_flow_ok: [`count>=${START_COHORT.size}`],
       start_no_booking: ['count<=0'],
-      start_no_url: ['count<=0'],
+      start_no_entry: ['count<=0'],
     },
     submetricThresholds('http_req_duration', 'bucket', buckets),
     submetricThresholds('sys_errors', 'bucket', buckets, ALWAYS_PASS_RATE),
     submetricThresholds('http_req_duration', 'name', [
-      'bookings_upcoming', 'checkin', 'practice_get', 'zoom_resolve', 'join',
+      'bookings_upcoming', 'checkin', 'practice_get', 'entry', 'join',
     ]),
     submetricThresholds('http_req_duration', 'action', ['health']),
   ),
@@ -134,12 +134,11 @@ export default function (ctx) {
     });
     tags = { bucket: bucketTag(t0) };
     call('GET', `/api/v1/practices/${pid}`, { token, action: 'start_flow', ep: 'practice_get', tags });
-    const zr = call('GET', `/api/v1/practices/${pid}/zoom/resolve`, {
-      token, action: 'start_flow', ep: 'zoom_resolve', tags,
+    const er = call('GET', `/api/v1/practices/${pid}/entry`, {
+      token, action: 'start_flow', ep: 'entry', tags,
     });
-    const url = zr.status === 200 ? zr.json().url : null;
-    if (!url) {
-      noUrl.add(1);
+    if (er.status !== 200 || er.json().kind !== 'personal') {
+      noEntry.add(1);
       return;
     }
     tags = { bucket: bucketTag(t0) };
@@ -159,6 +158,6 @@ export function handleSummary(data) {
     ...metricLines(data, 'http_req_duration{name', ['med', 'p(95)', 'count']),
     ...metricLines(data, 'start_flow_ok', ['count']),
     ...metricLines(data, 'start_no_booking', ['count']),
-    ...metricLines(data, 'start_no_url', ['count']),
+    ...metricLines(data, 'start_no_entry', ['count']),
   ]);
 }

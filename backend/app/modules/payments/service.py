@@ -365,8 +365,8 @@ async def lock_people(
     the wallet, the diary rows its caller projects); the completion of a
     practice (its participants -- the diary rows; bookings/service.py
     _finalize_practice_core); a curator creating or publishing for a master
-    (practices/service.py _lock_school_master_or_400 -- the master's Zoom
-    registrant row of the new meeting) and an offer of mastership (schools/service.py
+    (practices/service.py _lock_school_master_or_400 -- the practice's
+    own row) and an offer of mastership (schools/service.py
     offer_school_master -- the offer's row), both of whom hold the
     master's profile FOR SHARE. Taken here, first, the writer waits for the
     purchase or the purchase for the writer.

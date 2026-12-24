@@ -20,6 +20,7 @@
 # =============================================================================
 
 import asyncio
+import json
 import os
 import time
 from pathlib import Path
@@ -37,6 +38,7 @@ from app.core.database import get_engine
 from app.core.editions import EDITIONS
 from app.core.logging import SERVICE
 from app.main import app, report_instance
+from app.modules.stream import connected
 
 PRIMER = Path(__file__).resolve().parents[2] / "primer.yaml"
 
@@ -52,6 +54,7 @@ FIELDS = {
     "checks",
     "seams",
     "limits",
+    "warnings",
     "details",
 }
 
@@ -88,16 +91,18 @@ async def _revision_now() -> str:
 # -- /health ------------------------------------------------------------------
 
 
-async def test_health_is_the_eleven_fields_and_details(client: AsyncClient) -> None:
+async def test_health_is_the_fields_of_the_protocol_and_details(client: AsyncClient) -> None:
     """The document of protocol 9.1, field by field. `seams.provides` was
     `[]` -- right while primer.yaml provided nothing; BE-193 gave comms the
     point of velo-storage (PRODUCT_STORAGE_ADDRESS), so it is report.PROVIDES, which
-    tests/test_primer_env.py holds equal to primer.yaml's `provides`."""
+    tests/test_primer_env.py holds equal to primer.yaml's `provides`. The
+    fields were eleven until BE-422 added `warnings` of the same protocol."""
     resp = await client.get("/health")
 
     assert resp.status_code == 200
     doc = resp.json()
-    assert set(doc) == FIELDS  # the eleven and details, nothing else
+    assert set(doc) == FIELDS
+    assert doc["warnings"] == []
     assert doc["service"] == SERVICE == "velo"
     assert doc["release"] == os.environ["PRIMER_RELEASE"] and doc["release"]
     assert doc["commit"] == os.environ["PRIMER_COMMIT"] and doc["commit"]
@@ -116,6 +121,40 @@ async def test_health_is_the_eleven_fields_and_details(client: AsyncClient) -> N
     # BE-182: the options on, sorted, from the flags (protocol 9.1 details).
     assert doc["details"] == {"options": settings.enabled_options}
     assert doc["details"]["options"]  # the suite runs with options on
+
+
+async def test_a_wrong_connection_is_a_warning_and_not_a_failure(
+    client: AsyncClient, tmp_path: Path
+) -> None:
+    """BE-422: /health names the connection that is off and stays ok; no value
+    of its settings is in the answer. Pair: the option off -- no line."""
+    secret = "s3cret-" + "k" * 24
+    file = tmp_path / "stream.json"
+    file.write_text(
+        json.dumps({"hall": {"connector": "nobody", "order": 1, "key": secret}})
+    )
+    try:
+        connected.connect(file)
+        doc = (await client.get("/health")).json()
+        (line,) = doc["warnings"]
+        assert "hall" in line and secret not in line
+        assert doc["status"] == "ok"
+        connected.connect(None)
+        assert (await client.get("/health")).json()["warnings"] == []
+    finally:
+        connected.connect(None)
+
+
+def test_more_warnings_than_the_machine_takes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ten lines of three hundred signs (protocol 9.1): the last one counts the
+    rest, a long one is cut. Pair: exactly ten are all said."""
+    lines = [f"{n}: " + "x" * 400 for n in range(13)]
+    monkeypatch.setattr(report, "problems", lambda: tuple(lines[:10]))
+    assert [w[:2] for w in report.warnings()] == [f"{n}:" for n in range(10)]
+    monkeypatch.setattr(report, "problems", lambda: tuple(lines))
+    said = report.warnings()
+    assert len(said) == 10 and max(map(len, said)) == 300
+    assert said[-1] == "and 4 more stream connections"
 
 
 async def test_the_database_check_is_one_query(client: AsyncClient) -> None:

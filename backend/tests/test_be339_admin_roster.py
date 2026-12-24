@@ -249,7 +249,7 @@ def _new(entry: dict) -> tuple:
 async def test_an_entry_without_an_outcome_carries_no_outcome_facts(
     client: AsyncClient, world: dict,
 ) -> None:
-    """A future booking (and a past one Zoom has not reported): no outcome
+    """A future booking (and a past one not judged yet): no outcome
     -> billable, segment, company null; not cancelled -> null; the
     Telegram of the person."""
     future = await _practice(world, days=3)

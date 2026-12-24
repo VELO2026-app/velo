@@ -9,34 +9,29 @@
 # of its key; the rule of the mark (owner's ruling 47); the list's filters,
 # order and pages; the mark set, taken back, the same value again, its
 # refusals and a race of two admins; the rights and the option; the
-# migration down and up.
+# table's own CHECK of the mark.
 #
 # THE WORLD: every held row is made by the real writer -- apply_fact, the
 # reader of the feed's own function -- so no row here is one the reader
-# could not hold (the migration's test alone writes a row by hand, its
-# columns being the subject). Invoices are sown as rows, as
+# could not hold. Invoices are sown as rows, as
 # test_be311_velpay_feed.py sows them: their writer is BE-312. velpay's
 # own tables are wiped around every test, as that file wipes them.
 # =============================================================================
 
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
-from importlib.util import module_from_spec, spec_from_file_location
-from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from httpx import AsyncClient
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import AuditLog
 from app.core.config import settings
-from app.core.database import get_engine, get_session_factory
+from app.core.database import get_session_factory
 from app.modules.users.helpers import display_name
 from app.modules.users.models import User, UserRole
 from app.modules.velpay import held as held_module
@@ -54,11 +49,6 @@ from tests.school_race_harness import assert_no_deadlock, race
 BAND_MIN, BAND_MAX = 80620, 80659
 
 HELD = "/api/v1/admin/velpay/held-facts"
-
-_REVISION = (
-    Path(__file__).resolve().parent.parent
-    / "migrations/versions/2026_12_14_be330a1b2c3d_held_fact_refund_mark.py"
-)
 
 AT = "2026-12-09T10:15:02Z"
 AT_MOMENT = datetime(2026, 12, 9, 10, 15, 2, tzinfo=UTC)
@@ -881,7 +871,7 @@ async def test_payments_off_closes_both(
 
 
 # ---------------------------------------------------------------------------
-# The migration
+# The table's CHECK
 # ---------------------------------------------------------------------------
 
 
@@ -897,76 +887,3 @@ async def test_both_columns_of_the_mark_or_neither(world: dict) -> None:
                 for name, value in values.items():
                     setattr(row, name, value)
                 await s.commit()
-
-
-def _revision():
-    spec = spec_from_file_location("be330", _REVISION)
-    rev = module_from_spec(spec)
-    spec.loader.exec_module(rev)
-    return rev
-
-
-_COLUMNS = (
-    "SELECT count(*) FROM information_schema.columns WHERE table_name = "
-    "'velpay_held_facts' AND column_name IN ('refunded_at', 'refunded_by_user_id')"
-)
-
-
-async def _down_and_up() -> list:
-    """Down, then up, in one transaction rolled back: the suite's base is
-    not touched. A row is written by hand between them -- a row of before
-    the migration."""
-    rev = _revision()
-
-    def steps(conn) -> list:
-        with Operations.context(MigrationContext.configure(conn)):
-            rows = conn.execute(
-                text("SELECT count(*) FROM velpay_held_facts")
-            ).scalar_one()
-            rev.downgrade()
-            gone = conn.execute(text(_COLUMNS)).scalar_one()
-            conn.execute(
-                text(
-                    "INSERT INTO velpay_held_facts (id, digest, fact, reason) "
-                    "VALUES (:id, :digest, '{}'::jsonb, 'overpaid')"
-                ),
-                {"id": uuid4(), "digest": "b" * 64},
-            )
-            rev.upgrade()
-            back = conn.execute(text(_COLUMNS)).scalar_one()
-            marks = conn.execute(
-                text(
-                    "SELECT count(*), count(refunded_at), count(refunded_by_user_id) "
-                    "FROM velpay_held_facts"
-                )
-            ).one()
-            return [rows, gone, back, tuple(marks)]
-
-    async with get_engine().connect() as conn:
-        tx = await conn.begin()
-        try:
-            return await conn.run_sync(steps)
-        finally:
-            await tx.rollback()
-
-
-async def test_the_migration_goes_down_and_up_on_an_empty_table() -> None:
-    """Up leaves the row written before it without a mark."""
-    assert await _down_and_up() == [0, 0, 2, (1, 0, 0)]
-
-
-async def test_the_migration_goes_down_and_up_on_a_filled_table(
-    client: AsyncClient, world: dict,
-) -> None:
-    """Down drops the mark set (its history is in the audit log); up leaves
-    every row without one."""
-    marked, plain = await _hold(
-        _fact("invoice.overpaid", "no-such-key-1"),
-        _fact("invoice.overpaid", "no-such-key-2"),
-    )
-    resp = await _put(client, world["admin"], marked, {"refunded": True})
-    assert resp.status_code == 200, resp.text
-    assert await _down_and_up() == [2, 0, 2, (3, 0, 0)]
-    # Rolled back: the mark is where it was.
-    assert (await _row(marked)).refunded_at is not None
-    assert (await _row(plain)).refunded_at is None

@@ -212,15 +212,15 @@ types:
     words: core
     variables: [practice_title, scheduled_at]
     from_comms: {email: [open_link, button_text]}
-  practice.moved_to_zoom:
+  practice.meeting_moved:
     words: core
     variables: [master_name, practice_title]
     from_comms: {email: [open_link, button_text]}
-  practice.moved_to_zoom_admins:
+  practice.meeting_moved_admins:
     words: core
     variables: [master_name, practice_title]
     from_comms: {email: [open_link, button_text]}
-  practice.zoom_busy_admins:
+  practice.service_busy_admins:
     words: core
     variables: [master_name, practice_title]
     from_comms: {email: [open_link, button_text]}

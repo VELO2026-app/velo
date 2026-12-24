@@ -194,7 +194,7 @@ function resetServer(): void {
     [T_FREE, T_MINE, T_OTHER, T_DONE, T_SPAM].map((t) => [t.id, { ...t }]),
   )
   server.feeds = {
-    t_free_0001: [message('t_free_0001', { body: 'The Zoom link did not arrive' })],
+    t_free_0001: [message('t_free_0001', { body: 'The reminder did not arrive' })],
     t_mine_0002: [message('t_mine_0002', { body: 'The payment failed twice', sender: 'u_pavel' })],
     t_other_0003: [message('t_other_0003', { body: 'How to become a master', sender: 'u_elena' })],
     t_done_0004: [message('t_done_0004', { body: 'A closed conversation', sender: 'u_ivan' })],
@@ -385,7 +385,7 @@ describe('ConsoleSupportView: the tabs', () => {
       expect.objectContaining({ status: 'open' }),
     )
     expect(rowTitles()).toEqual([TOPIC_TECH, TOPIC_PAYMENT, 'Другое'])
-    expect(feedText()).toContain('The Zoom link did not arrive')
+    expect(feedText()).toContain('The reminder did not arrive')
     expect(byId('ticket-detail')?.textContent).toContain(TOPIC_TECH)
   })
 
@@ -684,7 +684,7 @@ describe('ConsoleSupportView: translation', () => {
     vi.useFakeTimers()
     server.feeds.t_free_0001 = [
       message('t_free_0001', {
-        body: 'The Zoom link did not arrive',
+        body: 'The reminder did not arrive',
         translation: { locale: 'ru', state: 'preparing', source_locale: 'en', retryable: false },
       }),
     ]
@@ -694,8 +694,8 @@ describe('ConsoleSupportView: translation', () => {
 
     server.feeds.t_free_0001 = [
       message('t_free_0001', {
-        body: 'Ссылка на Zoom не пришла',
-        original: 'The Zoom link did not arrive',
+        body: 'Напоминание не пришло',
+        original: 'The reminder did not arrive',
         translation: { locale: 'ru', state: 'ready', source_locale: 'en', retryable: false },
       }),
     ]
@@ -703,7 +703,7 @@ describe('ConsoleSupportView: translation', () => {
     await flush()
 
     expect(vi.mocked(supportApi.getAdminSupportMessages).mock.calls.length).toBeGreaterThan(reads)
-    expect(feedText()).toContain('Ссылка на Zoom не пришла')
+    expect(feedText()).toContain('Напоминание не пришло')
     expect(feedText()).not.toContain('Переводится…')
 
     // Nothing is in flight now: no further reads.
@@ -1094,7 +1094,7 @@ describe('ConsoleSupportView: empty and failed reads', () => {
 
     await click(button('Повторить'))
 
-    expect(feedText()).toContain('The Zoom link did not arrive')
+    expect(feedText()).toContain('The reminder did not arrive')
   })
 })
 
@@ -1426,7 +1426,7 @@ describe('ConsoleSupportView: background refetch', () => {
 
     expect(rows()).toHaveLength(3)
     expect(host?.querySelector('.v-loader')).toBeNull()
-    expect(feedText()).toContain('The Zoom link did not arrive')
+    expect(feedText()).toContain('The reminder did not arrive')
     held.open()
     await flush()
     expect(rows()).toHaveLength(4)
@@ -1486,7 +1486,7 @@ describe('ConsoleSupportView: background refetch', () => {
 
     expect(toastError).toHaveBeenCalledTimes(1)
     expect(toastError).toHaveBeenCalledWith('Не удалось загрузить сообщения')
-    expect(feedText()).toContain('The Zoom link did not arrive')
+    expect(feedText()).toContain('The reminder did not arrive')
     expect(byId('ticket-detail')?.textContent).toContain(TOPIC_TECH)
   })
 

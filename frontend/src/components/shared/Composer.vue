@@ -826,8 +826,8 @@ defineExpose({ focus: focusField, discardDraft })
   position: relative;
 }
 
-/* FE-324: 16 px, not the design's 14 px Body role. iOS zooms into a focused field whose
-   computed font size is below 16 px; in the Telegram webview that zoom pans the page (the
+/* FE-324: 16 px, not the design's 14 px Body role. iOS magnifies a focused field whose
+   computed font size is below 16 px; in the Telegram webview that scaling pans the page (the
    header scrolls away, the pill runs past the right edge, the screen jumps while it settles).
    Same floor as EntryView's fields (VV-PAN). The collapsed preview keeps the size, so a draft
    does not change size on blur. */

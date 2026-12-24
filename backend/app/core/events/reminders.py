@@ -484,10 +484,10 @@ ONE_ON_ONE_ADDRESSEE_TYPES = ["practice.one_on_one_assigned"]
 # decision, expiry or cancellation makes it stale.
 ONE_ON_ONE_REQUEST_TYPES = ["practice.one_on_one_requested"]
 
-# What the people booked are told when the psychologist moves the session
-# to Zoom (BE-407): "it goes on in Zoom". Carries the practice's
+# What the people booked are told when the master moves the session to the
+# next stream service (BE-407, BE-422): "it goes on". Carries the practice's
 # correlation: a cancellation makes it stale.
-MOVED_TO_ZOOM_TYPES = ["practice.moved_to_zoom"]
+MEETING_MOVED_TYPES = ["practice.meeting_moved"]
 
 # A cancellation makes everything about the practice going ahead stale --
 # per practice; the bookings' own states go per booking
@@ -500,7 +500,7 @@ CANCELLATION_REVOKES = [
     *PRICE_SET_REVOKES,
     *ADMIN_ACT_TYPES,
     *ONE_ON_ONE_ADDRESSEE_TYPES,
-    *MOVED_TO_ZOOM_TYPES,
+    *MEETING_MOVED_TYPES,
 ]
 
 # Every type that carries the practice's correlation since BE-171 (besides

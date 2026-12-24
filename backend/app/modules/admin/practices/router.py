@@ -51,6 +51,7 @@ from app.modules.admin.practices.schemas import (
     AdminPracticeDetailResponse,
     AdminUpdatePracticeRequest,
     AdminAttendanceResponse,
+    AdminStreamServicesResponse,
     CorrectOutcomeRequest,
     CorrectOutcomeResponse,
     PaginatedAdminPracticesResponse,
@@ -65,6 +66,7 @@ from app.modules.admin.practices.service import (
     get_admin_practice_detail,
     get_admin_practice_record,
     get_admin_attendance,
+    list_stream_services,
     list_admin_practices,
     set_practice_price,
     set_practice_service_kind,
@@ -316,16 +318,25 @@ async def practice_attendance_endpoint(
     admin: User = Depends(get_current_admin),
     session: AsyncSession = Depends(get_db_reader),
 ) -> AdminAttendanceResponse:
-    """Per-booking attendance by the meeting -- Zoom's report or meet's
-    feed -- and Zoom's raw unmatched bucket, for reconciliation (E21 step
-    G, PROMPT №521; BE-401: one route for both platforms, it was
-    .../zoom-attendance).
+    """Per-booking attendance by the services that held the practice, and the
+    raw rows nobody of ours was recognized in, for reconciliation (E21 step
+    G, PROMPT №521; BE-422).
 
-    404 if the practice does not exist or is soft-deleted. meeting_platform
-    null means the practice has no meeting row at all (pre-E21, or no
-    platform was on when it was published).
+    404 if the practice does not exist or is soft-deleted. No meetings: the
+    practice was published while no service was connected, or not at all.
     """
     return await get_admin_attendance(practice_id, session)
+
+
+@router.get("/stream-services", response_model=AdminStreamServicesResponse)
+async def stream_services_endpoint(
+    admin: User = Depends(get_current_admin),
+    session: AsyncSession = Depends(get_db_reader),
+) -> AdminStreamServicesResponse:
+    """The stream services connected on this instance, in their order, and
+    what is wrong with the connections that are off (BE-422). Read only: they
+    are the passport's."""
+    return await list_stream_services(session)
 
 
 @router.patch(

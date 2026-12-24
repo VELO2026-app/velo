@@ -62,8 +62,8 @@ import { resetKeyboardViewportState } from '@/utils/keyboardViewportState'
  *
  * [FE-339] is NOT part of that revert. The keyboard decision, the rest baseline,
  * the pan bound and the "height is rising" close check all read heights in
- * SCREEN px (`vv.height * scale`, `scaleOf`), so a pinch or an iOS auto-zoom is
- * not mistaken for a keyboard and a keyboard on a zoomed page is still seen.
+ * SCREEN px (`vv.height * scale`, `scaleOf`), so a pinch or an iOS auto-scaling is
+ * not mistaken for a keyboard and a keyboard on a scaled page is still seen.
  * Reverting VV-PAN must leave `scaleOf` and every screen-px line in place; they
  * stay correct at scale 1 and without any pan compensation.
  *
@@ -161,16 +161,16 @@ export function restBaselineDelta(restHeight: number, currentHeight: number): nu
  * screen px since FE-339 (below).
  *
  * FE-339: `visualHeight` is the visual viewport's own height, in css px OF THE
- * ZOOMED PAGE, so a zoomed viewport shrinks it by the zoom factor exactly as
+ * SCALED PAGE, so a scaled viewport shrinks it by the scale factor exactly as
  * the keyboard shrinks it by its own height. The two are told apart in screen
  * px: `visualHeight * scale` is what the screen really shows, and only the
  * keyboard takes it below the layout height. The detector used to answer
  * "no keyboard" for any scale off 1 instead (the [VV-PAN] guard), so on a
- * zoomed page (iOS auto-zoom on focus, a pinch, a double tap) the keyboard
+ * scaled page (iOS auto-scaling on focus, a pinch, a double tap) the keyboard
  * was never seen: `html.is-keyboard-open` stayed off, the app column kept
  * its full height, and the composer sat under the keyboard.
  *
- * @param scale - Optional, default 1: the visual viewport's pinch zoom.
+ * @param scale - Optional, default 1: the visual viewport's pinch scale.
  */
 export function isKeyboardOpenFrom(
   nativeDelta: number | null,
@@ -233,7 +233,7 @@ function isLayoutHeld(): boolean {
 }
 
 /**
- * FE-339: the visual viewport's pinch zoom. Unit-test mocks (and any engine
+ * FE-339: the visual viewport's pinch scale. Unit-test mocks (and any engine
  * exposing a vv object without `scale`) read as 1, so the screen-px math never
  * turns into NaN.
  */
@@ -242,7 +242,7 @@ function scaleOf(vv: VisualViewport): number {
 }
 
 // FE-339: `vv.height * scale` of the same screen height differs by ~1e-13 between two
-// zoom levels (floating point), which is no rise. Far below any real height change.
+// scale levels (floating point), which is no rise. Far below any real height change.
 const SCREEN_PX_EPSILON = 0.01
 
 /** A taller reading raises the baseline (covers a slow-finishing native
@@ -264,7 +264,7 @@ function publish(vv: VisualViewport): void {
   // diagnostic cross-check (the debug panel still shows it) but is no longer
   // the decision input -- see restBaselineDelta's own docstring for why.
   //
-  // FE-339: the baseline lives in SCREEN px (`vv.height * scale`), so a zoom
+  // FE-339: the baseline lives in SCREEN px (`vv.height * scale`), so a scaling
   // moves neither the baseline nor the delta; only the keyboard does. At
   // scale 1 every number below is the one it was before.
   const visibleScreen = vv.height * scale
@@ -291,7 +291,7 @@ function publish(vv: VisualViewport): void {
 
   // [VV-PAN] Clamp the pan to the physically-possible range while the
   // keyboard is open: the visual viewport can slide at most by the height
-  // the keyboard covers (rest - visible; FE-339: in css px of the zoomed page,
+  // the keyboard covers (rest - visible; FE-339: in css px of the scaled page,
   // `_restHeight / scale - vv.height`, see `panBound`). A STALE pan surviving from a
   // previous keyboard session (device-observed: the pan can outlive the
   // close) would otherwise translate #app down further than the view is
@@ -301,7 +301,7 @@ function publish(vv: VisualViewport): void {
   // very first reading already being keyboard-open -- no rest baseline to
   // reason with) and while closed (no consumer then).
   const rawOffset = vv.offsetTop
-  // FE-339: the pan is in css px of the (possibly zoomed) page, the baseline in screen px.
+  // FE-339: the pan is in css px of the (possibly scaled) page, the baseline in screen px.
   const panBound = Math.max(0, _restHeight.value / scale - vv.height)
   const offset = _keyboardOpen.value && panBound > 0 ? Math.min(rawOffset, panBound) : rawOffset
   _offsetTop.value = offset
@@ -402,7 +402,7 @@ export function useViewportGeometry(): void {
     // full height is simply progressively revealed -- nothing to track.
     // So: drop the cap on the FIRST rising frame and hold at-rest geometry
     // through the animation, exactly like the K3f navigation window above.
-    // FE-339: "rising" is judged in SCREEN px. A pinch or an auto-zoom changes
+    // FE-339: "rising" is judged in SCREEN px. A pinch or an auto-scaling changes
     // `vv.height` in css px while the keyboard stays where it is, and that is no close.
     if (_keyboardOpen.value && vv.height * scaleOf(vv) > _visibleScreenHeight + SCREEN_PX_EPSILON) {
       beginCloseHold()

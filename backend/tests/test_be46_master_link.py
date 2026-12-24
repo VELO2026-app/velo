@@ -29,16 +29,14 @@
 # test_chats_t3_students.py; the provider of truth here is our tables.
 # =============================================================================
 
-import importlib.util
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import event, select, text
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_engine, get_session_factory
@@ -853,21 +851,6 @@ async def test_a_link_removed_in_flight_gives_one_of_the_serial_orders(
 # BE-46 FIX -- old rows, lawful blocks, and «Удалённые»
 # ===================================================================
 
-_REVISION = (
-    Path(__file__).resolve().parent.parent
-    / "migrations" / "versions"
-    / "2026_10_31_be46a1b2c3d4_master_student_blocked_with_link.py"
-)
-
-
-def _revision_module():
-    spec = importlib.util.spec_from_file_location("rev_be46", _REVISION)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 async def _old_row(
     db_session: AsyncSession, master_id: UUID, person_id: UUID, *,
     blocked: bool = True, tag: str | None = None,
@@ -1050,53 +1033,3 @@ async def test_the_mark_never_opens_a_new_conversation(
     assert await _link(db_session, _id(master), _id(person), INTERNAL) is True
     assert await _link(db_session, _id(master), _id(person), CHAT) is False
     assert await _link(db_session, _id(master), _id(person), GRANT) is False
-
-
-async def test_the_backfill_marks_linked_blocks_only(
-    client: AsyncClient, db_session: AsyncSession,
-) -> None:
-    """The revision's own SQL, on rows written as before it. A block linked
-    through EACH of the four sources -- a booking, a waitlist entry, a
-    group, a conversation -- is marked (one person per source, so dropping
-    any one source from the SQL turns this red); a stranger's block is not;
-    an unblocked tag row is not. The owner's count query lists exactly the
-    stranger's block. Rolled back -- it is a whole-table UPDATE."""
-    rev = _revision_module()
-    master = await _master(client, db_session, 71350)
-    by_booking = await _person(client, 71351)
-    stranger = await _person(client, 71352)
-    tagged = await _person(client, 71353)
-    by_waitlist = await _person(client, 71354)
-    by_group = await _person(client, 71355)
-    by_chat = await _person(client, 71356)
-    await _booking(db_session, _id(master), _id(by_booking))
-    await _waitlist(db_session, _id(master), _id(by_waitlist))
-    await _membership(db_session, _id(master), _id(by_group))
-    await _thread(db_session, client_id=_id(by_chat), operator_id=_id(master))
-    await _booking(db_session, _id(master), _id(tagged))
-    for linked in (by_booking, by_waitlist, by_group, by_chat, stranger):
-        await _old_row(db_session, _id(master), _id(linked))
-    await _old_row(db_session, _id(master), _id(tagged), blocked=False, tag="x")
-
-    try:
-        listed = (await db_session.execute(
-            text(rev.BLOCKED_WITHOUT_LINK_SQL)
-        )).all()
-        await db_session.execute(text(rev.BACKFILL_SQL))
-        marks = dict((await db_session.execute(
-            select(MasterStudent.student_user_id, MasterStudent.blocked_with_link)
-            .where(MasterStudent.master_id == _id(master))
-        )).all())
-    finally:
-        await db_session.rollback()
-
-    mine = [row for row in listed if row.master_id == _id(master)]
-    assert [row.student_user_id for row in mine] == [_id(stranger)]
-    assert marks == {
-        _id(by_booking): True,
-        _id(by_waitlist): True,
-        _id(by_group): True,
-        _id(by_chat): True,
-        _id(stranger): False,
-        _id(tagged): False,
-    }

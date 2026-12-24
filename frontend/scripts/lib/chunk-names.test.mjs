@@ -17,7 +17,7 @@ test('hashedNameTokens takes the hash and the extension of each hashed file name
   const tokens = hashedNameTokens([
     'assets/AiSummaryView-CPTizFDr.css',
     'assets/AiSummaryView-BBhwh3Ip.js',
-    'assets/zoom-sdk-Bbz5QeCc.js',
+    'assets/call-sdk-Bbz5QeCc.js',
     'assets/Inter-Ab12Cd34.woff2',
   ])
   assert.deepEqual(

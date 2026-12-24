@@ -55,25 +55,25 @@ describe('isKeyboardOpenFrom', () => {
     expect(isKeyboardOpenFrom(150, 800, 798, 150)).toBe(false)
   })
 
-  // FE-339: a zoomed visual viewport shrinks its height by the zoom factor, exactly as a
+  // FE-339: a scaled visual viewport shrinks its height by the scale factor, exactly as a
   // keyboard shrinks it by the keyboard's height. The two are told apart in screen px
-  // (height x scale), not by dropping the decision while the page is zoomed: a zoomed page
+  // (height x scale), not by dropping the decision while the page is scaled: a scaled page
   // with the keyboard open is a keyboard, and the composer must clear it.
-  it('[FE-339] a zoomed-IN viewport with NO keyboard (auto-zoom on a small field, or a pinch) is not a keyboard', () => {
+  it('[FE-339] a scaled-IN viewport with NO keyboard (auto-scale on a small field, or a pinch) is not a keyboard', () => {
     // layout 800 at x1.25: the visible height is 640 css px, the whole 800 screen px.
     expect(isKeyboardOpenFrom(null, 800, 640, 150, 1.25)).toBe(false)
   })
 
-  it('[FE-339] a zoomed-OUT viewport with NO keyboard is not a keyboard either', () => {
+  it('[FE-339] a scaled-OUT viewport with NO keyboard is not a keyboard either', () => {
     expect(isKeyboardOpenFrom(null, 800, 1000, 150, 0.8)).toBe(false)
   })
 
-  it('[FE-339] a zoomed-IN viewport WITH the keyboard open is a keyboard', () => {
+  it('[FE-339] a scaled-IN viewport WITH the keyboard open is a keyboard', () => {
     // 300 screen px covered at x1.25: the visible height is (800 - 300) / 1.25 = 400 css px.
     expect(isKeyboardOpenFrom(null, 800, 400, 150, 1.25)).toBe(true)
   })
 
-  it('[FE-339] a zoomed-IN viewport with a small cover (under the threshold) is not a keyboard', () => {
+  it('[FE-339] a scaled-IN viewport with a small cover (under the threshold) is not a keyboard', () => {
     expect(isKeyboardOpenFrom(null, 800, (800 - 100) / 1.25, 150, 1.25)).toBe(false)
   })
 
@@ -311,13 +311,13 @@ describe('useViewportGeometry() integration', () => {
     expect(document.documentElement.style.getPropertyValue('--velo-vv-offset')).toBe('300px')
   })
 
-  // FE-339 (the owner's iPhone, Telegram, Goodo: the page zoomed to ~1.14, the keyboard open, the
+  // FE-339 (the owner's iPhone, Telegram, Goodo: the page scaled to ~1.14, the keyboard open, the
   // composer under the keyboard). The geometry used to drop the keyboard decision while the scale
   // was off 1, so `html.is-keyboard-open` never came, the app column kept its full height and
   // the root pan undo parked the composer behind the keyboard. The heights below are what a
-  // zoomed visualViewport reports: css px, so screen px / scale.
-  describe('a zoomed page [FE-339]', () => {
-    it('a pinch or auto-zoom alone is not a keyboard', async () => {
+  // scaled visualViewport reports: css px, so screen px / scale.
+  describe('a scaled page [FE-339]', () => {
+    it('a pinch or auto-scale alone is not a keyboard', async () => {
       setBrowserViewport(800, 800, 0, 1)
       mount()
       await flush()
@@ -331,7 +331,7 @@ describe('useViewportGeometry() integration', () => {
       expect(document.documentElement.classList.contains('is-keyboard-open')).toBe(false)
     })
 
-    it('the keyboard opening on a zoomed page is a keyboard: the app column takes the visible height', async () => {
+    it('the keyboard opening on a scaled page is a keyboard: the app column takes the visible height', async () => {
       setBrowserViewport(800, 800, 0, 1)
       mount()
       await flush()
@@ -351,8 +351,8 @@ describe('useViewportGeometry() integration', () => {
       expect(root.style.getPropertyValue('--velo-vv-scale')).toBe('1.25')
     })
 
-    it('the keyboard opening on a page that LOADED zoomed is a keyboard too', async () => {
-      // No rest reading at scale 1 ever: the first reading is already zoomed and already covered.
+    it('the keyboard opening on a page that LOADED scaled is a keyboard too', async () => {
+      // No rest reading at scale 1 ever: the first reading is already scaled and already covered.
       setBrowserViewport(800, (800 - 300) / 1.25, 0, 1.25)
       mount()
       await flush()
@@ -360,7 +360,7 @@ describe('useViewportGeometry() integration', () => {
       expect(keyboardOpen.value).toBe(true)
     })
 
-    it('the pan is clamped to the covered height in css px of the zoomed page', async () => {
+    it('the pan is clamped to the covered height in css px of the scaled page', async () => {
       setBrowserViewport(800, 800 / 1.25, 0, 1.25)
       mount()
       await flush()
@@ -376,7 +376,7 @@ describe('useViewportGeometry() integration', () => {
       expect(viewportOffsetTop.value).toBe(240)
     })
 
-    // The keyboard stays where it is while the page zooms OUT (a pinch back from the cropped
+    // The keyboard stays where it is while the page scales OUT (a pinch back from the cropped
     // pill): the visible height grows in css px, the screen px do not. That is no close.
     it('a pinch back out with the keyboard open does not close the keyboard', async () => {
       setBrowserViewport(800, 800, 0, 1)
@@ -387,7 +387,7 @@ describe('useViewportGeometry() integration', () => {
       await flush()
       expect(keyboardOpen.value).toBe(true)
 
-      // Zoom to 1.5 and back to 1.2, the 300 screen-px keyboard untouched throughout.
+      // Scale to 1.5 and back to 1.2, the 300 screen-px keyboard untouched throughout.
       setBrowserViewport(800, 500 / 1.5, 0, 1.5)
       vvListeners.resize?.()
       await flush()
@@ -401,7 +401,7 @@ describe('useViewportGeometry() integration', () => {
       expect(root.classList.contains('is-keyboard-open')).toBe(true)
     })
 
-    it('a zoom out below 1 with the keyboard open does not close the keyboard', async () => {
+    it('scaling out below 1 with the keyboard open does not close the keyboard', async () => {
       setBrowserViewport(800, 800, 0, 1)
       mount()
       await flush()
@@ -419,7 +419,7 @@ describe('useViewportGeometry() integration', () => {
       expect(document.documentElement.classList.contains('is-keyboard-closing')).toBe(false)
     })
 
-    it('a zoom that changes height x scale by float noise only is not a rise', async () => {
+    it('a scaling that changes height x scale by float noise only is not a rise', async () => {
       // 395.12307519680525 / 1.531535079587652 * 1.531535079587652 === 395.12307519680525 but
       // 395.12307519680525 / 1.1610080644910874 * 1.1610080644910874 is 5.7e-14 px more.
       const screen = 395.12307519680525
@@ -442,7 +442,7 @@ describe('useViewportGeometry() integration', () => {
       expect(document.documentElement.classList.contains('is-keyboard-closing')).toBe(false)
     })
 
-    it('the keyboard closing on a zoomed page (the SCREEN height rises) still closes it', async () => {
+    it('the keyboard closing on a scaled page (the SCREEN height rises) still closes it', async () => {
       setBrowserViewport(800, 800, 0, 1)
       mount()
       await flush()

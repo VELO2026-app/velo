@@ -2,11 +2,11 @@
 №12 (BE-308, BE-400, BE-401).
 
 Served through httpx.MockTransport in place of the network
-(app/modules/meet/client.py _transport): the client under test sends real
+(app/modules/stream/connectors/meet/client.py _transport): the client under test sends real
 requests -- method, path, headers, JSON body, query -- and this answers them
 the way the contract says meet does:
 
-  - every request without `Authorization: Bearer <the instance's key>` ->
+  - every request without `Authorization: Bearer <the connection's key>` ->
     401 unauthorized;
   - POST /v1/meetings: 422 invalid (field) for a body not of the form --
     closes_at not RFC 3339 UTC with Z, or not later than now;
@@ -39,7 +39,22 @@ from typing import Any
 
 import httpx
 
-from app.core.config import settings
+from app.modules.stream.connections import Connection
+
+API = "https://api.meet.test"
+CALLS = "calls.meet.test"
+KEY = "an-invented-key-of-meet"
+
+
+def service(name: str = "main", limit: int | None = None) -> Connection:
+    """A connection of meet."""
+    return Connection(
+        name=name,
+        order=1,
+        connector="meet",
+        limit=limit,
+        settings={"api_url": API, "calls_domain": CALLS, "api_key": KEY},
+    )
 
 
 def _error(status: int, code: str, **facts: Any) -> httpx.Response:
@@ -70,8 +85,8 @@ class FakeMeet:
     spoiled_cursors: set[str] = field(default_factory=set)
     roles: dict[tuple[str, str], str] = field(default_factory=dict)
     present: dict[str, set[str]] = field(default_factory=dict)
-    # The key meet knows for this consumer -- the instance's, when made.
-    key: str = field(default_factory=lambda: settings.meet_api_key)
+    # The key meet knows for this consumer.
+    key: str = KEY
 
     # -- what a test reads -------------------------------------------------
 
@@ -259,10 +274,10 @@ class FakeMeet:
             "token": f"token-{uuid.uuid4()}",
             "expires_at": "2026-12-22T12:00:00Z",
             "room": room,
-            "service_url": f"https://{settings.meet_calls_domain}/http-bind?room={room}",
-            "xmpp_domain": settings.meet_calls_domain,
-            "muc_domain": f"conference.{settings.meet_calls_domain}",
-            "stun_urls": [f"stun:{settings.meet_calls_domain}:3478"],
+            "service_url": f"https://{CALLS}/http-bind?room={room}",
+            "xmpp_domain": CALLS,
+            "muc_domain": f"conference.{CALLS}",
+            "stun_urls": [f"stun:{CALLS}:3478"],
             "a_field_velo_does_not_know": 1,
         }
         entry.update(self.entry_override)

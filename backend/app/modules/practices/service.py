@@ -191,6 +191,9 @@ from app.modules.schools.models import (
     SchoolMember,
     SchoolMemberKind,
 )
+from app.modules.stream.entry import EntryState, MeetingFacts, meeting_facts_of
+from app.modules.stream.links import build_public_practice_link, link_access
+from app.modules.stream.meetings import meeting_must_follow, want_meeting
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -245,29 +248,19 @@ _BOOKED_STATUSES = {
     BookingStatus.ATTENDED.value,
 }
 
-# Booking statuses that grant a user access to this practice's PERSONAL Zoom
-# entry (M-3 access gate). STRICTER than _BOOKED_STATUSES above: a PENDING
-# booking does NOT unlock it -- only CONFIRMED or ATTENDED does. Read by
-# GET /bookings/me for zoom_registrant_ready and by zoom/service.py's
-# resolve_zoom_entry (T-35) for the 'personal' rung. NOTE for that resolver:
-# the set that decides "guest or not" is deliberately WIDER than this one --
-# see _LIVE_BOOKING_STATUSES there.
-ZOOM_VISIBLE_BOOKING_STATUSES = {
-    BookingStatus.CONFIRMED.value,
-    BookingStatus.ATTENDED.value,
-}
-
 # S-c: statuses that let a NON-audience viewer through the detail read gate
-# (get_practice_detail). Same composition as the zoom set and deliberately
-# an ALIAS of it rather than a copy -- two literal sets drift, and the day
-# they do, one of them silently widens an access gate. The name exists
-# because "zoom_visible" says nothing about reading a restricted practice.
+# (get_practice_detail). The same composition as stream/entry.py's
+# ENTERING_BOOKINGS and a set of its own: reading a restricted practice and
+# entering its meeting are two rights.
 #
 # Why not _BOOKED_STATUSES (which the is_booked BADGE uses): that set
 # includes PENDING, and a pending booking is an intent, not an entitlement
 # -- anyone able to create one would otherwise read practices their
 # audience excludes them from. The badge keeps PENDING; the gate does not.
-_ACCESS_GRANTING_STATUSES = ZOOM_VISIBLE_BOOKING_STATUSES
+_ACCESS_GRANTING_STATUSES = {
+    BookingStatus.CONFIRMED.value,
+    BookingStatus.ATTENDED.value,
+}
 
 # Calendar taxonomy facets -- stored in Practice.data.taxonomy (JSONB),
 # NOT as columns. Handled separately from setattr-based column updates.
@@ -702,8 +695,8 @@ async def _lock_school_master_or_400(
 
     Between the two, the master's users row (BE-357, payments/service.py
     lock_people): the caller writes a row referencing him after the
-    profile -- the publication's Zoom registrant of the master, an FK's
-    KEY SHARE -- and a purchase by him of a practice where he owns a
+    profile -- the practice itself, its FK's KEY SHARE -- and
+    a purchase by him of a practice where he owns a
     ledger (a curator buying in his own school) holds that row FOR UPDATE
     and waits for his profile: 40P01. users -> master_profiles
     (users/service.py ORDER); the member row stays first, as a purchase of
@@ -1255,7 +1248,7 @@ async def addressee_name_of(
     (get_practice_detail) asks only for a manager; every answer to a
     practice's master, its school's curator or the admin (the create and
     the acts, the admin's record, the master's own edit, delete, cancel
-    and Zoom retry) asks always. None while no addressee is chosen, and
+    and the meeting's retry) asks always. None while no addressee is chosen, and
     for any other format (ck_practices_addressee_one_on_one). None also
     when the user row is gone: addressee_user_id is ON DELETE SET NULL,
     and the app deletes no user (DELETE /users/me resets onboarding), so
@@ -1876,11 +1869,9 @@ def practice_to_response(
     checkin_count: int | None = None,
     attended: int | None = None,
     no_show: int | None = None,
-    zoom_public_link_visible: bool = False,
+    public_link_visible: bool = False,
     link_access: str | None = None,
-    zoom_meeting_status: str | None = None,
-    meeting_platform: str | None = None,
-    meeting_fallback: bool = False,
+    meeting: MeetingFacts | None = None,
     deduplicated: bool = False,
     audience_group_names: list[str] | None = None,
     school_name: str | None = None,
@@ -1928,35 +1919,34 @@ def practice_to_response(
     resp.attended = attended
     resp.no_show = no_show
 
-    # T-35: OUR public link, replacing the raw shared Zoom URL that used to be
-    # returned here. Built, not stored -- the code is a pure function of
-    # practice.id, so there is nothing to look up and nothing to keep in step
-    # after a reschedule. Owner-only (zoom_public_link_visible); see the
-    # schema field for why that gate is NOT a security boundary.
+    # T-35: OUR public link. Built, not stored -- the code is a pure function
+    # of practice.id. Owner-only (public_link_visible); see the schema field
+    # for why that gate is NOT a security boundary.
     # BE-368: a «Личная» has no public link -- the /z/ page is anonymous,
     # and the practice is nobody's to see but its few (the page answers
     # "not a link" for it too, practices/router.py).
     if (
-        zoom_public_link_visible
+        public_link_visible
         and practice.practice_type != PracticeType.ONE_ON_ONE.value
     ):
-        # Lazy, like every other zoom/service call in this module (that module
-        # reaches back into this one).
-        from app.modules.zoom.service import build_public_practice_link
-        resp.zoom_public_link = build_public_practice_link(practice.id)
+        resp.public_link = build_public_practice_link(practice.id)
         # BE-406: whom that link lets in, only where the link is.
         resp.link_access = link_access
     else:
-        resp.zoom_public_link = None
+        resp.public_link = None
         resp.link_access = None
 
-    # A4 V2 (PROMPT №572): NOT owner-gated, unlike zoom_public_link above --
-    # see the schema field's own docstring for why.
-    resp.zoom_meeting_status = zoom_meeting_status
-    # BE-400: the platform of the meeting, read from its rows by the caller.
-    resp.meeting_platform = meeting_platform
-    # BE-372, BE-407: went to Zoom in place of meet, read by the caller too.
-    resp.meeting_fallback = meeting_fallback
+    # BE-422: the meeting, read by the caller (stream/entry.py), for everybody
+    # who sees the practice. That no service had a place is the owner's to
+    # hear; to anybody else the meeting is one that was not made.
+    if meeting is not None:
+        state = meeting.state
+        if state is EntryState.NO_PLACE and not public_link_visible:
+            state = EntryState.FAILED
+        resp.entry_state = state.value
+        resp.meeting_fallback = meeting.moved
+        resp.meeting_generation = meeting.generation
+        resp.meeting_can_move = meeting.can_move
 
     # A4 V6 (PROMPT №572): True only on create_practice's two dedup-return
     # paths (see that function's own docstring). Every other caller of this
@@ -2120,22 +2110,17 @@ async def _find_recent_duplicate_practice(
     the master's earlier submission having already gone through -- not a
     fresh, different practice.
 
-    MEASURED root cause (PROMPT №559): a series publish makes one Zoom API
-    call per occurrence, sequentially, inside one request; the frontend's
-    own 15s AbortController gives up well before a ~29-occurrence series
-    finishes, the master sees a timeout, and presses the button again --
-    creating a full duplicate series, not a cosmetic double-click. Since
-    (child creation is now deferred to the poller and) the ROOT publish is
-    the only synchronous Zoom call left, THIS check, at create_practice
-    time, is early enough to prevent the duplicate before any of that work
-    starts.
+    MEASURED root cause (PROMPT №559): the frontend's own 15s
+    AbortController gave up on a slow publish of a long series, the master
+    saw a timeout and pressed the button again -- creating a full duplicate
+    series, not a cosmetic double-click.
 
     A4 V7: this SELECT-then-INSERT shape is TOCTOU-safe only up to the
     point of the actual insert -- two genuinely CONCURRENT requests (double-
     tap, two tabs) both run this SELECT before either commits, so both see
     nothing and both proceed to insert. create_practice below closes that
     gap at the DB level (uq_practice_master_title_scheduled_recurrence),
-    same pattern as ensure_host_registrant (zoom/service.py, PROMPT №525).
+    by a SAVEPOINT (PROMPT №525).
     This windowed check remains the fast, common-case path (a retry inside
     the window returns immediately, no INSERT attempted at all); the DB
     constraint is the backstop for the race this check cannot see.
@@ -2204,7 +2189,7 @@ async def managed_practice_response(
     practice_exists_in_other_school), an admin's the master's own. So the
     addressee's name goes to each of them (addressee_name_of).
 
-    F1 (№263): the owner-only Zoom field (the public link) goes to the
+    F1 (№263): the owner-only field (the public link) goes to the
     practice's OWNER -- consistent with the owner-always-sees rule on the
     detail and the master list (Z-6). BE-102: the caller is not always the
     owner -- a curator creating for a master of their school, an admin
@@ -2214,21 +2199,11 @@ async def managed_practice_response(
     possibly published, practice -- and the admin's read of his own
     practice: he is its owner.
 
-    A4 V2 (PROMPT №572): a freshly created practice has no ZoomMeeting yet
-    (that happens on publish) -- fetched anyway, because a dedup return and
-    a practice born published (another master's, BE-102 / BE-373) do have
-    one.
+    A freshly created practice has no meeting yet (that happens on publish)
+    -- read anyway, because a dedup return and a practice born published
+    (another master's, BE-102 / BE-373) do have one.
     """
-    from app.modules.zoom.service import get_zoom_meeting_status, link_access
-
     is_owner = practice.master_id == caller.id
-    zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
-    from app.modules.practices.meeting_platform import (
-        meeting_fallback,
-        meeting_platform,
-    )
-    platform = await meeting_platform(practice.id, session)
-    fallback = await meeting_fallback(practice.id, session)
     audience_group_names = await group_names_for_practice(practice, session)
     school_name = await school_name_for_practice(practice, session)
     audience_unavailable = await school_audience_is_dark(practice, session)
@@ -2240,11 +2215,9 @@ async def managed_practice_response(
     )
     return practice_to_response(
         practice, master_first_name,
-        zoom_public_link_visible=is_owner,
+        public_link_visible=is_owner,
         link_access=await link_access(practice, session),
-        zoom_meeting_status=zoom_meeting_status,
-        meeting_platform=platform,
-        meeting_fallback=fallback,
+        meeting=await meeting_facts_of(practice.id, session),
         deduplicated=deduplicated,
         audience_group_names=audience_group_names,
         school_name=school_name,
@@ -2297,8 +2270,7 @@ async def create_practice(
     the practices table migration) is what excludes two concurrent
     requests for the same (master, title, scheduled_at, recurrence) at the
     DB level. The insert below runs inside session.begin_nested() (a
-    SAVEPOINT) for the same reason as ensure_host_registrant (zoom/
-    service.py, PROMPT №525): a plain try/except around the flush is not
+    SAVEPOINT, PROMPT №525): a plain try/except around the flush is not
     enough by itself to keep the CALLER's own transaction usable after a
     database-level abort (PendingRollbackError) -- something has to roll
     back TO. On IntegrityError, the race was LOST: look up the winning row
@@ -2324,15 +2296,9 @@ async def create_practice(
     -- the admin's own (_ADMIN_CREATED).
     """
     # BE-360: the bounds of the settings first, where the schema checked
-    # them before -- ahead of the dedup and of every other check. BE-372: a
-    # practice that may be born published (for another master: a curator's
-    # or an admin's) holds the settings row FOR SHARE from here, before any
-    # other row (practices/meeting_platform.py, LOCK ORDER). One named for
-    # the caller himself is born a draft and holds it needlessly -- the
-    # cost of deciding before _effective_master_id_or_4xx takes its rows.
-    may_publish = as_admin or body.master_id is not None
+    # them before -- ahead of the dedup and of every other check.
     check_practice_bounds(
-        await read_instance_settings(session, lock="share" if may_publish else None),
+        await read_instance_settings(session),
         duration_minutes=body.duration_minutes,
         max_participants=body.max_participants,
         recurrence_count=(
@@ -2792,23 +2758,6 @@ async def get_practice_detail(
         if is_owner
         else {}
     )
-    # T-35: the per-viewer zoom_link gate that used to stand here is gone with
-    # the column. Nobody receives a Zoom link from this endpoint -- the owner
-    # included since Standalone F4 (his host-registrant link went with the
-    # start-ticket flow): entering is resolve_zoom_entry_endpoint plus the
-    # Meeting SDK join, which answer for the caller specifically.
-    # A4 V2 (PROMPT №572): NOT owner-gated -- this is the call site behind
-    # GET /practices/{id}, which is also what PracticeLiveView reads for a
-    # booked (non-owner) participant. Both need to distinguish pending_
-    # creation from create_failed, not just the owner.
-    from app.modules.zoom.service import get_zoom_meeting_status, link_access
-    zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
-    from app.modules.practices.meeting_platform import (
-        meeting_fallback,
-        meeting_platform,
-    )
-    platform = await meeting_platform(practice.id, session)
-    fallback = await meeting_fallback(practice.id, session)
     # P5 (PROMPT №594): needed by CheckinView.vue to compose "Вы не состоите
     # в группе «...»" client-side without a second round-trip -- see this
     # endpoint's own callers for the full message-mapping story.
@@ -2835,11 +2784,9 @@ async def get_practice_detail(
         master_avatar_url=master_avatar_url,
         is_booked=is_booked,
         is_paid=is_paid,
-        zoom_public_link_visible=is_owner,
+        public_link_visible=is_owner,
         link_access=await link_access(practice, session),
-        zoom_meeting_status=zoom_meeting_status,
-        meeting_platform=platform,
-        meeting_fallback=fallback,
+        meeting=await meeting_facts_of(practice.id, session),
         audience_group_names=audience_group_names,
         school_name=school_name,
         audience_unavailable=audience_unavailable,
@@ -2858,13 +2805,13 @@ async def _after_publish(
     a practice a school's curator creates for one of its masters, which is
     born scheduled (owner, 3 October: no approval step for the master). One
     body, so the two can never drift: series occurrences for a series root,
-    the Zoom meeting, the master's one-hour reminder, the school's
+    the meeting, the master's one-hour reminder, the school's
     announcement. The CALLER decides that a publication happened and holds
     the locks it needs: update_practice the practice FOR UPDATE (and the
     school's master rows, _lock_school_master_or_400), create_practice the
     target's member and profile rows and the school's row
     (_effective_master_id_or_4xx) with the INSERT behind them -- the same
-    rows, so the announcement's journal insert and the Zoom row meet no new
+    rows, so the announcement's journal insert and the meeting's meet no new
     lock order.
 
     author: who the school hears it from -- the MASTER, also when the
@@ -2886,28 +2833,16 @@ async def _after_publish(
     ):
         await generate_series_occurrences(practice, session)
 
-    # E21: create the practice's Zoom meeting on publish (draft -> scheduled),
-    # for ANY practice type -- not gated on series, unlike the block above.
-    # Best-effort: create_meeting_for_practice never raises, so publish
-    # always succeeds regardless of Zoom's outcome (PROMPT №519 amendment 2 --
-    # confirmed as the intended reading). KNOWN GAP: series CHILDREN are
-    # created directly inside generate_series_occurrences() with
-    # status=scheduled and never pass through this branch, so they do not
-    # get a Zoom meeting from this step -- out of scope for this prompt
-    # (would touch series_service.py), flagged rather than silently patched.
-    # BE-182: with the option `zoom` off no meeting row is made -- the
-    # practice is published without one (app/core/options.py).
-    # BE-308, BE-372: the platform is picked at this one point -- the first
-    # of the instance's list from its start whose option is on
-    # (practices/meeting_platform.py); the caller holds the settings row FOR
-    # SHARE (update_practice, create_practice).
-    from app.modules.practices.meeting_platform import create_meeting_for_practice
-    await create_meeting_for_practice(practice, session)
+    # BE-422: the practice waits for a meeting, of ANY type; which service
+    # holds it, and whether one has a place, the worker finds out after the
+    # commit (stream/meetings.py). Publishing never fails on it. The children
+    # of a series are born scheduled in generate_series_occurrences, which
+    # does the same for each.
+    want_meeting(practice, session)
 
     # BE-33: the master's own one-hour reminder, scheduled at publication.
-    # Gated on the SAME transition as the Zoom block above and it inherits
-    # that block's KNOWN GAP by construction -- series children never reach
-    # here -- so generate_series_occurrences schedules its own, per child.
+    # Gated on the SAME transition as the meeting above: series children never
+    # reach here, so generate_series_occurrences schedules its own, per child.
     # A practice published less than an hour before it starts gets none:
     # schedule_master_practice_reminder returns False rather than emitting
     # into the past.
@@ -3014,12 +2949,9 @@ async def update_practice(
         == PracticeStatus.SCHEDULED.value
     )
     # BE-360: the bounds of the settings first, where the schema checked
-    # them before -- the fields the body names only. BE-372: a publication
-    # holds the settings row FOR SHARE from here, before any other row
-    # (practices/meeting_platform.py, LOCK ORDER): its meeting is born on
-    # the list's start as it stands at the commit.
+    # them before -- the fields the body names only.
     check_practice_bounds(
-        await read_instance_settings(session, lock="share" if publishes else None),
+        await read_instance_settings(session),
         duration_minutes=body.duration_minutes,
         max_participants=body.max_participants,
     )
@@ -3309,8 +3241,8 @@ async def update_practice(
     # of this function must read the OLD value (mirror of old_scheduled_at
     # / old_status above).
     old_cap = practice.max_participants
-    # BE-400: what the meeting of meet follows -- its closing time comes from
-    # the start and the length, its places from the cap.
+    # BE-422: what the meeting follows -- its place and its times come from the
+    # start and the length, its seats from the cap.
     old_meeting_terms = (
         practice.scheduled_at, practice.duration_minutes, practice.max_participants,
     )
@@ -3574,13 +3506,6 @@ async def update_practice(
             timezone=practice.timezone,  # the master reads the practice's zone
         )
 
-        # E21: keep the Zoom meeting's start time in sync, then re-fetch and
-        # overwrite stored registrant join links -- self-healing regardless
-        # of whether Zoom actually invalidates them on reschedule (unresolved
-        # question, see zoom/service.py docstring). Best-effort: never raises.
-        from app.modules.zoom.service import sync_meeting_reschedule
-        await sync_meeting_reschedule(practice, session)
-
     # BE-102 publish: the publication's effects live in _after_publish, shared
     # with a practice a curator creates for a master (born scheduled).
     if (
@@ -3596,15 +3521,13 @@ async def update_practice(
         )
         await _after_publish(practice, author, session)
 
-    # BE-400: the meeting of meet follows the practice's time, length and
-    # places. Only marked here -- the worker sends the PATCH after the commit
-    # (meet/service.py: no HTTP under this transaction's locks). A practice
-    # on Zoom or without a meeting has no row: nothing is marked.
+    # BE-422: the meeting follows the practice's time, length and places. Only
+    # marked here: the worker sees to its place and tells the service after
+    # the commit (stream/meetings.py).
     if (
         practice.scheduled_at, practice.duration_minutes, practice.max_participants,
     ) != old_meeting_terms:
-        from app.modules.meet.service import mark_meeting_changed
-        await mark_meeting_changed(practice, session)
+        await meeting_must_follow(practice, session)
 
     # H-R2 (3.3): a capacity RELAXATION frees seats -- hand them to the
     # waitlist NOW instead of leaving the queue to wait for someone

@@ -170,7 +170,7 @@ export function skipCheckin(bookingId: string): Promise<BookingResponse> {
  * Owner-only (404 for a booking that isn't the caller's own, or hasn't
  * qualified yet -- still upcoming, or never confirmed/attended/no_show).
  * A 200 response is one of three states -- 'available' (url set),
- * 'unavailable' (Zoom has nothing right now), or 'error' (the Zoom call
+ * 'unavailable' (the service has nothing right now), or 'error' (the call to it
  * itself failed) -- never collapsed into each other on the backend; the
  * caller decides what to render for each.
  */

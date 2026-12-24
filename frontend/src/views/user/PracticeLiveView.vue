@@ -1,29 +1,29 @@
 <!--
   VELO Frontend -- PracticeLiveView (screen 14, Practice-Live)
 
-  The practice screen: where a person ENTERS the practice. Since Standalone
-  F4 Zoom runs inside VELO -- the Meeting SDK (client view) -- and no Zoom
-  link is ever opened. ONE view, two zones (the SchoolPageView
-  pattern): the user zone mounts it as 'practice-live', the master zone as
-  'master-practice-live'. The zone only picks the back target and hides the
-  student-only actions; WHAT the person may do is the server's answer.
+  The practice screen: where a person ENTERS the practice, inside VELO,
+  whatever service holds the call; no link of a service is ever opened. ONE
+  view, two zones (the SchoolPageView pattern): the user zone mounts it as
+  'practice-live', the master zone as 'master-practice-live'. The zone only
+  picks the back target and hides the student-only actions; WHAT the person may
+  do is the server's answer.
 
   Layout (top -> bottom):
-    - Video placeholder (the meeting itself takes over the whole page once
-      entered -- client view draws its own full-page UI)
+    - Video placeholder (the call takes the whole page once entered)
     - Info card: title + master + the live badge
       (i18n:user.screens.practiceLive.liveBadge), the badge only while the
       practice runs (FE-403)
     - Actions, by the server's answer (GET /practices/{id}/entry):
         personal  -- join (i18n:user.screens.practiceLive.join): join (sets
-                     joined_at), then the SDK as attendee
-        host      -- start (i18n:user.screens.practiceLive.start): the SDK as
-                     host (the practice's own master)
+                     joined_at), then the call
+        host      -- start (i18n:user.screens.practiceLive.start): the call as
+                     its host (the practice's own master)
         guest     -- not booked: the not-booked notice
                      (i18n:user.screens.practiceLive.notBooked) and the way to
                      the practice
                      (owner decision 12: no guest entry from the app)
-        pending / failed / unavailable / cancelled -- honest states
+        pending / failed / no_place / unavailable / cancelled / none --
+                     honest states
       A viewer the practice is closed to (its card answers 403 / 404 while
       the answer is guest / pending / failed) gets the explanation in place of
       all of the above (FE-447): whose it is and the way to write to them
@@ -36,24 +36,20 @@
         screen, which the back control above already does)
       + the camera hint where the host app blocks the camera (Telegram iOS)
 
-  Entering (onEnter / onStart): POST .../zoom/sdk-join for the parameters,
-  then platform/zoom-sdk.ts loads the SDK and joins. Leaving is the SDK's
-  own leaveUrl -- a full page load: the student lands on the feedback
-  screen, the master on his dashboard. The back control (i18n:ui.back) while
-  in the meeting leaves it the same way.
+  Entering: `connector` of the server's answer picks the call screen
+  (calls/registry.ts), which does the rest: marks the booking (`prepare`), asks
+  for the entry, and draws the call over this page or gives the page to the
+  service's library. The student goes on to the feedback screen, the master to
+  his dashboard; closed before the call, it gives this screen back. A connector
+  this build has no screen for asks to update the app
+  (i18n:user.screens.practiceLive.unknownCall.title).
 
-  A practice on meet (entry.platform, BE-400) is entered through our own call
-  screen instead (FE-197): the same buttons open meetCall/MeetCall.vue over
-  the page, which checks the camera first and asks for the entry itself. It
-  lands on the same two screens afterwards; closed before the call, it gives
-  this screen back.
-
-  A session on meet may go on in Zoom (FE-505, BE-407): its master moves it
+  A practice may go on at another service (FE-505, BE-422): its master moves it
   when the call does not work. From the call both the master and the person
-  booked come straight into Zoom through this screen; whoever opens it later
-  sees where the session went (i18n:user.screens.meetCall.end.moved.title).
+  booked come straight into the new one through this screen; whoever opens it
+  later sees that it moved (i18n:user.screens.practiceMove.moved.title).
 
-  This screen is also the DEEP LINK target (startapp=zoom__<22>). A code of
+  This screen is also the DEEP LINK target (startapp=meeting__<22>). A code of
   valid shape can name a practice that no longer exists; the client cannot
   know that locally, so the resolve call 404s and this screen shows an honest
   error instead of an empty state.
@@ -68,18 +64,21 @@
     <VBackButton class="live__back" @click="goBack" />
 
     <component
-      :is="MeetCall"
-      v-if="callOpen && MeetCall"
+      :is="callScreen"
+      v-if="callOpen && callScreen && entry"
       :practice-id="practiceId"
       :title="practice?.title ?? t('user.screens.practiceLive.titleFallback')"
-      :is-host="zoomEntry?.kind === 'host'"
+      :is-host="entry.kind === 'host'"
+      :generation="entry.meeting_generation ?? 0"
+      :can-move="entry.meeting_can_move === true"
       :self-name="selfName"
       :self-avatar-url="authStore.user?.avatar_url ?? undefined"
       :host-avatar-url="practice?.master_avatar_url ?? undefined"
       :is-private="practice?.practice_type === 'one_on_one'"
+      :after="router.resolve(after).href"
       :prepare="markJoined"
       @close="onCallClosed"
-      @zoom="onCallMoved"
+      @moved="onCallMoved"
     />
 
     <!-- Themed direction placeholder until the meeting takes over the page. -->
@@ -110,7 +109,7 @@
 
     <!-- Actions -->
     <div class="live__actions">
-      <Banner v-if="movedHere" :title="t('user.screens.meetCall.end.moved.title')" />
+      <Banner v-if="movedHere" :title="t('user.screens.practiceMove.moved.title')" />
 
       <!-- T-35: a well-formed deep link can name a practice that no longer
            exists -- the client cannot tell locally (it has no database), so
@@ -132,7 +131,7 @@
            the next answer would take away. -->
       <VSkeleton v-else-if="undecided" shape="pill" data-testid="live-undecided" />
 
-      <!-- FE-447: the zoom__ link of a closed practice lands here. Explain at
+      <!-- FE-447: the meeting__ link of a closed practice lands here. Explain at
            once, not after a tap on the way to a card that refuses. -->
       <VEmptyState
         v-else-if="closedToViewer && practicesStore.selectedClosed"
@@ -153,56 +152,51 @@
         :description="t('user.screens.practiceUnavailable.text')"
       />
 
-      <!-- F4: the server has no Meeting SDK keys (or runs the Zoom stub).
-           Said out loud instead of a button that cannot work. -->
+      <!-- A service newer than this page: said, not a button that cannot work. -->
       <VEmptyState
-        v-else-if="sdkNotConfigured"
+        v-else-if="unknownCall"
         icon="warning"
         :error="false"
-        :title="t('user.screens.practiceLive.zoomNotConfigured')"
-        :description="t('user.screens.practiceLive.zoomServerBroken')"
+        :title="t('user.screens.practiceLive.unknownCall.title')"
+        :description="t('user.screens.practiceLive.unknownCall.text')"
       />
 
       <VEmptyState
-        v-else-if="zoomEntry?.kind === 'cancelled'"
+        v-else-if="entry?.kind === 'cancelled'"
         icon="warning"
         :error="false"
         :title="t('user.screens.practiceLive.cancelled.title')"
         :description="t('user.screens.practiceLive.cancelled.text')"
       />
 
-      <!-- Links (3 October): 'unavailable' -- the meeting exists and this
-           person holds a live booking, but their personal entry could not be
-           made (resolve_zoom_entry: nothing retries it, so «ask the master to
-           retry» would be a lie). No way in -- say so, no join button
+      <!-- 'unavailable': the meeting exists and there is no way in for this
+           person -- his own entry could not be made, or its service is not
+           connected any more. Waiting changes nothing: say so, no join button
            (i18n:user.screens.practiceLive.join). -->
       <VEmptyState
-        v-else-if="zoomEntry?.kind === 'unavailable'"
+        v-else-if="entry?.kind === 'unavailable'"
         icon="warning"
-        :title="
-          onMeet
-            ? t('user.screens.meetCall.entry.unavailable')
-            : t('user.screens.practiceLive.entryUnavailable')
-        "
-        :description="
-          onMeet
-            ? t('user.screens.meetCall.entry.unavailableText')
-            : t('user.screens.practiceLive.registrationFailed')
-        "
+        :title="t('user.screens.practiceLive.entryUnavailable')"
+        :description="t('user.screens.practiceLive.entryUnavailableText')"
+      />
+
+      <!-- The practice has no call at all: the calls were off when it was
+           published. -->
+      <VEmptyState
+        v-else-if="entry?.kind === 'none'"
+        icon="warning"
+        :error="false"
+        :title="t('common.onlineUnavailable')"
       />
 
       <!-- F4, owner decision 12: no guest entry from inside the app. A person
            without a live booking is told so and sent to the practice, where
            booking is. -->
       <VEmptyState
-        v-else-if="zoomEntry?.kind === 'guest'"
+        v-else-if="entry?.kind === 'guest'"
         icon="calendar"
         :title="t('user.screens.practiceLive.notBooked')"
-        :description="
-          onMeet
-            ? t('user.screens.meetCall.entry.notBookedHint')
-            : t('user.screens.practiceLive.notBookedHint')
-        "
+        :description="t('user.screens.practiceLive.notBookedHint')"
       >
         <VButton size="sm" @click="goToPractice">{{
           t('user.screens.practiceLive.toPractice')
@@ -213,15 +207,15 @@
            VELO. Reached from his dashboard (master zone) or by his own
            published link (user zone) -- either way the same start button
            (i18n:user.screens.practiceLive.start). -->
-      <template v-else-if="zoomEntry?.kind === 'host'">
+      <template v-else-if="entry?.kind === 'host'">
         <p v-if="cameraHint" class="live__camera-hint">{{ CAMERA_HINT }}</p>
         <VButton
           variant="primary"
           size="lg"
           block
-          :disabled="entering"
-          :loading="entering"
-          @click="onStart"
+          :disabled="busy"
+          :loading="busy"
+          @click="enterCall"
         >
           {{ t('user.screens.practiceLive.start') }}
         </VButton>
@@ -231,8 +225,8 @@
         <!-- A4 V2 (PROMPT №572): honest permanent-failure state, distinct from
              "still preparing". A participant has no retry action (only the
              master does, MasterDashboardView) -- this just tells the truth. -->
-        <VBadge v-if="zoomEntry?.kind === 'failed'" variant="error" class="live__zoom-note">
-          {{ t('user.screens.practiceLive.zoomFailed') }}
+        <VBadge v-if="notMade" variant="error" class="live__entry-note">
+          {{ notMadeText }}
         </VBadge>
 
         <p v-if="cameraHint" class="live__camera-hint">{{ CAMERA_HINT }}</p>
@@ -241,14 +235,12 @@
           variant="primary"
           size="lg"
           block
-          :disabled="!canJoin || entering"
-          :loading="entering"
-          @click="onEnter"
+          :disabled="!canJoin || busy"
+          :loading="busy"
+          @click="enterCall"
         >
-          <template v-if="zoomEntry?.kind === 'failed'">{{
-            t('user.screens.practiceLive.entryPreparing')
-          }}</template>
-          <template v-else-if="zoomEntry?.kind === 'pending'">{{
+          <template v-if="notMade">{{ t('user.screens.practiceLive.entryPreparing') }}</template>
+          <template v-else-if="entry?.kind === 'pending'">{{
             t('user.screens.practiceLive.entryPreparing2')
           }}</template>
           <template v-else>{{ t('user.screens.practiceLive.join') }}</template>
@@ -262,11 +254,11 @@
         size="lg"
         block
         data-testid="live-move"
-        @click="move.ask(practiceId, 'choice')"
+        @click="askToMove"
       >
-        {{ t('user.screens.meetCall.move.action') }}
+        {{ t('user.screens.practiceMove.action') }}
       </VButton>
-      <MoveToZoomDialog :move="move" />
+      <MoveMeetingDialog :move="move" />
 
       <!-- Student action -- the user zone only, and not for the practice's
            own master (he checks no one in to his own practice).
@@ -290,42 +282,33 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, computed, onMounted, onScopeDispose, shallowRef, watch } from 'vue'
+import { ref, computed, onMounted, onScopeDispose, shallowRef, watch, type Component } from 'vue'
 import { useNow } from '@/composables/useNow'
-import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { routeParam } from '@/router/routeParam'
 import { useAuthStore } from '@/stores/auth'
-import { useMeetOutageStore } from '@/stores/meetOutage'
+import { useCallOutageStore } from '@/stores/callOutage'
 import { usePracticesStore } from '@/stores/practices'
 import { useJoinBooking, useMyBookings } from '@/composables/queries/bookings'
 import { useBookingSearch } from '@/composables/queries/bookingSearch'
-import { useMoveToZoom } from '@/composables/useMoveToZoom'
+import { useMoveMeeting } from '@/composables/useMoveMeeting'
 import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
 import { platform } from '@/platform'
-import { isOptionEnabled } from '@/platform/instance'
-import {
-  appUrl,
-  enterZoomMeeting,
-  leaveZoomMeeting,
-  setZoomInsetTop,
-  zoomSdkLoaded,
-} from '@/platform/zoom-sdk'
-import { useSafeArea } from '@/composables/useSafeArea'
+import { knowsConnector, loadCallScreen } from '@/calls/registry'
 import { practiceHasEnded } from '@/utils/practiceStatus'
 import { closedPracticeText } from '@/utils/closedPractice'
-import { wentToZoom } from '@/utils/zoomEntryState'
 import { VButton, VBackButton, VCard, VBadge, VEmptyState, VSkeleton } from '@/components/ui'
 import Banner from '@/components/shared/Banner.vue'
-import MoveToZoomDialog from '@/components/shared/MoveToZoomDialog.vue'
+import MoveMeetingDialog from '@/components/shared/MoveMeetingDialog.vue'
 import PracticePlaceholder from '@/components/shared/PracticePlaceholder.vue'
 import WriteToMasterButton from '@/components/shared/WriteToMasterButton.vue'
-import { joinZoomSdk, resolveEntry } from '@/api/practices'
+import { resolveEntry } from '@/api/practices'
 import { ApiResponseError, isGoneError } from '@/api/client'
 import type { EntryResolveResponse } from '@/api/types'
 
-/** The call screen comes with the first press: a Zoom practice never loads it. */
-const MeetCall = shallowRef<typeof import('./meetCall/MeetCall.vue').default | null>(null)
+/** The screen of the meeting's connector; it comes with the first press. */
+const callScreen = shallowRef<Component | null>(null)
 
 /** Owner decision 11, verbatim. */
 const CAMERA_HINT = t('user.screens.practiceLive.desktopCameraHint')
@@ -350,17 +333,6 @@ const entering = ref(false)
  * button and the live badge follow the start and end while the screen is
  * open. */
 const now = useNow(60_000)
-
-/** F4 fix: the top safe area the meeting's root keeps clear -- the SAME
- * source as every screen of ours (Telegram fullscreen controls, or
- * env(safe-area-inset-top) in the installed app). */
-const { contentSafeTopCss } = useSafeArea()
-/** True from the moment the SDK is handed the page until a failure takes
- * it back -- while true, a changed inset follows into the meeting. */
-let inMeeting = false
-watch(contentSafeTopCss, (value) => {
-  if (inMeeting) setZoomInsetTop(value)
-})
 
 /** The route's practice only: the store may still hold the one another screen
  * opened until this one has loaded. */
@@ -389,7 +361,7 @@ const practiceStarted = computed((): boolean => {
 
 /**
  * FE-403: whether the practice is running now. The way here is open long
- * before the start (the dashboard's Zoom button, check-in, zoom__ links), so
+ * before the start (the dashboard's button, check-in, meeting__ links), so
  * being on this screen says nothing about the time. The window is the
  * dashboard card's (utils/bookingStatus.isLiveNow): start `<=` now `<` start +
  * duration by the client clock, since the server's 'live' status may lag it.
@@ -407,19 +379,17 @@ const isLive = computed((): boolean => {
  * draft/deleted -- reachable from a stale deep link). The choice is
  * deliberately NOT made here.
  */
-const zoomEntry = ref<EntryResolveResponse | null>(null)
+const entry = ref<EntryResolveResponse | null>(null)
 const resolveFailed = ref(false)
 /** The failure is a 404/403: the practice is gone, a retry cannot help. */
 const resolveGone = ref(false)
 /** The resolve call is in flight (a retry shows it on the button). */
 const resolving = ref(false)
-/** F4: sdk-join answered zoom_sdk_not_configured -- no SDK keys here. */
-const sdkNotConfigured = ref(false)
 
 // FE-472: the booking may be older than the loaded pages. Looked for only when
 // the server says there is one -- a personal entry, or the practice's own flag.
 const bookingSearch = useBookingSearch(myBookings, () =>
-  !isMasterZone && (zoomEntry.value?.kind === 'personal' || practice.value?.is_booked)
+  !isMasterZone && (entry.value?.kind === 'personal' || practice.value?.is_booked)
     ? practiceId
     : null,
 )
@@ -427,13 +397,13 @@ const bookingSearch = useBookingSearch(myBookings, () =>
 /** The join button (i18n:user.screens.practiceLive.join) is enabled only
  * for 'personal' -- the one answer that carries an entry for this
  * person. */
-const canJoin = computed(() => zoomEntry.value?.kind === 'personal')
+const canJoin = computed(() => entry.value?.kind === 'personal')
 
 /** The answers GET .../entry, which checks no audience, gives a stranger too:
- * 'guest', or 'pending' / 'failed' while there is no meeting yet. */
+ * 'guest', or 'pending' / 'failed' / 'none' while there is no meeting. */
 const strangerEntry = computed((): boolean => {
-  const kind = zoomEntry.value?.kind
-  return kind === 'guest' || kind === 'pending' || kind === 'failed'
+  const kind = entry.value?.kind
+  return kind === 'guest' || kind === 'pending' || kind === 'failed' || kind === 'none'
 })
 
 /**
@@ -445,8 +415,7 @@ const closedToViewer = computed(() => practicesStore.selectedGone && strangerEnt
 
 /** The card has nothing to say to this viewer: closed, or cancelled and refused. */
 const cardHidden = computed(
-  () =>
-    closedToViewer.value || (practicesStore.selectedGone && zoomEntry.value?.kind === 'cancelled'),
+  () => closedToViewer.value || (practicesStore.selectedGone && entry.value?.kind === 'cancelled'),
 )
 
 /**
@@ -456,7 +425,7 @@ const cardHidden = computed(
  */
 const undecided = computed((): boolean => {
   if (practice.value || resolveFailed.value) return false
-  return !zoomEntry.value || (strangerEntry.value && practicesStore.selectedError === null)
+  return !entry.value || (strangerEntry.value && practicesStore.selectedError === null)
 })
 
 /** Check-in belongs to a student in the user zone; never to the practice's own
@@ -468,106 +437,80 @@ const studentActions = computed(
     !resolveFailed.value &&
     !closedToViewer.value &&
     !undecided.value &&
-    zoomEntry.value?.kind !== 'cancelled' &&
-    zoomEntry.value?.kind !== 'host',
+    entry.value?.kind !== 'cancelled' &&
+    entry.value?.kind !== 'host',
 )
 
-/** The meeting of this practice is on meet, not on Zoom. */
-const onMeet = computed(() => zoomEntry.value?.platform === 'meet')
-
-/** The session went to Zoom in place of meet, and this person takes part in it. */
-const movedHere = computed(() => {
-  const entry = zoomEntry.value
-  if (entry?.kind !== 'personal' && entry?.kind !== 'pending') return false
-  return wentToZoom({
-    meeting_platform: entry.platform,
-    meeting_fallback: entry.meeting_fallback,
-  })
+/** The meeting is one this build has no screen for. */
+const unknownCall = computed((): boolean => {
+  const connector = entry.value?.connector
+  return typeof connector === 'string' && !knowsConnector(connector)
 })
 
-const outage = useMeetOutageStore()
-/** The move leaves the master here, in front of the button that starts Zoom. */
-const move = useMoveToZoom(
-  (entry) => {
-    zoomEntry.value = entry
+/** The meeting was not made: an attempt failed, or no service had a place. */
+const notMade = computed(() => entry.value?.kind === 'failed' || entry.value?.kind === 'no_place')
+/** That there was no place its own master alone is told. */
+const notMadeText = computed(() => {
+  if (entry.value?.kind === 'no_place') return t('masterScreens.masterDashboard.meetingNoPlace')
+  return t('user.screens.practiceLive.meetingFailed')
+})
+
+/** The practice went on at another service, and this person takes part in it. */
+const movedHere = computed(() => {
+  const kind = entry.value?.kind
+  return (kind === 'personal' || kind === 'pending') && entry.value?.meeting_fallback === true
+})
+
+const outage = useCallOutageStore()
+/** The move leaves the master here, in front of the button that starts the new call. */
+const move = useMoveMeeting(
+  (moved) => {
+    entry.value = moved
   },
   () => void loadEntry(),
 )
 
+function askToMove(): void {
+  move.ask({ practiceId, generation: entry.value?.meeting_generation ?? 0 }, 'choice')
+}
+
 /** The practice's own master, and its call does not open: tried, or said by the server. */
 const canMove = computed(() => {
-  const kind = zoomEntry.value?.kind
-  if (!onMeet.value || resolveFailed.value || !isOptionEnabled('zoom')) return false
+  const kind = entry.value?.kind
+  if (resolveFailed.value || entry.value?.meeting_can_move !== true) return false
   if (practice.value?.master_id !== authStore.user?.id) return false
-  return (
-    kind === 'failed' || kind === 'unavailable' || (kind === 'host' && outage.isDown(practiceId))
-  )
+  return kind === 'unavailable' || (kind === 'host' && outage.isDown(practiceId))
 })
 
-/** The call screen (meet) is open over this one. */
+/** What follows the call: the feedback, or the dashboard of its own master. */
+const after = computed(() =>
+  entry.value?.kind === 'host'
+    ? { name: 'master-dashboard' }
+    : { name: 'user-feedback', params: { practiceId } },
+)
+
+/** The call screen is open: over this one, or on its way to take the page. */
 const callOpen = ref(false)
+/** The way in is held, with its spinner. */
+const busy = computed(() => entering.value || callOpen.value)
 
 /** How the others in the call see this person. */
 const selfName = computed(() => {
   const user = authStore.user
   const own = [user?.first_name, user?.last_name].filter(Boolean).join(' ')
-  const asMaster = zoomEntry.value?.kind === 'host' ? practice.value?.master_name : null
+  const asMaster = entry.value?.kind === 'host' ? practice.value?.master_name : null
   return asMaster || own || t('user.screens.meetCall.guest')
 })
 
 /** The camera hint: where an entry button is on screen and the host app is
  * known to black out the camera (platform.cameraBlockedByHost). */
 const cameraHint = computed(() => {
-  const kind = zoomEntry.value?.kind
+  const kind = entry.value?.kind
   const entryOnScreen = kind === 'personal' || kind === 'pending' || kind === 'host'
-  return entryOnScreen && !sdkNotConfigured.value && platform.cameraBlockedByHost()
+  return entryOnScreen && !unknownCall.value && platform.cameraBlockedByHost()
 })
 
 // -- Actions --
-
-/**
- * Ask the server for this person's SDK parameters and enter. Resolves once
- * the SDK has joined (it then owns the page until leaveUrl reloads it).
- * Every refusal is shown, none is swallowed:
- *   `zoom_sdk_not_configured -> the screen says so instead of the button;`
- *   `zoom_entry_not_joinable -> the state changed under us: re-resolve;`
- *   `anything else          -> its phrase, or a plain «try again».`
- */
-async function enterThroughSdk(): Promise<void> {
-  let params
-  try {
-    params = await joinZoomSdk(practiceId)
-  } catch (e) {
-    if (e instanceof ApiResponseError && e.code === 'zoom_sdk_not_configured') {
-      sdkNotConfigured.value = true
-      return
-    }
-    if (e instanceof ApiResponseError && e.code === 'zoom_entry_not_joinable') {
-      toast.info(t('user.screens.practiceLive.toast.stateChanged'))
-      await loadEntry()
-      return
-    }
-    toast.error(extractApiError(e, t('user.screens.practiceLive.toast.zoomOpenFailed')))
-    return
-  }
-  if (gone) return
-  // The student leaves to his feedback screen; the master to his dashboard
-  // (he has no feedback screen of his own).
-  const leaveTo =
-    params.role === 1
-      ? router.resolve({ name: 'master-dashboard' })
-      : router.resolve({ name: 'user-feedback', params: { practiceId } })
-  inMeeting = true
-  try {
-    await enterZoomMeeting(params, appUrl(leaveTo.href), {
-      insetTop: contentSafeTopCss.value,
-    })
-  } catch {
-    // enterZoomMeeting has already taken its style off again.
-    inMeeting = false
-    toast.error(t('user.screens.practiceLive.toast.zoomOpenFailed'))
-  }
-}
 
 /**
  * Check in to the booking if not joined yet: joined_at is set by the press
@@ -597,11 +540,7 @@ async function markJoined(): Promise<void> {
 async function onCallClosed(attended: boolean): Promise<void> {
   if (attended) {
     try {
-      await router.push(
-        zoomEntry.value?.kind === 'host'
-          ? { name: 'master-dashboard' }
-          : { name: 'user-feedback', params: { practiceId } },
-      )
+      await router.push(after.value)
     } finally {
       // The next page did not come: this screen is better than an empty one.
       callOpen.value = false
@@ -614,29 +553,30 @@ async function onCallClosed(attended: boolean): Promise<void> {
 }
 
 /**
- * The session goes on in Zoom: from the call straight into it. The master
- * brings his own way in; anybody else is asked about anew, and until the answer
- * the button here is held: it would still open the call that was left.
+ * The practice goes on in another meeting: from the call straight into it. The
+ * master brings his own way in; anybody else is asked about anew, and until the
+ * answer the button here is held: it would still open the call that was left.
  */
-async function onCallMoved(entry: EntryResolveResponse | null): Promise<void> {
+async function onCallMoved(moved: EntryResolveResponse | null): Promise<void> {
+  const left = entry.value?.meeting_generation ?? 0
   callOpen.value = false
   await holdEntering(async () => {
-    if (entry) zoomEntry.value = entry
+    if (moved) entry.value = moved
     else await loadEntry()
-    if (gone || resolveFailed.value || onMeet.value) return
-    if (canJoin.value || zoomEntry.value?.kind === 'host') await intoZoom()
+    if (gone || resolveFailed.value) return
+    if ((entry.value?.meeting_generation ?? 0) > left) await openCall()
   })
 }
 
-/** Zoom takes a moment to register everybody booked after a move. */
+/** The new service may take a moment to register everybody booked. */
 const REGISTERING_ASK_MS = 5_000
 let registering: ReturnType<typeof setTimeout> | null = null
 
 async function askOnce(): Promise<void> {
-  const entry = await resolveEntry(practiceId).catch(() => null)
+  const answer = await resolveEntry(practiceId).catch(() => null)
   // Told otherwise meanwhile, or the screen is gone.
   if (registering === null) return
-  if (entry) zoomEntry.value = entry
+  if (answer) entry.value = answer
   else askRegistered()
 }
 
@@ -649,26 +589,26 @@ function stopAsking(): void {
   registering = null
 }
 
-watch(zoomEntry, (entry) => {
+watch(entry, (now) => {
   stopAsking()
-  if (entry?.kind === 'pending' && movedHere.value) askRegistered()
+  if (now?.kind === 'pending' && movedHere.value) askRegistered()
 })
 onScopeDispose(stopAsking)
 
 /**
- * Open the call screen. Its code loads under the button's own spinner; when it
- * does not come, the button is there again and says why. (chunk-reload.ts
- * reloads the page first, once a minute at most.)
+ * Open the call screen of the meeting's connector. Its code loads under the
+ * button's own spinner; when it does not come, the button is there again and
+ * says why. (chunk-reload.ts reloads the page first, once a minute at most.)
  */
 async function openCall(): Promise<void> {
-  entering.value = true
+  const connector = entry.value?.connector
+  if (!connector || unknownCall.value) return
+  if (entry.value?.kind !== 'personal' && entry.value?.kind !== 'host') return
   try {
-    MeetCall.value ??= (await import('./meetCall/MeetCall.vue')).default
-    callOpen.value = true
+    callScreen.value = await loadCallScreen(connector)
+    if (!gone) callOpen.value = true
   } catch {
-    toast.error(t('user.screens.meetCall.end.failed.title'))
-  } finally {
-    entering.value = false
+    toast.error(t('user.screens.practiceLive.toast.entryFailed'))
   }
 }
 
@@ -688,40 +628,11 @@ async function holdEntering(work: () => Promise<void>): Promise<void> {
   }
 }
 
-/** Mark the booking, if there is one to mark, and enter Zoom. */
-async function intoZoom(): Promise<void> {
-  await markJoined()
-  try {
-    platform.hapticFeedback('medium')
-  } catch {
-    /* silent fallback */
-  }
-  await enterThroughSdk()
-}
-
-/**
- * Enter (the join button, i18n:user.screens.practiceLive.join, personal):
- * mark the booking, then enter. On meet the call screen opens first and marks
- * it when the person goes in from there.
- */
-async function onEnter(): Promise<void> {
-  if (!canJoin.value || entering.value) return
-  if (onMeet.value) {
-    await openCall()
-    return
-  }
-  await holdEntering(intoZoom)
-}
-
-/** Start (the host button, i18n:user.screens.practiceLive.start): the
- *  practice's own master starts the meeting in VELO. */
-async function onStart(): Promise<void> {
-  if (zoomEntry.value?.kind !== 'host' || entering.value) return
-  if (onMeet.value) {
-    await openCall()
-    return
-  }
-  await holdEntering(intoZoom)
+/** The button: join (i18n:user.screens.practiceLive.join) or, for the
+ *  practice's own master, start (i18n:user.screens.practiceLive.start). */
+async function enterCall(): Promise<void> {
+  if (busy.value) return
+  await holdEntering(openCall)
 }
 
 function onCheckin(): void {
@@ -743,7 +654,7 @@ function goBack(): void {
 async function loadEntry(): Promise<void> {
   resolving.value = true
   try {
-    zoomEntry.value = await resolveEntry(practiceId)
+    entry.value = await resolveEntry(practiceId)
     resolveFailed.value = false
   } catch (e) {
     resolveFailed.value = true
@@ -752,17 +663,6 @@ async function loadEntry(): Promise<void> {
     resolving.value = false
   }
 }
-
-// Inside the meeting the SDK owns the page; any in-app navigation away
-// (the arrow, the system back gesture) leaves the meeting instead, and the
-// SDK's leaveUrl then reloads the app where it belongs.
-onBeforeRouteLeave(() => {
-  if (zoomSdkLoaded()) {
-    leaveZoomMeeting()
-    return false
-  }
-  return true
-})
 
 onMounted(async () => {
   // Always refetched (a cached copy shows meanwhile): the live badge reads the
@@ -853,7 +753,7 @@ onMounted(async () => {
   margin-top: auto;
 }
 
-.live__zoom-note {
+.live__entry-note {
   align-self: center;
   /* FE-240: the long error wraps on a narrow screen instead of running past
      its edge (the kit's VBadge is white-space: nowrap). */

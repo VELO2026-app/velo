@@ -78,6 +78,7 @@ from app.modules.practices.audience_service import (
     lock_school_member_key_share,
 )
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
+from app.modules.stream.people import person_comes
 from app.modules.users.models import User
 from app.modules.waitlist.models import (
     ACTIVE_STATUSES,
@@ -520,16 +521,11 @@ async def confirm_waitlist(
         session=session,
     )
 
-    # Zoom registrant (C5): confirm_waitlist is the OTHER booking-
-    # creation path besides create_booking, which registers its booker
-    # for the meeting (bookings/service.py). Without this, a user who
-    # got in off the waitlist pays but never gets a join link -> shows
-    # up and cannot enter. create_registrant_for_booking NEVER RAISES,
-    # is idempotent, and self-handles the series-child (no meeting yet
-    # -> None) and pending-meeting (queued for the retry poller) cases,
-    # so it is safe to call unconditionally here.
-    from app.modules.zoom.service import create_registrant_for_booking
-    await create_registrant_for_booking(booking, user_obj, session)
+    # C5: confirm_waitlist is the OTHER booking-creation path besides
+    # create_booking, which tells the meeting of its booker
+    # (bookings/service.py). Without this, a user who got in off the waitlist
+    # pays but, where a service registers people, cannot enter.
+    await person_comes(booking, user_obj, session)
 
     entry.status = WaitlistStatus.CONVERTED.value
 

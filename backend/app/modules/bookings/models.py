@@ -129,19 +129,15 @@ class Booking(UUIDMixin, TimestampMixin, Base):
         server_default=text("false"),
     )
 
-    # -- Attendance by the meeting (E21; BE-401: meet's feed too) --
-    # Nullable: populated only once the meeting's attendance was decided for
-    # this booking -- by Zoom's report (zoom/attendance_service.py) or by
-    # meet's feed (meet/attendance_service.py). NULL means "not decided by
-    # the meeting" -- the legacy join_at/checkin proxy above decided it, or
-    # nothing yet. Zoom: summed across every matched ZoomAttendanceSegment
-    # row (Zoom returns multiple rows per person on rejoin and does not sum
-    # them itself); meet: the union of the person's intervals between
-    # `entered` and `left`, so two devices do not count twice.
+    # -- Attendance by the meeting (E21, BE-422: stream/attendance.py) --
+    # Nullable: populated only once the services that held the practice told
+    # of this person. NULL means "not decided by them" -- the legacy
+    # join_at/checkin proxy above decided it, or nothing yet. The person's
+    # longest time at one of them, by that service's own count.
     minutes_present: Mapped[int | None] = mapped_column(
         Integer, default=None,
     )
-    # 'zoom_report' | 'meet_feed' | 'legacy_proxy' -- which mechanism
+    # 'service_report' | 'legacy_proxy' -- which mechanism
     # actually decided attended/no_show for this booking. Not an enum type
     # (matches this model's own `status` column convention -- plain string,
     # validated in the service layer).

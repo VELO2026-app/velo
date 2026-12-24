@@ -3,7 +3,7 @@
 // Run AFTER `vite build` (or `pnpm build`). Prints:
 //   - the startup app chunk (assets/app-*.js): raw and gzip;
 //   - the startup JS (the entry, its modulepreloads, their static imports);
-//   - total JS and CSS (and JS without the lazy Zoom SDK chunk);
+//   - total JS and CSS (and JS without the lazy call libraries);
 //   - the PWA precache: entry count and bytes (parsed from dist/sw.js);
 //   - the 15 largest files of dist/.
 //
@@ -203,9 +203,9 @@ function report(distDir) {
     dist: distDir,
     entry: { file: appFile, bytes: appBuf.length, ...gzipOf(appBuf, normalize) },
     js: sumSizes(distDir, js, normalize),
-    jsWithoutZoom: sumSizes(
+    jsWithoutCalls: sumSizes(
       distDir,
-      js.filter((f) => !/^assets\/zoom-sdk-/.test(f)),
+      js.filter((f) => !/^assets\/call-/.test(f)),
       normalize,
     ),
     css: sumSizes(distDir, css, normalize),
@@ -228,8 +228,8 @@ function printReport(r) {
   line('app chunk', `${r.entry.file}  ${kb(r.entry.bytes)} | ${gzipText(r.entry)}`)
   line('JS total', `${r.js.files} files  ${kb(r.js.bytes)} | ${gzipText(r.js)}`)
   line(
-    'JS without zoom-sdk',
-    `${r.jsWithoutZoom.files} files  ${kb(r.jsWithoutZoom.bytes)} | ${gzipText(r.jsWithoutZoom)}`,
+    'JS without call libs',
+    `${r.jsWithoutCalls.files} files  ${kb(r.jsWithoutCalls.bytes)} | ${gzipText(r.jsWithoutCalls)}`,
   )
   line('CSS total', `${r.css.files} files  ${kb(r.css.bytes)} | ${gzipText(r.css)}`)
   line('startup JS', `${r.startup.files} files  ${kb(r.startup.bytes)} | ${gzipText(r.startup)}`)

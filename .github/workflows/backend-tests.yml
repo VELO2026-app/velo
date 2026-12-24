@@ -209,12 +209,16 @@ jobs:
                        "/app/migrations/versions", "/app/scripts/seed.py",
                        "/app/scripts/seed_package.py"):
               present(path)
+          # primer.yaml is in both since BE-422: the check of the stream
+          # connections and the start read its `egress` in the image that
+          # runs on a server (app/modules/stream/connections.py).
+          present("/primer.yaml")
           if os.path.isdir("/app/migrations/versions") and not os.listdir("/app/migrations/versions"):
               bad.append("empty: /app/migrations/versions")
           for name in ("uvicorn", "fastapi", "alembic", "sqlalchemy"):
               module(name, True)
           dev = kind == "test"
-          for path in ("/app/tests", "/app/pyproject.toml", "/primer.yaml", "/primer.lock",
+          for path in ("/app/tests", "/app/pyproject.toml", "/primer.lock",
                        "/docker-compose.yml",
                        "/docker-compose.storage.yml", "/comms-profile/types.yaml",
                        "/contracts/comms-texts.yaml",

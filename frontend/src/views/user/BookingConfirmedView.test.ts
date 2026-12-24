@@ -13,7 +13,7 @@
 //    but its title/master_name/scheduled_at/price are NEVER interpolated
 //    anywhere in the content block -- the success card is 100% static copy
 //    (the success title i18n:user.screens.bookingConfirmed.title, plus a fixed
-//    10-minute Zoom line). This directly
+//    line on the call). This directly
 //    contradicts the assumed shape ("cover that the right data renders") --
 //    there is no per-practice data to cover; two different fixtures produce
 //    byte-identical visible text (proven below). STILL TRUE after the
@@ -281,7 +281,7 @@ describe('BookingConfirmedView', () => {
       expect(content()).not.toBeNull()
       expect(content()?.textContent).toContain('Практика забронирована!')
       expect(content()?.textContent).toContain(
-        `Войти в Zoom можно будет прямо в ${SKIN_BRAND} — на экране практики.`,
+        `Войти на встречу можно будет прямо в ${SKIN_BRAND} — на экране практики.`,
       )
     })
 

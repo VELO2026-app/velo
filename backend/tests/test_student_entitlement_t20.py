@@ -199,17 +199,17 @@ def test_entitlement_set_membership_is_exactly_the_ruling() -> None:
     assert BookingStatus.CANCELLED.value not in STUDENT_ENTITLEMENT_STATUSES
 
 
-def test_entitlement_set_is_not_the_zoom_set() -> None:
+def test_entitlement_set_is_not_the_entering_set() -> None:
     """Guards the ONE thing a well-meaning future cleanup would do: notice
     that two status sets sit near each other and alias them. They answer
-    different questions -- per-master entitlement vs per-practice zoom-link
-    visibility -- and NO_SHOW belongs to exactly one of them. Aliasing would
-    hand a live meeting link to every no-show.
+    different questions -- per-master entitlement vs entering a
+    practice's meeting -- and NO_SHOW belongs to exactly one of them. Aliasing would
+    let every no-show into a live meeting.
     """
-    from app.modules.practices.service import ZOOM_VISIBLE_BOOKING_STATUSES
+    from app.modules.stream.entry import ENTERING_BOOKINGS
 
-    assert STUDENT_ENTITLEMENT_STATUSES != ZOOM_VISIBLE_BOOKING_STATUSES
-    assert BookingStatus.NO_SHOW.value not in ZOOM_VISIBLE_BOOKING_STATUSES
+    assert STUDENT_ENTITLEMENT_STATUSES != ENTERING_BOOKINGS
+    assert BookingStatus.NO_SHOW.value not in ENTERING_BOOKINGS
 
 
 # ===================================================================

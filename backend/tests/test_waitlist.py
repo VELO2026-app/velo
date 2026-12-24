@@ -628,36 +628,37 @@ async def test_confirm_waitlist_on_started_practice_rejected(
 
 
 @pytest.mark.asyncio
-async def test_confirm_waitlist_creates_zoom_registrant(
+async def test_confirm_waitlist_registers_the_person(
     client: AsyncClient,
     db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """C5: a user who gets in off the waitlist must be registered for
-    the Zoom meeting, exactly like the direct create_booking path --
-    otherwise they pay but never get a join link. With an ACTIVE
-    meeting the registrant lands 'registered'."""
+    """C5: a user who gets in off the waitlist must be registered for the
+    meeting, exactly like the direct create_booking path -- otherwise, where
+    the service registers people, they pay but cannot enter."""
     from uuid import UUID as _UUID
 
-    from app.modules.zoom.models import (
-        ZoomMeeting,
-        ZoomMeetingStatus,
-        ZoomRegistrant,
-    )
+    from app.modules.stream.models import MeetingParticipant, PracticeMeeting
+    from tests.stream_world import FakeConnector, install
 
+    connector = FakeConnector()
+    connector.registers_people = True
+    install(monkeypatch, connector)
     master = await _make_verified_master(client, db_session)
     pid = await _create_scheduled_practice(
         client, master, max_participants=1,
     )
-    # Publishing already created a ZoomMeeting row (E21 wiring), in a
-    # pre-active status since no real Zoom call runs in tests. Drive it
-    # to ACTIVE so the waitlist registrant lands 'registered' rather
-    # than queued 'pending'.
+    # Publishing already wanted a meeting; no service is connected in the
+    # suite. Drive it to ACTIVE: before it, everybody booked is registered at
+    # its creation.
     await db_session.execute(
-        update(ZoomMeeting)
-        .where(ZoomMeeting.practice_id == _UUID(pid))
+        update(PracticeMeeting)
+        .where(PracticeMeeting.practice_id == _UUID(pid))
         .values(
-            status=ZoomMeetingStatus.ACTIVE.value,
-            zoom_meeting_id="99887766",
+            status="active",
+            connection="main",
+            connector="c-main",
+            external_id="99887766",
         )
     )
     await db_session.commit()
@@ -682,17 +683,16 @@ async def test_confirm_waitlist_creates_zoom_registrant(
     )
     assert confirm_resp.status_code == 201
 
-    # A registrant row now exists for the converted user's booking.
-    user_id = user["user"]["id"]
-    registrant = (
+    # His registration is queued for the worker, by the converted booking.
+    registration = (
         await fresh_execute(
-            select(ZoomRegistrant).where(
-                ZoomRegistrant.user_id == _UUID(user_id),
+            select(MeetingParticipant).where(
+                MeetingParticipant.user_id == _UUID(user["user"]["id"]),
             )
         )
-    ).scalar_one_or_none()
-    assert registrant is not None
-    assert registrant.status == "registered"
+    ).scalar_one()
+    assert registration.status == "pending"
+    assert str(registration.booking_id) == confirm_resp.json()["booking_id"]
 
 
 @pytest.mark.asyncio

@@ -112,7 +112,7 @@ describe('the list names every value kind the parser reads', () => {
     expect(prefixes).toEqual(
       expect.arrayContaining([
         'open_practice',
-        'zoom',
+        'meeting',
         'master_onboarding',
         'group_invite',
         'school',
@@ -311,11 +311,11 @@ describe('at a computer: the link opens its screen, not the dashboard', () => {
 
   // Until FE-425 every row here ended on the dashboard of the role.
   it.each([
-    ['master', 'zoom', 'practice-live'],
+    ['master', 'meeting', 'practice-live'],
     ['master', 'open_feedback', 'user-feedback'],
     ['master', 'confirm_waitlist', 'waitlist-confirm'],
     ['admin', 'open_practice', 'practice-detail'],
-    ['admin', 'zoom', 'practice-live'],
+    ['admin', 'meeting', 'practice-live'],
     ['admin', 'open_feedback', 'user-feedback'],
     ['admin', 'confirm_waitlist', 'waitlist-confirm'],
     ['admin', 'open_wallet', 'user-topup'],

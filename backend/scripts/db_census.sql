@@ -83,13 +83,13 @@ SELECT line FROM (
     UNION ALL
     SELECT 28 AS ord, 'rows.support_threads|' || count(*) FROM support_threads
     UNION ALL
-    SELECT 29 AS ord, 'rows.zoom_meetings|' || count(*) FROM zoom_meetings
+    SELECT 29 AS ord, 'rows.practice_meetings|' || count(*) FROM practice_meetings
     UNION ALL
-    SELECT 30 AS ord, 'rows.zoom_registrants|' || count(*) FROM zoom_registrants
+    SELECT 30 AS ord, 'rows.meeting_participants|' || count(*) FROM meeting_participants
     UNION ALL
-    SELECT 31 AS ord, 'rows.zoom_attendance_segments|' || count(*) FROM zoom_attendance_segments
+    SELECT 31 AS ord, 'rows.meeting_presence|' || count(*) FROM meeting_presence
     UNION ALL
-    SELECT 32 AS ord, 'rows.zoom_guest_names|' || count(*) FROM zoom_guest_names
+    SELECT 32 AS ord, 'rows.meeting_guest_names|' || count(*) FROM meeting_guest_names
     UNION ALL
     SELECT 33 AS ord, 'rows.audit_logs|' || count(*) FROM audit_logs
     UNION ALL

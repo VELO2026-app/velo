@@ -96,7 +96,7 @@ describe('nginx/45-pay-frame.sh', () => {
     })
   })
 
-  it('ships with an empty source, so a container without DOMAIN_PAY keeps the Zoom-only frame-src', () => {
+  it('ships with an empty source, so a container without DOMAIN_PAY keeps the frame-src of the calls only', () => {
     const shipped = readFileSync('nginx/00-pay-frame.conf', 'utf8')
 
     expect(shipped).toContain('map $uri $velo_pay_frame_src {')

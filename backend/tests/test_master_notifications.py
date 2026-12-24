@@ -547,7 +547,7 @@ async def test_every_session_of_a_series_reminds_the_master(
 
     Series children are born SCHEDULED inside generate_series_occurrences
     and never pass update_practice's draft->scheduled branch (the same
-    KNOWN GAP the Zoom rows are created there to close). Hooking only
+    gap their meetings are wanted there to close). Hooking only
     publication would remind the master about the first class of a course
     and about none of the others, which is worse than not reminding at
     all.

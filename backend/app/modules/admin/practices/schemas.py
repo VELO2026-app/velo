@@ -100,7 +100,7 @@ class AdminRosterEntry(BaseModel):
     status: str  # booking status: confirmed / attended / no_show / cancelled
     # BE-245: the session's outcome -- attended / late_cancel / no_show /
     # not_billable -- or null while it is not decided yet (the practice has
-    # not ended, Zoom has not reported). decided_by: system / admin; reason:
+    # not ended, its service has not told). decided_by: system / admin; reason:
     # the admin's, when corrected.
     outcome: str | None
     outcome_decided_by: str | None
@@ -249,59 +249,84 @@ class PracticePriceResponse(BaseModel):
     price_cents: int
 
 
-# -- Attendance by the meeting (E21 step G, PROMPT №521; BE-401: meet) --
+# -- Attendance by the services (E21 step G, PROMPT №521; BE-401, BE-422) --
 
 
 class AdminBookingAttendance(BaseModel):
-    """One booking's attendance by the meeting -- Zoom's report or meet's
-    feed -- for reconciliation."""
+    """One booking's attendance by the services that held the practice, for
+    reconciliation."""
 
     booking_id: UUID
     user_id: UUID
     user_name: str
     status: str  # confirmed / attended / no_show / cancelled
     minutes_present: int | None
-    attendance_decided_via: str | None  # zoom_report / meet_feed / legacy_proxy / null
+    attendance_decided_via: str | None  # service_report / legacy_proxy / null
 
 
-class AdminZoomUnmatchedRow(BaseModel):
-    """One raw report row Zoom sent us that we could not attribute to any
-    known registrant -- the unmatched bucket, made visible (E21 plan sec 6).
-    Not masked: this is an authenticated admin surface, not the throwaway
-    probe's chat-paste output."""
+class AdminUnmatchedRow(BaseModel):
+    """One row of a service's report nobody of ours was recognized in, made
+    visible (E21 plan sec 6). Not masked: this is an authenticated admin
+    surface."""
 
-    segment_id: UUID
-    user_email: str | None
-    join_time: datetime | None
-    leave_time: datetime | None
+    presence_id: UUID
+    contact_email: str | None
+    joined_at: datetime | None
+    left_at: datetime | None
     duration_seconds: int | None
 
 
-class AdminAttendanceResponse(BaseModel):
-    """GET /api/v1/admin/practices/{id}/attendance (BE-401; it was
-    .../zoom-attendance, Zoom's alone).
+class AdminPracticeMeeting(BaseModel):
+    """One meeting of the practice, the first to the current one.
 
-    meeting_platform: 'zoom', 'meet', or null (no meeting row at all).
-    zoom_meeting_status: the ZoomMeeting row's status -- null for a practice
-    without one, meet's included. report_ingested: the meeting's own account
-    of the attendance was applied -- Zoom's report ingested, or meet's
-    attendance decided (by the feed or by the fallback). unmatched: Zoom's
-    report rows no registrant matched -- Zoom only; meet's feed carries
-    velo's own ids, nothing to match. last_sync_error: the meeting row's
-    (Zoom's, or meet's current meeting's)."""
+    connection, connector: the service of the passport it is at, null while no
+    place was taken. status: stream/models.py MeetingStatus. last_sync_error:
+    what the service last refused, in words with no secret in them."""
+
+    generation: int
+    connection: str | None
+    connector: str | None
+    status: str
+    last_sync_error: str | None
+
+
+class AdminAttendanceResponse(BaseModel):
+    """GET /api/v1/admin/practices/{id}/attendance.
+
+    meetings: empty -- the practice never asked for one. report_ingested: the
+    attendance was decided by its services or at the deadline
+    (stream/attendance.py)."""
 
     practice_id: UUID
-    meeting_platform: Literal["zoom", "meet"] | None
-    zoom_meeting_status: str | None
+    meetings: list[AdminPracticeMeeting]
     report_ingested: bool
     bookings: list[AdminBookingAttendance]
-    unmatched: list[AdminZoomUnmatchedRow]
+    unmatched: list[AdminUnmatchedRow]
     unmatched_count: int
-    # PK-Z2: ZoomMeeting.last_sync_error, previously write-only (16 assignment
-    # sites, zero readers). Raw, whatever English the backend recorded --
-    # this project has no error-translation layer (B8) and this is a
-    # trusted admin-only surface, not a user-facing one.
-    last_sync_error: str | None
+
+
+# -- The stream services (BE-422) --
+
+
+class AdminStreamService(BaseModel):
+    """One connected service. limit: practices at once, null -- no limit;
+    now: practices running on it now."""
+
+    name: str
+    order: int
+    connector: str
+    limit: int | None
+    now: int
+
+
+class AdminStreamServicesResponse(BaseModel):
+    """GET /api/v1/admin/stream-services: what the passport connected, the
+    main service first. Read only: a service is added, removed and reordered
+    in the passport. problems: the connections that are off, each by its name
+    -- never a value of its settings."""
+
+    services: list[AdminStreamService]
+    problems: list[str]
 
 
 class AdminCreatePracticeRequest(CreatePracticeRequest):

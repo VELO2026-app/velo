@@ -114,6 +114,7 @@ from app.modules.schools.models import (
     SchoolMember,
     SchoolMemberKind,
 )
+from app.modules.stream.people import person_leaves
 from app.modules.users.helpers import display_name
 from app.modules.users.models import User
 from app.modules.waitlist.models import ACTIVE_STATUSES, Waitlist, WaitlistStatus
@@ -1225,10 +1226,10 @@ async def block_student(
     cancel -- cancelled_by_master=True, unconditional 100% refund. No new
     ledger-writing code.
 
-    Zoom (BE-71, BE-96): each cancelled booking's registrant is cancelled
-    through the same cancel_registrant_for_booking cancel_booking calls --
-    our row goes cancelled here, the Zoom-side cancel is queued and made by
-    the retry poller after commit, and a Zoom failure never fails the block.
+    The meeting (BE-71, BE-96): each cancelled booking's registration with
+    the service, where it registers people, is over from here on, by the same
+    person_leaves cancel_booking calls; the service is told after the commit,
+    and its failure never fails the block.
 
     Waitlist (owner Q13): WITHOUT this, process_waitlist (waitlist/
     service.py:439) would still notify a blocked student when their turn
@@ -1373,25 +1374,6 @@ async def block_student(
         revoke_booking_state,
     )
 
-    # BE-71: the same registrant cancel cancel_booking makes (bookings/
-    # service.py, E21 step E). Without it the registrant stayed
-    # non-cancelled with a live join_url and a booking_id pointing at the
-    # booking cancelled here -- the blocked student could still enter by the
-    # old link, and a rebook of the same practice after unblock REUSED that
-    # registrant (create_registrant_for_booking reuses by (meeting, user))
-    # while it kept pointing at the dead booking: the new booking got no
-    # link and was never judged by its own registrant. Lazy import: same
-    # shape as cancel_booking's own.
-    #
-    # No Zoom HTTP in this transaction (BE-96): the call marks our row
-    # cancelled and queues the Zoom-side cancel, which zoom/retry_poller.py
-    # makes after commit. The Zoom-side cancel itself is kept, not dropped:
-    # whether Zoom honours a cancel is unconfirmed (E21), but it is the only
-    # thing that can invalidate the link on Zoom's side. The one way this
-    # transaction can still wait on a Zoom call -- someone else's -- is the
-    # KNOWN CEILING in cancel_registrant_for_booking (zoom/service.py).
-    from app.modules.zoom.service import cancel_registrant_for_booking
-
     # BE-368: the student's users row before any owner's -- the hold of his
     # declined requests goes back to his wallet (one_on_one_service
     # decline_requests_of), and lock_refund_owners takes nothing when no
@@ -1432,7 +1414,7 @@ async def block_student(
         # BE-171: the booking has ended -- its undelivered "you're booked"
         # and "checked in" go with it.
         await revoke_booking_state(session, booking_id=str(booking.id))
-        await cancel_registrant_for_booking(booking, session)
+        await person_leaves(booking, session)
         touched_practice_ids.add(practice.id)
         cancelled_count += 1
 

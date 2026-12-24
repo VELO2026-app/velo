@@ -2,8 +2,8 @@
 # VELO Backend -- Tests: Finalize attendance by PRE check-in (W-1, variant 1)
 # =============================================================================
 #
-# W-1: joined_at is set only via the Zoom "join" flow. While Zoom is disabled
-# joined_at stays null, which would send every confirmed booking to no_show on
+# W-1: joined_at is set only when a person enters the meeting. While there is
+# none, joined_at stays null, which would send every confirmed booking to no_show on
 # finalize and block feedback / named reviews (E1). Variant 1 makes a PRE
 # check-in an alternative proof of presence:
 #
@@ -191,14 +191,14 @@ async def test_autofinalize_attendance_by_checkin_or_join(
     client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    """Auto-close: PRE check-in OR Zoom join -> attended; neither -> no_show."""
+    """Auto-close: PRE check-in OR a join -> attended; neither -> no_show."""
     master_id = await _make_master(client, db_session, 95800)
     practice = await _create_practice(db_session, master_id)
 
     # A: PRE check-in, no joined_at -> attended (the W-1 case).
     b_checkin = await _confirmed_booking(client, db_session, practice, 95001)
     await _add_pre_checkin(db_session, practice, b_checkin)
-    # B: joined via Zoom, no check-in -> attended (unchanged behavior).
+    # B: joined, no check-in -> attended (unchanged behavior).
     b_joined = await _confirmed_booking(
         client, db_session, practice, 95002, joined=True,
     )

@@ -13,10 +13,11 @@
 #   builder-test  builder + the dev dependencies of
 #                 backend/requirements-dev.txt, the same way.
 #   runtime       what runs on a server: the venv of `builder`, app/,
-#                 migrations/, alembic.ini, scripts/ -- no tests, no dev
-#                 tools. docker-compose.yml builds this.
+#                 migrations/, alembic.ini, scripts/, and editions.json and
+#                 primer.yaml at / -- no tests, no dev tools.
+#                 docker-compose.yml builds this.
 #   test          runtime + the venv of `builder-test` + tests/,
-#                 pyproject.toml (the pytest configuration), primer.yaml and
+#                 pyproject.toml (the pytest configuration), primer.lock and
 #                 docker-compose.yml at /, and the comms profile at
 #                 /comms-profile. primer.yaml's
 #                 test.target and CI (.github/workflows/backend-tests.yml) build
@@ -101,6 +102,9 @@ COPY backend/logging.json ./
 # The edition -> modules table, one for the repository (BE-182): at / so
 # that app/core/editions.py finds it at parents[3], as from the repository.
 COPY editions.json /editions.json
+# The hosts the machine opens for the backend (`egress`): the check of the
+# stream connections and the start read them (app/modules/stream/connections.py).
+COPY primer.yaml /primer.yaml
 
 ENV PATH="/opt/venv/bin:$PATH"
 ENV PYTHONDONTWRITEBYTECODE=1
@@ -163,7 +167,7 @@ COPY backend/pyproject.toml ./
 # where the tests' Path(__file__).resolve().parents[2] lands from /app/tests,
 # as for the comms profile below. No file holds a value (protocol 5.1); the
 # storage file holds one constant of the product, the root login.
-COPY primer.yaml primer.lock docker-compose.yml docker-compose.storage.yml /
+COPY primer.lock docker-compose.yml docker-compose.storage.yml /
 # The one settings environment of CI and the two workflows that read it --
 # test_primer_env.py holds them and Settings together (BE-190 fix). The
 # values are invented; the runtime stage has none of them.

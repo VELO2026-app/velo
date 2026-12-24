@@ -17,9 +17,9 @@
 // RECONCILED (PROMPT №747): 24 distinct codes are genuinely raised today
 // (`grep -rnHE '\bcode(:\s*str)?\s*=\s*"[a-z_]+"' backend/app --include=*.py`,
 // comment lines excluded, word-boundary on `code` so "..._passcode = ..."
-// stub literals elsewhere in zoom_client.py don't false-positive in). 22 of
+// stub literals of the call client of the day don't false-positive in). 22 of
 // those 24 are here, phrase-shaped. 2 are deliberately NOT here --
-// zoom_meeting_not_failed and practice_full -- neither is a "show this
+// meeting_not_failed and practice_full -- neither is a "show this
 // phrase" case: one is a silently-recovered race (shows an info toast, not
 // an error), the other drives a full-screen sold-out state with no error
 // text at all. Forcing either through a code->phrase table would be the
@@ -36,7 +36,7 @@
 // codes and GT-15 adds a tenth, neither round updating the totals. Today,
 // re-running that same command at GT-15: 34 codes raised as a literal, 30
 // of them here, 4 deliberately absent (practice_full and
-// zoom_meeting_not_failed for the reasons above, plus invalid_cursor and
+// meeting_not_failed for the reasons above, plus invalid_cursor and
 // too_many_requests, which no screen shows a phrase for). Total table size
 // then: 34.
 //
@@ -64,7 +64,7 @@
 // SEEDED from the 7 call sites that already carried a hand-written Russian
 // phrase for a specific code (verbatim, not re-worded -- those were written
 // with a real screen in view): bot_url_not_configured, direction_not_confirmed,
-// style_not_confirmed, zoom_meeting_not_active, group_in_use, invite_invalid,
+// style_not_confirmed, the one of a meeting not started, group_in_use, invite_invalid,
 // insufficient_balance. The other 15 genuinely-raised codes plus
 // practice_not_found are new, written from each raise site's own message.
 //
@@ -97,10 +97,9 @@ export const ERROR_CODES = [
   'group_in_use',
   'invite_invalid',
   'insufficient_balance',
-  'zoom_sdk_not_configured',
-  'zoom_entry_not_joinable',
-  'zoom_unavailable',
-  'zoom_host_token_unavailable',
+  'entry_not_joinable',
+  'meeting_unavailable',
+  'meeting_host_unavailable',
   'already_master',
   // BE-202: 409 when an admin action or the CLI would take the admin role
   // from its last holder -- the support roster in comms would empty.

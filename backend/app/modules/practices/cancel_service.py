@@ -36,6 +36,7 @@ from app.modules.practices.service import (
     _refuse_admin_own_practice,
     master_full_name,
 )
+from app.modules.stream.meetings import meeting_is_off
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -362,20 +363,10 @@ async def _cancel_one(
             },
         )
 
-    # E21: the practice's Zoom meeting goes dead with the practice, so a
-    # cancelled session can't still be joined via a still-live personal
-    # link: an active meeting's row is marked deleted here and the
-    # Zoom-side DELETE is queued for the retry poller -- no Zoom HTTP
-    # inside this transaction.
-    # Skips meetings that already have attendance segments, and never
-    # raises -- refunds/cancellation must proceed regardless of Zoom.
-    from app.modules.zoom.service import delete_meeting_for_practice
-    await delete_meeting_for_practice(practice, session)
-    # BE-400: the meeting of meet the same way -- not created yet: never
-    # created; created: closed by the lifecycle worker after this commit
-    # (meet/service.py). No meet HTTP inside this transaction either.
-    from app.modules.meet.service import mark_meeting_cancelled
-    await mark_meeting_cancelled(practice, session)
+    # E21, BE-422: the practice's meeting goes with the practice, so a cancelled
+    # session can't still be joined: not made yet -- never made; made -- closed
+    # by the worker after this commit (stream/meetings.py).
+    await meeting_is_off(practice, session)
 
     return refunded_count
 

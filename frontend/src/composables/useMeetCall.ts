@@ -19,19 +19,20 @@
 // a press; a first entry that failed says so and offers the button. A call cut
 // off in the middle is tried again for ten minutes, ever more rarely.
 //
-// THE SESSION MAY GO ON IN ZOOM (FE-505): its master moves it when the call
-// does not work. meet closes the room the same way in both cases, so velo
-// is asked (GET .../entry) whenever this call may have been left behind: it
+// THE SESSION MAY GO ON IN ANOTHER MEETING (FE-505, BE-422): its master moves it
+// when the call does not work. meet closes the room the same way in both cases,
+// so velo is asked (GET .../entry) whenever this call may have been left behind: it
 // ended or broke, or its host is not in it.
 // =============================================================================
 
 import { computed, onScopeDispose, ref, shallowRef, watch, type ComputedRef, type Ref } from 'vue'
-import { enterMeet, resolveEntry } from '@/api/practices'
+import { enterMeeting, resolveEntry } from '@/api/practices'
 import { ApiResponseError } from '@/api/client'
 import { offWindowEvent, onWindowEvent } from '@/platform/dom'
 import { host } from '@/platform/host'
 import {
   joinMeet,
+  type MeetEntry,
   type MeetPerson,
   type MeetPicture,
   type MeetSession,
@@ -69,13 +70,13 @@ export const ANSWER_LIMIT_MS = 30_000
 export const RECONNECT_DELAYS_MS = [0, 2_000, 5_000, 10_000, 15_000] as const
 /** A call that held this long starts the count of reconnections anew. */
 export const STABLE_CALL_MS = 20_000
-/** The call is gone this long: the host is offered Zoom, the others are told of it. */
+/** The call is gone this long: the host is offered the move, the others are told of it. */
 const LOST_LONG_MS = 30_000
 /** After RECONNECT_DELAYS_MS a call cut off in the middle is still tried, this often. */
 const RECONNECT_EVERY_MS = 30_000
 /** And for this long since it broke. */
 const RECONNECT_LIMIT_MS = 10 * 60_000
-/** How often velo is asked whether the session went on in Zoom. */
+/** How often velo is asked whether the session went on in another meeting. */
 const MOVED_EVERY_MS = 10_000
 /** A screen left open is not waiting for the answer any more. */
 const MOVED_LIMIT_MS = 30 * 60_000
@@ -128,6 +129,8 @@ const SELF = ''
  */
 export function useMeetCall(options: {
   practiceId: string
+  /** The meeting this call is of: a greater one -- the practice was moved. */
+  generation: number
   /** The practice's own master: nobody to wait for in the call but himself. */
   isHost: boolean
   /** How the others see this person. */
@@ -303,18 +306,30 @@ export function useMeetCall(options: {
   }
 
   /**
+   * One entry of the server into this practice. Another connector's is not for
+   * this screen: the practice was moved, which askMoved() is about to hear.
+   */
+  async function askEntry(): Promise<MeetEntry> {
+    const entry = await enterMeeting(options.practiceId)
+    if (entry.connector !== 'meet') {
+      throw new ApiResponseError(409, 'the practice was moved', 'entry_not_joinable')
+    }
+    return entry.data as unknown as MeetEntry
+  }
+
+  /**
    * What the server's refusal means. Null: it says nothing about the meeting
    * (the network, a limit, a server restarting) and trying again makes sense.
    */
   function verdictOf(error: unknown): MeetPhase | null {
     if (!(error instanceof ApiResponseError)) return null
     switch (error.code) {
-      case 'meet_closed':
+      case 'meeting_closed':
         return 'ended'
-      case 'meet_too_early':
+      case 'meeting_too_early':
         opensAt.value = typeof error.extra.opens_at === 'string' ? error.extra.opens_at : null
         return 'tooEarly'
-      case 'meet_full':
+      case 'meeting_full':
         return 'full'
       case 'entry_not_joinable':
         return 'changed'
@@ -367,7 +382,7 @@ export function useMeetCall(options: {
     }
     firstRefusalAt = Date.now()
     try {
-      await enterMeet(options.practiceId)
+      await askEntry()
     } catch (e) {
       if (mine !== run) return
       if (verdictOf(e)) {
@@ -446,7 +461,7 @@ export function useMeetCall(options: {
     let opened: MeetSession
     let brought: MeetLocalTrack[] = []
     try {
-      const entry = await enterMeet(options.practiceId)
+      const entry = await askEntry()
       if (mine !== run) return
       expectAnswer()
       brought = options.tracks()
@@ -476,7 +491,7 @@ export function useMeetCall(options: {
     if (picture) opened.setPicture(picture)
   }
 
-  // -- Whether the session went on in Zoom --
+  // -- Whether the session went on in another meeting --
 
   let movedTimer: ReturnType<typeof setTimeout> | null = null
   /** Grows with every new question; an answer to an older one is dropped. */
@@ -492,7 +507,7 @@ export function useMeetCall(options: {
       case 'failed':
         return true
       case 'inCall':
-        // The host leaves first: whoever moved the session is in Zoom already.
+        // The host leaves first: whoever moved the session is in the new meeting already.
         return !options.isHost && !people.value.some((p) => p.isHost)
       case 'idle':
       case 'connecting':
@@ -512,7 +527,7 @@ export function useMeetCall(options: {
     const mine = question
     const entry = await resolveEntry(options.practiceId).catch(() => null)
     if (mine !== question) return
-    if (entry?.platform === 'zoom') {
+    if (entry && (entry.meeting_generation ?? 0) > options.generation) {
       stop('moved')
       return
     }

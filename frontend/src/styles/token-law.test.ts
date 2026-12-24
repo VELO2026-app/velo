@@ -14,7 +14,7 @@
 //                            exemption no-cyrillic.mjs carries)
 //   platform/telegram.ts     platform boundary; tokenColor('--velo-…',
 //                            fallback) is the token-first pattern
-//   platform/zoom-sdk.ts     same boundary, same pattern
+//   calls/<name>/sdk.ts      same boundary, same pattern
 //   pwa/manifest.ts          build-time instance metadata; moves into the
 //                            skin brand-record materialization (§1)
 //   utils/displayHelpers.ts  MOOD_SCALE_FILLS -- the TS mirror of the
@@ -49,7 +49,8 @@ const moodIconFiles = import.meta.glob<string>('/src/components/icons/IconMoodSc
  * banner above -- and with tz-whitelabel §3.1. */
 const REGISTRY: Array<{ pattern: RegExp; reason: string }> = [
   { pattern: /^utils\/schoolBranding\//, reason: 'golden port (product data)' },
-  { pattern: /^platform\/(telegram|zoom-sdk)\.ts$/, reason: 'platform boundary, token-first' },
+  { pattern: /^platform\/telegram\.ts$/, reason: 'platform boundary, token-first' },
+  { pattern: /^calls\/[a-z]+\/sdk\.ts$/, reason: "a call library's page boundary, token-first" },
   { pattern: /^pwa\/manifest\.ts$/, reason: 'build-time instance metadata (F2 materializes)' },
   { pattern: /^platform\/skin\.ts$/, reason: 'build-side skin seam; golden hex mirrors (pinned)' },
   { pattern: /^utils\/displayHelpers\.ts$/, reason: 'MOOD_SCALE_FILLS mirror, token-first' },

@@ -35,8 +35,8 @@ dependencies = [
     "argon2-cffi>=25.1.0,<26.0",
     "aiogram>=3.13.0,<4.0",
     "pyyaml>=6.0.0,<7.0",
-    # zoom/zoom_client.py imports this directly at production import time
-    # (E21) -- it belongs here, not in dev-only, or a prod install without
+    # The connectors of the stream services import this at production import
+    # time (E21) -- it belongs here, not in dev-only, or a prod install without
     # --extra dev throws ImportError on startup (A4 V9).
     "httpx>=0.27.0,<1.0",
     # FastAPI's Form() needs this at import time of practices/router.py --

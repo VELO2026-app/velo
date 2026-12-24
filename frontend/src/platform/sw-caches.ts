@@ -5,7 +5,7 @@
 // something deletes them: workbox's cleanupOutdatedCaches only prunes PRECACHE
 // generations. Before FE-157 the worker kept a NetworkFirst cache named
 // 'velo-runtime' (up to 200 entries: documents, images, old chunks -- and the
-// 5.5 MB Zoom SDK chunk for anyone who had joined a practice). The shell-only
+// 5.5 MB chunk of a call library for anyone who had joined a practice). The shell-only
 // precache (owner decision R1) replaced it with 'velo-assets'.
 // =============================================================================
 

@@ -8,8 +8,7 @@
 // =============================================================================
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { MeetEntryResponse } from '@/api/types'
-import type { MeetSession } from '@/platform/meet-call'
+import type { MeetEntry, MeetSession } from '@/platform/meet-call'
 import { fakeLibrary, fakeParticipant, FakeTrack } from '@/platform/meet-lib.testing'
 
 let fake = fakeLibrary()
@@ -17,7 +16,7 @@ vi.mock('@/platform/meet-lib', () => ({ loadMeetLibrary: async () => fake.librar
 
 const { joinMeet } = await import('@/platform/meet-call')
 
-const ENTRY: MeetEntryResponse = {
+const ENTRY: MeetEntry = {
   token: 'secret-token',
   expires_at: '2026-12-23T10:05:00Z',
   room: 'room-1',

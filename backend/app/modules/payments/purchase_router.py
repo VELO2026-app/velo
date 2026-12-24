@@ -51,6 +51,7 @@ from app.modules.practices.schemas import PracticeSummary
 from app.modules.practices.service import assert_practice_readable
 from app.modules.promos.models import Promo
 from app.modules.promos.validation import calculate_discount, validate_promo
+from app.modules.stream.entry import meeting_facts
 from app.modules.users.models import User
 
 router = APIRouter(
@@ -257,13 +258,7 @@ async def list_my_purchases_endpoint(
         mid = row[1].master_id
         if mid not in master_names:
             master_names[mid] = await get_master_display_name(mid, session)
-    # BE-400: the platform of each practice's meeting, one query a table.
-    from app.modules.practices.meeting_platform import (
-        meeting_fallbacks,
-        meeting_platforms,
-    )
-    platforms = await meeting_platforms([row[1].id for row in items], session)
-    fallbacks = await meeting_fallbacks([row[1].id for row in items], session)
+    meetings = await meeting_facts([row[1].id for row in items], session)
 
     return PaginatedPurchasesResponse(
         items=[
@@ -283,14 +278,10 @@ async def list_my_purchases_endpoint(
                 completed_at=p.completed_at,
                 created_at=p.created_at,
                 updated_at=p.updated_at,
-                # T-35: purchase history is not a Zoom entry point, and the
-                # summary no longer carries a Zoom URL of any kind (the
-                # zoom_link column and its fail-closed gate are gone).
                 practice=PracticeSummary.from_practice(
                     practice,
                     master_name=master_names[practice.master_id],
-                    meeting_platform=platforms.get(practice.id),
-                    meeting_fallback=practice.id in fallbacks,
+                    meeting_fallback=meetings[practice.id].moved,
                 ),
             )
             for p, practice in items

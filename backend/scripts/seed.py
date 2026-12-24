@@ -39,8 +39,7 @@
 # seed.py (85 KB), seed_practices.py (133 KB + 53 KB of JSON + 7 scenario
 # files) and seed_demo.py (17 KB) all seeded overlapping data, and the first
 # two were DEAD: they imported app.modules.notifications (a module that no
-# longer exists) and wrote Practice.zoom_link (a column T-35 dropped). Neither
-# could run at all.
+# longer exists) and wrote a column of practices T-35 dropped. Neither could run at all.
 #
 # Worse than dead, they were WRONG IN THE SAME WAY: both wrote users and
 # profiles with bare ORM, emitting zero outbox events. Comms therefore never
@@ -469,18 +468,18 @@ async def ensure_practice(
     also what --reset matches on.
 
     THE STATE LADDER, and why 'completed' skips publication:
-      draft      -> created and left alone. No Zoom meeting exists, which is
+      draft      -> created and left alone. No meeting exists, which is
                     the point: the master can publish it by hand during a demo
                     and walk the real create-meeting -> check-in -> join flow.
-      scheduled  -> created, then published through update_practice, which is
-                    what creates the real Zoom meeting. Costs one Zoom API
-                    call and one real meeting per practice.
+      scheduled  -> created, then published through update_practice, which
+                    asks for a meeting: the running app makes a real one on
+                    the instance's stream service.
       completed  -> created, then moved to completed DIRECTLY, without ever
                     passing through publication. These exist to fill history,
                     reviews and attendance; nobody joins a practice that
-                    already happened, so minting a real Zoom meeting for each
-                    of them would only litter the Zoom account -- and every
-                    --reset would litter it again.
+                    already happened, so a real meeting for each of them
+                    would only litter the service -- and every --reset would
+                    litter it again.
     """
     title = spec["title"]
     existing = (
@@ -581,7 +580,7 @@ async def ensure_practice(
         )
     elif state == "completed":
         # Back to the real date, and straight to completed without ever
-        # publishing -- see the docstring for why no Zoom meeting is minted.
+        # publishing -- see the docstring for why no meeting is made.
         practice.scheduled_at = scheduled_at
         practice.status = PracticeStatus.COMPLETED.value
     await session.flush()

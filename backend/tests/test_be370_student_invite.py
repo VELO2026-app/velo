@@ -19,21 +19,17 @@
 import sys
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
-from importlib.util import module_from_spec, spec_from_file_location
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from httpx import AsyncClient
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.modules.masters.groups_service as groups_module
 from app.core.config import settings
-from app.core.database import get_engine, get_session_factory
+from app.core.database import get_session_factory
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.chats.models import ChatThread
 from app.modules.masters.groups_models import (
@@ -57,10 +53,6 @@ from tests.school_race_harness import assert_no_deadlock, race
 BAND_MIN, BAND_MAX = 80780, 80819
 
 _BOT_URL = "https://t.me/be370_bot"
-_REVISION = (
-    Path(__file__).resolve().parent.parent
-    / "migrations/versions/2026_12_15_be370a1b2c3d_master_student_invite.py"
-)
 MASTERS = "/api/v1/masters"
 INVITE = f"{MASTERS}/me/students/invite"
 RESET = f"{MASTERS}/me/students/invite/reset"
@@ -276,47 +268,8 @@ async def _suspend(master: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Storage: the migration and the constraints
+# Storage: the constraints
 # ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("filled", [False, True], ids=["empty", "filled"])
-async def test_the_migration_goes_down_and_up(
-    client: AsyncClient, world: dict, filled: bool
-) -> None:
-    """Down drops both tables -- with a link and a join in them, or none;
-    up makes them again, empty. In one transaction rolled back: the suite's
-    base is not touched."""
-    if filled:
-        await _joined(client, world)
-    spec = spec_from_file_location("be370", _REVISION)
-    rev = module_from_spec(spec)
-    spec.loader.exec_module(rev)
-
-    def steps(conn) -> list:
-        def count(table: str) -> int:
-            return conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one()
-
-        with Operations.context(MigrationContext.configure(conn)):
-            before = [count("master_student_invite"), count("master_student_join")]
-            rev.downgrade()
-            gone = [
-                conn.execute(text(f"SELECT to_regclass('{t}')")).scalar_one()
-                for t in ("master_student_invite", "master_student_join")
-            ]
-            rev.upgrade()
-            back = [count("master_student_invite"), count("master_student_join")]
-            return [before, gone, back]
-
-    async with get_engine().connect() as conn:
-        tx = await conn.begin()
-        try:
-            before, gone, back = await conn.run_sync(steps)
-        finally:
-            await tx.rollback()
-    assert before == ([1, 1] if filled else [0, 0])
-    assert gone == [None, None]
-    assert back == [0, 0]
 
 
 async def _refused(row) -> str:

@@ -288,9 +288,6 @@ BLIND_ZONE: dict[str, CleanupRecord | None] = {
     "test_taxonomy.py": CleanupRecord(58970, 58989, False),
     "test_waitlist.py": CleanupRecord(62000, 62999, False),
     "test_withdrawals.py": CleanupRecord(77000, 77999, True),
-    "test_zoom_lifecycle.py": None,
-    "test_zoom_registrants.py": None,
-    "test_zoom_series.py": None,
 }
 
 

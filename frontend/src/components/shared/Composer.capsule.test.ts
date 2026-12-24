@@ -196,15 +196,15 @@ describe('Composer alt pill (FE-310: the textarea beside the in-field mic is a 4
 })
 
 // -- The alt pill's text size (FE-324) ------------------------------------------
-// iOS zooms into a focused field whose computed font size is below 16px. In the Telegram
-// webview that zoom pans the page: the diary header scrolls away, the pill runs past the
+// iOS scales into a focused field whose computed font size is below 16px. In the Telegram
+// webview that scaling pans the page: the diary header scrolls away, the pill runs past the
 // right edge and the screen jumps while it settles. The size is CSS, so this reads the rule
-// (as FE-310 above); the zoom itself is an iOS behaviour no CI browser reproduces.
+// (as FE-310 above); the scaling itself is an iOS behaviour no CI browser reproduces.
 
-describe('Composer alt pill (FE-324: no iOS focus zoom into the field)', () => {
-  const IOS_NO_ZOOM_PX = 16
+describe('Composer alt pill (FE-324: no iOS focus scaling into the field)', () => {
+  const IOS_NO_SCALE_PX = 16
 
-  it('the field text is at least 16px, the size below which iOS zooms on focus', () => {
+  it('the field text is at least 16px, the size below which iOS scales on focus', () => {
     expect(
       px(
         declaration(
@@ -212,7 +212,7 @@ describe('Composer alt pill (FE-324: no iOS focus zoom into the field)', () => {
           'font-size',
         ),
       ),
-    ).toBeGreaterThanOrEqual(IOS_NO_ZOOM_PX)
+    ).toBeGreaterThanOrEqual(IOS_NO_SCALE_PX)
   })
 
   it('a line of that text still fits the band, so the pill stays a pill (autogrow() cut)', () => {
@@ -221,8 +221,8 @@ describe('Composer alt pill (FE-324: no iOS focus zoom into the field)', () => {
     const [above, below] = blockPair(
       declaration('.composer--inline-mic .composer__input', 'padding-block'),
     )
-    const oneLine = IOS_NO_ZOOM_PX * lineHeight + above + below
-    const twoLines = IOS_NO_ZOOM_PX * lineHeight * 2 + above + below
+    const oneLine = IOS_NO_SCALE_PX * lineHeight + above + below
+    const twoLines = IOS_NO_SCALE_PX * lineHeight * 2 + above + below
     expect(oneLine).toBeLessThan(cut)
     expect(twoLines).toBeGreaterThan(cut)
   })

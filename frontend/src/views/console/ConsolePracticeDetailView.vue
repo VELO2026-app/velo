@@ -3,16 +3,16 @@
 
   One practice in the web console (route console-practices-detail): the
   figures of its booking (booked, attended, no-show, or booked and free for a
-  practice still ahead), a tab with the participants, a tab with the Zoom
-  attendance, and the practice's own data and the payment rule on the right.
+  practice still ahead), a tab with the participants, a tab with the
+  attendance of its meetings, and the practice's own data and the payment rule on the right.
   Once the server counts outcomes (BE-339), their tiles take the place of the
   booking figures of a finished practice and join them on one still ahead.
 
   Data: `GET /admin/practices/{id}` (practice + the roster: every booking,
   cancelled ones too, each with the outcome of its session once the system has
-  decided it, BE-245) and, once the Zoom tab is opened,
+  decided it, BE-245) and, once the attendance tab is opened,
   `GET /admin/practices/{id}/attendance` (per-booking minutes and the
-  rows Zoom could not match to a participant). Both are Colada queries
+  rows of the service's report nobody was recognized in). Both are Colada queries
   (composables/queries/admin.ts). The API has no price and no reviews: the
   screen shows what the answers carry.
 
@@ -197,61 +197,72 @@
 
         <template v-else>
           <!-- No answer and no failure yet: the loader, also in the tick before the request starts. -->
-          <ConsoleLoading v-if="!zoom && !zoomFailed" data-testid="zoom-loading" />
-          <ConsoleCard v-else-if="zoomFailed" :title="t('console.practices.detail.zoom.title')">
-            <VEmptyState icon="warning" :title="t('console.practices.detail.zoom.loadFailed')">
-              <VButton size="sm" variant="outline" @click="retryZoom">{{
+          <ConsoleLoading
+            v-if="!attendance && !attendanceFailed"
+            data-testid="attendance-loading"
+          />
+          <ConsoleCard
+            v-else-if="attendanceFailed"
+            :title="t('console.practices.detail.meeting.title')"
+          >
+            <VEmptyState icon="warning" :title="t('console.practices.detail.meeting.loadFailed')">
+              <VButton size="sm" variant="outline" @click="retryAttendance">{{
                 t('common.retry')
               }}</VButton>
             </VEmptyState>
           </ConsoleCard>
-          <template v-else-if="zoom">
-            <ConsoleCard :title="t('console.practices.detail.zoom.title')">
+          <template v-else-if="attendance">
+            <ConsoleCard :title="t('console.practices.detail.meeting.title')">
               <dl class="practice-detail__facts">
-                <div class="practice-detail__fact">
-                  <dt>{{ t('console.practices.detail.zoom.meetingStatus') }}</dt>
+                <!-- Every meeting the practice had; one moved to another service has two. -->
+                <div v-for="m in meetings" :key="m.key" class="practice-detail__fact">
+                  <dt>{{ t('console.practices.detail.meeting.meetingStatus') }}</dt>
                   <dd>
-                    <ConsoleBadge :tone="meetingStatus.tone" data-testid="zoom-meeting-status">{{
-                      meetingStatus.label
+                    <ConsoleBadge :tone="m.tone" data-testid="meeting-status">{{
+                      m.label
+                    }}</ConsoleBadge>
+                    <!-- The service's name in the passport, as the admin wrote it. -->
+                    <span v-if="m.service" data-testid="meeting-service">{{ m.service }}</span>
+                  </dd>
+                </div>
+                <div class="practice-detail__fact">
+                  <dt>{{ t('console.practices.detail.meeting.report') }}</dt>
+                  <dd>
+                    <ConsoleBadge :tone="attendance.report_ingested ? 'success' : 'muted'">{{
+                      attendance.report_ingested
+                        ? t('console.practices.detail.meeting.reportReady')
+                        : t('console.practices.detail.meeting.reportWaiting')
                     }}</ConsoleBadge>
                   </dd>
                 </div>
                 <div class="practice-detail__fact">
-                  <dt>{{ t('console.practices.detail.zoom.report') }}</dt>
-                  <dd>
-                    <ConsoleBadge :tone="zoom.report_ingested ? 'success' : 'muted'">{{
-                      zoom.report_ingested
-                        ? t('console.practices.detail.zoom.reportReady')
-                        : t('console.practices.detail.zoom.reportWaiting')
-                    }}</ConsoleBadge>
-                  </dd>
-                </div>
-                <div class="practice-detail__fact">
-                  <dt>{{ t('console.practices.detail.zoom.unmatched') }}</dt>
+                  <dt>{{ t('console.practices.detail.meeting.unmatched') }}</dt>
                   <dd>
                     <ConsoleBadge
-                      :tone="zoom.unmatched_count > 0 ? 'warning' : 'muted'"
-                      data-testid="zoom-unmatched-count"
-                      >{{ zoom.unmatched_count }}</ConsoleBadge
+                      :tone="attendance.unmatched_count > 0 ? 'warning' : 'muted'"
+                      data-testid="attendance-unmatched-count"
+                      >{{ attendance.unmatched_count }}</ConsoleBadge
                     >
                   </dd>
                 </div>
-                <!-- ZoomMeeting.last_sync_error: raw text the backend recorded, English. -->
-                <div v-if="zoom.last_sync_error" class="practice-detail__fact">
-                  <dt>{{ t('console.practices.detail.zoom.lastError') }}</dt>
-                  <dd class="practice-detail__error" data-testid="zoom-last-error">
-                    {{ zoom.last_sync_error }}
-                  </dd>
-                </div>
+                <!-- Raw text the service's connector recorded, English. -->
+                <template v-for="m in meetings" :key="m.key">
+                  <div v-if="m.error" class="practice-detail__fact">
+                    <dt>{{ t('console.practices.detail.meeting.lastError') }}</dt>
+                    <dd class="practice-detail__error" data-testid="meeting-last-error">
+                      {{ m.error }}
+                    </dd>
+                  </div>
+                </template>
               </dl>
             </ConsoleCard>
 
-            <ConsoleCard :title="t('console.practices.detail.zoom.bookingsTitle')" flush>
+            <ConsoleCard :title="t('console.practices.detail.meeting.bookingsTitle')" flush>
               <ConsoleTable
-                :columns="zoomColumns"
-                :rows="zoomBookings"
+                :columns="attendanceColumns"
+                :rows="attendanceBookings"
                 row-key="booking_id"
-                :label="t('console.practices.detail.zoom.bookingsLabel')"
+                :label="t('console.practices.detail.meeting.bookingsLabel')"
               >
                 <template #cell-status="{ row }">
                   <BookingStatusBadge :status="row.status" />
@@ -262,26 +273,28 @@
                 <template #cell-attendance_decided_via="{ row }">
                   {{ decidedViaLabel(row.attendance_decided_via) }}
                 </template>
-                <template #empty>{{ t('console.practices.detail.zoom.bookingsEmpty') }}</template>
+                <template #empty>{{
+                  t('console.practices.detail.meeting.bookingsEmpty')
+                }}</template>
               </ConsoleTable>
             </ConsoleCard>
 
             <ConsoleCard
               v-if="unmatched.length > 0"
-              :title="t('console.practices.detail.zoom.unmatchedTitle')"
+              :title="t('console.practices.detail.meeting.unmatchedTitle')"
               flush
             >
               <ConsoleTable
                 :columns="unmatchedColumns"
                 :rows="unmatched"
-                row-key="segment_id"
-                :label="t('console.practices.detail.zoom.unmatchedLabel')"
+                row-key="presence_id"
+                :label="t('console.practices.detail.meeting.unmatchedLabel')"
               >
-                <template #cell-user_email="{ row }">
-                  {{ row.user_email ?? t('console.practices.detail.zoom.unknownEmail') }}
+                <template #cell-contact_email="{ row }">
+                  {{ row.contact_email ?? t('console.practices.detail.meeting.unknownEmail') }}
                 </template>
-                <template #cell-join_time="{ row }">{{ whenOrDash(row.join_time) }}</template>
-                <template #cell-leave_time="{ row }">{{ whenOrDash(row.leave_time) }}</template>
+                <template #cell-joined_at="{ row }">{{ whenOrDash(row.joined_at) }}</template>
+                <template #cell-left_at="{ row }">{{ whenOrDash(row.left_at) }}</template>
                 <template #cell-duration_seconds="{ row }">
                   {{
                     row.duration_seconds === null
@@ -422,7 +435,7 @@ import {
 import type { ConsoleTone } from '@/utils/console/tone'
 import { formatCount } from '@/utils/format'
 import { useDirectionName } from '@/components/console/content/useDirectionName'
-import { ZOOM_MEETING_TONES, isZoomMeetingStatus } from '@/utils/zoomMeetingStatus'
+import { MEETING_TONES, isMeetingStatus } from '@/utils/meetingStatus'
 
 /** The colour of each outcome's count on its tile. */
 const TILE_TONES = {
@@ -442,7 +455,7 @@ const directionName = useDirectionName()
 const practiceId = routeParam(route, 'id')
 const { manages, maySeeMoney } = useConsoleAccess()
 
-type Tab = 'participants' | 'zoom' | 'reviews'
+type Tab = 'participants' | 'attendance' | 'reviews'
 const tab = ref<Tab>('participants')
 
 // Set while a draft is being deleted: a practice that is going is not read again.
@@ -463,29 +476,29 @@ const notFound = computed(
     practiceQuery.error.value.status === 404,
 )
 
-// The Zoom answer is loaded when its tab is opened and stays cached after.
+// The attendance is loaded when its tab is opened and stays cached after.
 const attendanceQuery = useQuery(() => ({
   ...adminPracticeAttendanceQuery(practiceId),
-  enabled: tab.value === 'zoom',
+  enabled: tab.value === 'attendance',
 }))
-const zoom = computed(() => attendanceQuery.data.value ?? null)
-const { failed: zoomFailed } = screenQueryState(attendanceQuery)
+const attendance = computed(() => attendanceQuery.data.value ?? null)
+const { failed: attendanceFailed } = screenQueryState(attendanceQuery)
 
 onFailedRequest(practiceQuery, (e) => {
   if (practiceQuery.data.value !== undefined)
     toast.error(extractApiError(e, t('console.practices.detail.loadFailed')))
 })
 
-// A failed refetch over Zoom data shown (a return to the app) is told too.
+// A failed refetch over attendance shown (a return to the app) is told too.
 onFailedRequest(attendanceQuery, (e) => {
   if (attendanceQuery.data.value !== undefined)
-    toast.error(extractApiError(e, t('console.practices.detail.zoom.loadFailed')))
+    toast.error(extractApiError(e, t('console.practices.detail.meeting.loadFailed')))
 })
 
 function retry(): void {
   void practiceQuery.refetch()
 }
-function retryZoom(): void {
+function retryAttendance(): void {
   void attendanceQuery.refetch()
 }
 
@@ -624,9 +637,9 @@ const tabOptions = computed<SegmentOption[]>(() => [
     // Every booking of the roster, cancelled ones too: the rows of the tab.
     label: `${t('console.practices.detail.tabs.participants')} · ${formatCount(roster.value.length)}`,
   },
-  // The Zoom attendance is the zoom option's: without it there is no tab.
-  ...(isOptionEnabled('zoom')
-    ? [{ value: 'zoom', label: t('console.practices.detail.tabs.zoom') }]
+  // The attendance is the calls' own: without the option there is no tab.
+  ...(isOptionEnabled('stream')
+    ? [{ value: 'attendance', label: t('console.practices.detail.tabs.meeting') }]
     : []),
   // Only a finished practice has reviews.
   ...(extras?.reviews.shown
@@ -705,32 +718,39 @@ async function changeKind(value: string): Promise<void> {
   }
 }
 
-// null: no ZoomMeeting row was ever made for the practice (backend router docstring).
-const meetingStatus = computed<{ label: string; tone: ConsoleTone }>(() => {
-  const status = zoom.value?.zoom_meeting_status
-  if (status == null)
-    return { label: t('console.practices.detail.zoom.status.none'), tone: 'muted' }
-  return {
-    label: labelOrRaw(status, isZoomMeetingStatus, (known) =>
-      t(`console.practices.detail.zoom.status.${known}`),
-    ),
-    tone: isZoomMeetingStatus(status) ? ZOOM_MEETING_TONES[status] : 'muted',
+/** One line per meeting; a practice that never asked for one has a line too. */
+const meetings = computed<
+  { key: number; label: string; tone: ConsoleTone; service: string | null; error: string | null }[]
+>(() => {
+  const all = attendance.value?.meetings ?? []
+  if (all.length === 0) {
+    const label = t('console.practices.detail.meeting.status.none')
+    return [{ key: 0, label, tone: 'muted', service: null, error: null }]
   }
+  return all.map((m) => ({
+    key: m.generation,
+    label: labelOrRaw(m.status, isMeetingStatus, (known) =>
+      t(`console.practices.detail.meeting.status.${known}`),
+    ),
+    tone: isMeetingStatus(m.status) ? MEETING_TONES[m.status] : 'muted',
+    service: m.connection,
+    error: m.last_sync_error,
+  }))
 })
 
-const zoomBookings = computed(() => (zoom.value?.bookings ?? []).map((b) => ({ ...b })))
-const unmatched = computed(() => (zoom.value?.unmatched ?? []).map((u) => ({ ...u })))
+const attendanceBookings = computed(() => (attendance.value?.bookings ?? []).map((b) => ({ ...b })))
+const unmatched = computed(() => (attendance.value?.unmatched ?? []).map((u) => ({ ...u })))
 
-// Under 1400 px the main column is too narrow for every Zoom column: the
+// Under 1400 px the main column is too narrow for every column of it: the
 // mechanism that decided a booking, and the leave time of a stray row, go.
 const { medium } = useConsoleWidth()
 
-const zoomColumns = computed<ConsoleTableColumn[]>(() => [
-  { key: 'user_name', label: t('console.practices.detail.zoom.columns.name') },
-  { key: 'status', label: t('console.practices.detail.zoom.columns.status'), width: 150 },
+const attendanceColumns = computed<ConsoleTableColumn[]>(() => [
+  { key: 'user_name', label: t('console.practices.detail.meeting.columns.name') },
+  { key: 'status', label: t('console.practices.detail.meeting.columns.status'), width: 150 },
   {
     key: 'minutes_present',
-    label: t('console.practices.detail.zoom.columns.minutes'),
+    label: t('console.practices.detail.meeting.columns.minutes'),
     width: 130,
   },
   ...(medium.value
@@ -738,45 +758,47 @@ const zoomColumns = computed<ConsoleTableColumn[]>(() => [
     : [
         {
           key: 'attendance_decided_via',
-          label: t('console.practices.detail.zoom.columns.via'),
+          label: t('console.practices.detail.meeting.columns.via'),
           width: 200,
         },
       ]),
 ])
 
 const unmatchedColumns = computed<ConsoleTableColumn[]>(() => [
-  { key: 'user_email', label: t('console.practices.detail.zoom.unmatchedColumns.email') },
+  { key: 'contact_email', label: t('console.practices.detail.meeting.unmatchedColumns.email') },
   {
-    key: 'join_time',
-    label: t('console.practices.detail.zoom.unmatchedColumns.joined'),
+    key: 'joined_at',
+    label: t('console.practices.detail.meeting.unmatchedColumns.joined'),
     width: 180,
   },
   ...(medium.value
     ? []
     : [
         {
-          key: 'leave_time',
-          label: t('console.practices.detail.zoom.unmatchedColumns.left'),
+          key: 'left_at',
+          label: t('console.practices.detail.meeting.unmatchedColumns.left'),
           width: 180,
         },
       ]),
   {
     key: 'duration_seconds',
-    label: t('console.practices.detail.zoom.unmatchedColumns.duration'),
+    label: t('console.practices.detail.meeting.unmatchedColumns.duration'),
     width: 100,
   },
 ])
 
-type DecidedVia = 'zoom_report' | 'legacy_proxy'
+type DecidedVia = 'service_report' | 'legacy_proxy'
 
 function isDecidedVia(via: string): via is DecidedVia {
-  return via === 'zoom_report' || via === 'legacy_proxy'
+  return via === 'service_report' || via === 'legacy_proxy'
 }
 
 // Null: nothing decided the booking yet; an unknown mechanism is shown as it came.
 function decidedViaLabel(via: string | null): string {
   if (via === null) return '—'
-  return labelOrRaw(via, isDecidedVia, (known) => t(`console.practices.detail.zoom.via.${known}`))
+  return labelOrRaw(via, isDecidedVia, (known) =>
+    t(`console.practices.detail.meeting.via.${known}`),
+  )
 }
 
 function whenOrDash(iso: string | null): string {

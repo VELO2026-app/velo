@@ -10,7 +10,7 @@
     - Nearest practices (i18n:user.screens.userDashboard.sections.upcoming)
                               -- live-aware list: the active session (if any) pinned
                               first, then up to 2 soonest upcoming (max 3), each
-                              with Zoom; Check-in hides while the session is
+                              with the way into its call; Check-in hides while the session is
                               live or already checked in (FE-47)
     - Your progress (i18n:user.screens.userDashboard.progress.title)
                               -- attended count + hours, from GET /bookings/me/stats
@@ -136,7 +136,7 @@
 
         <!-- Live-aware list (TASK-2): the active session (if any) is pinned first,
              then up to 2 soonest upcoming (max 3). Each card keeps its full markup
-             + per-card handlers (Zoom / check-in / live badge). -->
+             + per-card handlers (the call / check-in / live badge). -->
         <!-- A silent refresh that adds or drops a booking: rows fade in/out
              and the rest slide (velo-list), the block's height glides
              (VLoadingSwap revision). -->
@@ -162,28 +162,27 @@
             </PracticeListCard>
 
             <Banner
-              v-if="wentToZoom(b.practice)"
+              v-if="meetingMoved(b.practice)"
               class="dashboard__moved"
-              :title="t('user.screens.meetCall.end.moved.title')"
+              :title="t('user.screens.practiceMove.moved.title')"
             />
 
             <!-- Action buttons (outside the card, per Figma) -->
             <div class="dashboard__practice-actions">
               <!-- R1 (№263): honest state — a row that cannot be entered yet
                    disables the button rather than reading as broken.
-                   Standalone F4: the button opens no link any more -- it takes
-                   the person to the practice screen, where Zoom runs inside
-                   VELO (Meeting SDK). -->
+                   The button opens no link: it takes the person to the
+                   practice screen, where the call runs inside VELO. -->
               <VButton
-                v-if="zoomEnabled"
+                v-if="bookingEntryState(b) !== 'none'"
                 variant="secondary"
                 block
-                :disabled="bookingZoomEntryState(b) !== 'ready'"
-                @click="onZoomClick(b)"
+                :disabled="bookingEntryState(b) !== 'ready'"
+                @click="onEnter(b)"
               >
-                {{ bookingEntryLabel(b) }}
+                {{ t('user.screens.practiceLive.join') }}
               </VButton>
-              <!-- FE-163 (PM-22 p.8): zoom option off -- no button, a plain note. -->
+              <!-- FE-163 (PM-22 p.8): the practice has no call -- no button, a plain note. -->
               <p v-else class="dashboard__online-unavailable">
                 {{ t('common.onlineUnavailable') }}
               </p>
@@ -192,9 +191,9 @@
                    i18n:user.screens.userDashboard.liveBadge) or the booking
                    already
                    has a check-in -- a disabled button reads as broken here.
-                   When it drops out, Zoom becomes the row's only child and
+                   When it drops out, the call becomes the row's only child and
                    spans it (see :only-child in the styles) -- no empty column.
-                   Zoom's own availability rules are untouched. -->
+                   The call's own rules are untouched. -->
               <VButton
                 v-if="!isLive(b) && !b.has_checkin"
                 variant="primary"
@@ -208,24 +207,21 @@
                  from "still preparing" -- see PracticeLiveView's identical
                  badge for the full rationale. -->
             <VBadge
-              v-if="zoomEnabled && bookingZoomEntryState(b) === 'failed'"
+              v-if="bookingEntryState(b) === 'failed'"
               variant="error"
-              class="dashboard__zoom-note"
+              class="dashboard__entry-note"
             >
-              {{ t('user.screens.userDashboard.zoomFailed') }}
+              {{ t('user.screens.userDashboard.meetingFailed') }}
             </VBadge>
-            <!-- FE-91: the registrant's personal link will NOT come (retries
-                 exhausted / Zoom answered without one). The meeting exists --
-                 not 'failed' -- and nothing is preparing -- not "still preparing".
-                 The same predicate the practice screen renders as
-                 kind:'unavailable' (PracticeLiveView), so the two surfaces
-                 cannot disagree about the same registrant. -->
+            <!-- FE-91: the meeting exists and this person's way in will NOT come:
+                 neither 'failed' nor "still preparing". The practice screen
+                 says the same of the same booking (PracticeLiveView). -->
             <VBadge
-              v-else-if="zoomEnabled && bookingZoomEntryState(b) === 'unavailable'"
+              v-else-if="bookingEntryState(b) === 'unavailable'"
               variant="warning"
-              class="dashboard__zoom-note"
+              class="dashboard__entry-note"
             >
-              {{ t('user.screens.userDashboard.zoomUnavailable') }}
+              {{ t('user.screens.userDashboard.entryUnavailable') }}
             </VBadge>
           </div>
         </TransitionGroup>
@@ -289,7 +285,6 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { isOptionEnabled } from '@/platform/instance'
 import { onDocumentEvent, offDocumentEvent, isDocumentHidden } from '@/platform/dom'
 import { computed, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue'
 import { useNow } from '@/composables/useNow'
@@ -321,7 +316,7 @@ import { usePracticeWindows } from '@/composables/usePracticeWindows'
 import { isLiveNow, isFree } from '@/utils/bookingStatus'
 import { selectNearestBookings, selectActionableBookings } from '@/utils/nearestBookings'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
-import { bookingEntryLabel, bookingZoomEntryState, wentToZoom } from '@/utils/zoomEntryState'
+import { bookingEntryState, meetingMoved } from '@/utils/entryState'
 import type { BookingWithPracticeResponse } from '@/api/types'
 
 const router = useRouter()
@@ -359,12 +354,12 @@ const { showSkeleton: statsPending } = useLoadingHold(screenQueryState(statsQuer
  * Candidate rule (unchanged): a booking is a candidate while its practice has
  * NOT ended yet -- still confirmed, practice not completed/cancelled, and now is
  * before its END (start + duration_minutes). This keeps the card visible to a
- * booked user during the live session (Zoom / Check-in) and hides it the moment
+ * booked user during the live session (the call / Check-in) and hides it the moment
  * the practice is over. (This is "my session" -- distinct from the bookable
  * calendar feed, which hides a practice once it STARTS.)
  *
  * Selection (operator G): pin the active session (the single latest-started
- * in-progress booking) FIRST -- that's where Zoom / Check-in matter -- then the
+ * in-progress booking) FIRST -- that's where the call / Check-in matter -- then the
  * 2 soonest upcoming, so a genuinely-imminent booking is never hidden behind a
  * live one. Max 3 cards; nothing live `->` just the 2 soonest upcoming. The pure
  * selection lives in utils/nearestBookings (unit-tested); reacts to `now` so it
@@ -468,8 +463,8 @@ const checkinAlertTime = computed((): string => {
  * the template, and -- [FE-47] -- the Check-in button is NOT rendered at all
  * while the session is live or the booking's own has_checkin is true (it used
  * to merely disable on has_checkin; a dead disabled button reads as broken,
- * and the lone Zoom now spans the action row instead of leaving an empty
- * column). Zoom's availability rules are unchanged.
+ * and the lone way into the call now spans the action row instead of leaving an empty
+ * column). The rules of the call are unchanged.
  */
 function isLive(b: BookingWithPracticeResponse): boolean {
   return isLiveNow(b, now.value)
@@ -486,23 +481,20 @@ function practiceTitle(b: BookingWithPracticeResponse): string {
   return (b.practice.title ?? '').replace(/\s*\(эфир\)\s*$/, '')
 }
 
-/** Zoom option (FE-163): when off, no «Zoom» entry anywhere on this screen. */
-const zoomEnabled = isOptionEnabled('zoom')
-
 /**
- * Standalone F4: «Zoom» opens the practice screen, never a Zoom link -- Zoom
- * runs there, inside VELO. The screen asks the server for the entry itself.
+ * The way into the call opens the practice screen: the call runs there, inside
+ * VELO. The screen asks the server for the entry itself.
  */
-function onZoomClick(b: BookingWithPracticeResponse): void {
-  const state = bookingZoomEntryState(b)
+function onEnter(b: BookingWithPracticeResponse): void {
+  const state = bookingEntryState(b)
   if (state !== 'ready') {
     // Backstop only -- the button is disabled in this state (R1). FE-91: a
     // row whose link will never come must not be told "still preparing"
     // here either.
     toast.info(
       state === 'unavailable'
-        ? t('user.screens.userDashboard.zoomUnavailable')
-        : t('user.screens.userDashboard.zoomPreparing'),
+        ? t('user.screens.userDashboard.entryUnavailable')
+        : t('user.screens.userDashboard.entryPreparing'),
     )
     return
   }
@@ -511,7 +503,7 @@ function onZoomClick(b: BookingWithPracticeResponse): void {
 
 /**
  * Open a booking's practice. Routing uses the BACKEND status='live' (an actually
- * running session the master started → Practice-Live / Zoom entry); otherwise
+ * running session the master started → Practice-Live / the way into the call); otherwise
  * the practice detail. (The live BADGE, i18n:user.screens.userDashboard.liveBadge,
  * is client-time, so it can show while
  * routing still points to detail until the master starts the live session.)
@@ -779,7 +771,7 @@ onUnmounted(pause)
 }
 
 /* [FE-47] Check-in unmounts while the session is live or already checked
-   in -- Zoom then becomes the only child and must take the WHOLE row, not
+   in -- the call then becomes the only child and must take the WHOLE row, not
    hug one column next to an empty twin. */
 .dashboard__practice-actions > :only-child {
   grid-column: 1 / -1;
@@ -796,7 +788,7 @@ onUnmounted(pause)
   color: var(--velo-text-on-bg-muted);
 }
 
-.dashboard__zoom-note {
+.dashboard__entry-note {
   display: block;
   width: fit-content;
   /* FE-240: the long error wraps on a narrow screen instead of running past
@@ -807,9 +799,9 @@ onUnmounted(pause)
   text-align: center;
 }
 
-/* Zoom / Check-in buttons: their label size is the skin's (FE-376: core 14, the golden
+/* The call / Check-in buttons: their label size is the skin's (FE-376: core 14, the golden
    design 20, Goodo 15, its Button role), without changing the base VButton size variants.
-   The Zoom fill stays (FE-300). */
+   The fill of the call's button stays (FE-300). */
 .dashboard__practice-actions :deep(.v-btn) {
   font-size: var(--velo-dashboard-action-fs);
   /* The design's dashboard button is 53 high (the kit's md is 50). */

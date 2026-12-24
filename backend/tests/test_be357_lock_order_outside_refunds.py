@@ -18,7 +18,7 @@
 #     rows of the participants -- against a purchase by a participant of
 #     another practice of the master;
 #   - a curator creating a practice for a master or publishing his draft:
-#     the master's profile FOR SHARE, then his Zoom registrant row --
+#     the master's profile FOR SHARE, then the practice's own row --
 #     against a purchase by that master as a curator;
 #   - an offer of mastership: the candidate's profile FOR SHARE, then the
 #     offer referencing him -- the same purchase.
@@ -63,10 +63,10 @@ from app.modules.schools.models import (
     SchoolMemberKind,
 )
 from app.modules.schools.service import offer_school_master
+from app.modules.stream.models import PracticeMeeting
 from app.modules.users.models import User, UserRole
 from app.modules.withdrawals.models import Withdrawal
 from app.modules.withdrawals.service import create_withdrawal
-from app.modules.zoom.models import ZoomMeeting, ZoomRegistrant
 from tests.helpers import InstanceValues, auth_headers, full_cleanup_range, login_user
 from tests.school_race_harness import assert_no_deadlock, race
 
@@ -471,8 +471,9 @@ async def test_a_curator_acting_for_a_master_and_his_purchase_do_not_deadlock(
     member row, C's users row, C's profile FOR SHARE; C buys M's place in
     his own school and must wait at his row. purchase first: the purchase
     stops holding C's row; N's act must wait at it, before C's profile.
-    Profile first, the publication's Zoom registrant of C waited for the
-    purchase while the purchase waited for C's profile: 40P01."""
+    Profile first, the row referencing C -- the practice's own on a create,
+    its FK's KEY SHARE -- waits for the purchase while the purchase waits for
+    C's profile: 40P01."""
     c = world["c"]
     practice = await _curator_buys_in_his_school(client, world)
     writer = await _for_master_writer(client, world, kind)
@@ -496,20 +497,18 @@ async def test_a_curator_acting_for_a_master_and_his_purchase_do_not_deadlock(
             )
         ).scalar_one()
         assert published == 1
-        # C's registrant row of the publication's Zoom meeting -- the INSERT
-        # that met the purchase. The meeting's creation is best-effort (a
-        # savepoint): as the deadlock's victim it rolled back alone, and the
-        # practice went out with no registrant for its master.
-        registrants = (
+        # And the publication went through whole: its meeting is wanted. (His
+        # registration with a service was the row that met the purchase until
+        # BE-422; the worker writes it now, after the commit.)
+        wanted = (
             await s.execute(
                 select(func.count())
-                .select_from(ZoomRegistrant)
-                .join(ZoomMeeting, ZoomMeeting.id == ZoomRegistrant.zoom_meeting_id)
-                .join(Practice, Practice.id == ZoomMeeting.practice_id)
-                .where(Practice.master_id == c["id"], ZoomRegistrant.user_id == c["id"])
+                .select_from(PracticeMeeting)
+                .join(Practice, Practice.id == PracticeMeeting.practice_id)
+                .where(Practice.master_id == c["id"], Practice.status == "scheduled")
             )
         ).scalar_one()
-        assert registrants == 1
+        assert wanted == 1
 
 
 @pytest.mark.parametrize("first", ["writer", "purchase"])

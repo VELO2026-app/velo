@@ -125,23 +125,13 @@ class BookingWithPracticeResponse(BaseModel):
     # since: the id is a snapshot, not a reference.
     company_school_id: UUID | None
     practice: PracticeSummary
-    # T21-1 / Standalone F4: True when this booking's OWN Zoom registrant
-    # has an entry token -- the person can enter through the practice
-    # screen's Meeting SDK. No URL any more: nobody is sent to a Zoom link
-    # (zoom/service.py's registrant_entry_token is the predicate). These two
-    # endpoints (GET /me, GET /me/upcoming) are hard-scoped to
-    # Booking.user_id == the requesting user. False when the M-3 gate does
-    # not open (booking not confirmed/attended yet), or when
-    # create_registrant_for_booking hasn't succeeded yet (best-effort).
-    zoom_registrant_ready: bool = False
-    # BE-72: True when this booking's own registrant will not get an entry --
-    # zoom/service.py's link_unavailable_reason, the same predicate the
-    # practice screen's resolver answers kind='unavailable' from, so the list
-    # and the screen agree. Distinct from a null link alone, which also
-    # means "still being prepared". Behind the same M-3 gate as ready;
-    # False when the meeting is not active (PracticeSummary.
-    # zoom_meeting_status already says why).
-    zoom_registrant_link_unavailable: bool = False
+    # BE-422: whether THIS person can enter the practice's meeting, for the
+    # list's button. The values are PracticeResponse.entry_state's, without
+    # `no_place` (its master's to hear -- `failed` here). `pending` also while
+    # his registration with the service is on its way, or the booking is not
+    # confirmed; `unavailable` also when no registration will come (BE-72).
+    # Entering itself is the practice screen's: GET /practices/{id}/entry.
+    entry_state: Literal["ready", "pending", "failed", "unavailable", "none"]
 
     model_config = {"from_attributes": True}
 
@@ -152,15 +142,15 @@ class BookingRecordingResponse(BaseModel):
     Three states, deliberately not collapsed (owner-mandate: never conflate
     "we checked, nothing there" with "we couldn't check"):
       - available:   url is set, ready to open. Passcode already embedded
-                     (see zoom/service.py::get_meeting_recording_link) --
-                     the caller never sees a raw Zoom URL or a passcode.
-      - unavailable: Zoom has no recording for this meeting right now.
+                     --
+                     the caller never sees a passcode.
+      - unavailable: the service has no recording of this meeting right
+                     now.
                      Covers three cases we deliberately do NOT distinguish
                      (we store nothing, so we cannot and the user-facing
                      message is identical either way): never created, still
-                     processing, or already deleted by Zoom's own 7-day
-                     retention.
-      - error:       the Zoom call itself failed (network/auth/5xx). NOT
+                     processing, or already deleted by its own term.
+      - error:       the call to the service itself failed (network/auth/5xx). NOT
                      the same as unavailable -- this means we could not
                      check, not that we checked and found nothing.
 
@@ -281,12 +271,13 @@ class AttendanceResponse(BaseModel):
     no_show: int
     pending: int
     items: list[AttendanceItemResponse]
-    # E21 step G: size of the Zoom unmatched bucket, count only. Its raw rows
+    # E21 step G: the rows of the services' reports nobody of ours was
+    # recognized in, count only. The raw ones
     # are not shown to the master -- they can be anyone who joined by the
     # link, not a participant of his; admin/practices' attendance
     # endpoint has them. What he sees of his own participants is the items
     # above (email and companies under the setting of BE-397). 0 when
-    # there's no Zoom meeting at all.
+    # there was no meeting at all.
     unmatched_count: int = 0
 
 

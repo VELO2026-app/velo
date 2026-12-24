@@ -51,7 +51,7 @@ SCHOOL_INVITE = "school__"
 # BE-370: the master's one reusable link into his students ("students__" +
 # 43 = 53).
 STUDENT_INVITE = "students__"
-PRACTICE_ZOOM = "zoom__"
+PRACTICE_MEETING = "meeting__"
 # BE-368: the one-time link of a «Личная» (one_on_one) practice
 # ("personal__" + 43 = 53). Spent by the first signed-in person who opens
 # it in the app (practices/one_on_one_service.py open_link) -- never by
@@ -63,7 +63,7 @@ KINDS = (
     GROUP_INVITE,
     SCHOOL_INVITE,
     STUDENT_INVITE,
-    PRACTICE_ZOOM,
+    PRACTICE_MEETING,
     PERSONAL_INVITE,
 )
 

@@ -4,12 +4,12 @@
 // =============================================================================
 //
 // The master's dashboard at the computer workplace, drawn from the console's components. It owns no
-// data: the view hands it the figures, the nearest-practices state and the Zoom entry, and it
+// data: the view hands it the figures, the nearest-practices state and the way into the calls, and it
 // answers with events. Under test:
 //   1. The figures: the number and its change, no change for a zero figure (owner 2026-10-01), a
 //      dash until they arrive, a failed read in place of the tiles, the period switch.
 //   2. The nearest-practices card: a row per practice with what the phone's card showed, the
-//      actions in the row (a row opens the practice, its buttons do not), the Zoom states, and the
+//      actions in the row (a row opens the practice, its buttons do not), the states of the call, and the
 //      loading / failed / empty states with their buttons.
 // Time is not read here: every date is a literal in the practice's own zone.
 // =============================================================================
@@ -23,7 +23,7 @@ import MasterWebDashboard, {
   type MasterDashboardPeriod,
   type MasterDashboardPeriodOption,
   type MasterDashboardRow,
-  type MasterDashboardZoom,
+  type MasterDashboardEntry,
 } from '@/components/masterWeb/MasterWebDashboard.vue'
 import type { MasterStatsResponse, PracticeResponse } from '@/api/types'
 
@@ -98,11 +98,10 @@ const ROW_SERIES: MasterDashboardRow = {
   checkIns: null,
 }
 
-const ZOOM_READY: MasterDashboardZoom = {
-  enabled: true,
+const ENTRY_READY: MasterDashboardEntry = {
   retryingId: null,
   stateFor: () => 'ready',
-  labelFor: () => 'Zoom',
+  noteFor: () => null,
   offersMove: () => false,
 }
 
@@ -119,9 +118,9 @@ interface Handlers {
   onRetryPast: Spy
   onOpenPractice: Spy
   onCheckIns: Spy
-  onZoom: Spy
-  onRetryZoom: Spy
-  onMoveToZoom: Spy
+  onEnter: Spy
+  onRetryMeeting: Spy
+  onMoveMeeting: Spy
   onCreatePractice: Spy
   onOpenGroups: Spy
 }
@@ -133,7 +132,7 @@ interface Props {
   statsFailed: boolean
   statsError: string
   nearest: MasterDashboardNearest
-  zoom: MasterDashboardZoom
+  entry: MasterDashboardEntry
 }
 
 function mount(overrides: Partial<Props> = {}): Handlers {
@@ -144,7 +143,7 @@ function mount(overrides: Partial<Props> = {}): Handlers {
     statsFailed: false,
     statsError: 'Нет связи',
     nearest: { kind: 'list', rows: [ROW_FIRST, ROW_SECOND] },
-    zoom: ZOOM_READY,
+    entry: ENTRY_READY,
     ...overrides,
   }
   const handlers: Handlers = {
@@ -154,9 +153,9 @@ function mount(overrides: Partial<Props> = {}): Handlers {
     onRetryPast: vi.fn(),
     onOpenPractice: vi.fn(),
     onCheckIns: vi.fn(),
-    onZoom: vi.fn(),
-    onRetryZoom: vi.fn(),
-    onMoveToZoom: vi.fn(),
+    onEnter: vi.fn(),
+    onRetryMeeting: vi.fn(),
+    onMoveMeeting: vi.fn(),
     onCreatePractice: vi.fn(),
     onOpenGroups: vi.fn(),
   }
@@ -404,56 +403,58 @@ describe('the nearest practices', () => {
     expect(handlers.onOpenPractice).toHaveBeenCalledExactlyOnceWith(P_FIRST)
   })
 
-  describe('Zoom', () => {
+  describe('the call', () => {
     it('enters a ready meeting and holds the button while it is still being made', () => {
       const states: Record<string, 'ready' | 'pending'> = { p1: 'ready', p2: 'pending' }
       const handlers = mount({
-        zoom: { ...ZOOM_READY, stateFor: (p) => states[p.id] ?? 'ready' },
+        entry: { ...ENTRY_READY, stateFor: (p) => states[p.id] ?? 'ready' },
       })
 
       const [ready, pending] = Array.from(host?.querySelectorAll('button') ?? []).filter(
-        (b) => norm(b.textContent) === 'Zoom',
+        (b) => norm(b.textContent) === 'Начать',
       )
       expect(pending?.disabled).toBe(true)
       expect(ready?.disabled).toBe(false)
       ready?.click()
 
-      expect(handlers.onZoom).toHaveBeenCalledExactlyOnceWith(P_FIRST)
+      expect(handlers.onEnter).toHaveBeenCalledExactlyOnceWith(P_FIRST)
     })
 
-    const FAILED_P2 = (p: PracticeResponse): 'failed' | 'ready' =>
-      p.id === 'p2' ? 'failed' : 'ready'
+    const FAILED_P2 = (p: PracticeResponse): 'retry' | 'ready' =>
+      p.id === 'p2' ? 'retry' : 'ready'
+    const FAILED_NOTE = (p: PracticeResponse): string | null =>
+      p.id === 'p2' ? 'Не удалось создать встречу' : null
 
-    it("names a failed meeting in its row and swaps that row's «Zoom» for a retry", () => {
-      mount({ zoom: { ...ZOOM_READY, enabled: true, retryingId: null, stateFor: FAILED_P2 } })
+    it("names a failed meeting in its row and swaps that row's button for a retry", () => {
+      mount({ entry: { ...ENTRY_READY, stateFor: FAILED_P2, noteFor: FAILED_NOTE } })
 
-      expect(norm(rows()[1]?.textContent)).toContain('Не удалось создать встречу Zoom')
+      expect(norm(rows()[1]?.textContent)).toContain('Не удалось создать встречу')
       const labels = (row: HTMLElement | undefined): string[] =>
         Array.from(row?.querySelectorAll('button') ?? []).map((b) => norm(b.textContent))
       expect(labels(rows()[1])).toEqual(['Повторить', 'Check-ins'])
-      // The other row keeps its «Zoom».
-      expect(labels(rows()[0])).toEqual(['Zoom', 'Check-ins'])
+      // The other row keeps its button.
+      expect(labels(rows()[0])).toEqual(['Начать', 'Check-ins'])
     })
 
     it('retries the meeting of the row it stands in', () => {
       const handlers = mount({
-        zoom: { ...ZOOM_READY, enabled: true, retryingId: null, stateFor: FAILED_P2 },
+        entry: { ...ENTRY_READY, stateFor: FAILED_P2, noteFor: FAILED_NOTE },
       })
 
       mustButton('Повторить').click()
 
-      expect(handlers.onRetryZoom).toHaveBeenCalledExactlyOnceWith(P_SECOND)
+      expect(handlers.onRetryMeeting).toHaveBeenCalledExactlyOnceWith(P_SECOND)
     })
 
     it('holds the retry while it runs', () => {
-      mount({ zoom: { ...ZOOM_READY, enabled: true, retryingId: 'p2', stateFor: FAILED_P2 } })
+      mount({ entry: { ...ENTRY_READY, retryingId: 'p2', stateFor: FAILED_P2 } })
 
       expect(mustButton('Повторить').disabled).toBe(true)
     })
 
     it('offers the move beside the way in of the row whose call did not open (FE-505)', () => {
       const handlers = mount({
-        zoom: { ...ZOOM_READY, labelFor: () => 'Начать', offersMove: (p) => p.id === 'p2' },
+        entry: { ...ENTRY_READY, offersMove: (p) => p.id === 'p2' },
       })
 
       const buttons = (row: HTMLElement | undefined) =>
@@ -463,13 +464,13 @@ describe('the nearest practices', () => {
       expect(norm(buttons(rows()[1])[0]?.textContent)).toBe('Начать')
       buttons(rows()[1])[1]?.click()
 
-      expect(handlers.onMoveToZoom).toHaveBeenCalledExactlyOnceWith(P_SECOND)
+      expect(handlers.onMoveMeeting).toHaveBeenCalledExactlyOnceWith(P_SECOND)
     })
 
-    it('has neither Zoom nor a retry when the option is off', () => {
-      mount({ zoom: { ...ZOOM_READY, enabled: false, retryingId: null, stateFor: () => 'failed' } })
+    it('has neither the call nor a retry when the practice has none', () => {
+      mount({ entry: { ...ENTRY_READY, stateFor: () => 'none' } })
 
-      expect(button('Zoom')).toBeUndefined()
+      expect(button('Начать')).toBeUndefined()
       expect(button('Повторить')).toBeUndefined()
       expect(button('Check-ins')).toBeDefined()
     })

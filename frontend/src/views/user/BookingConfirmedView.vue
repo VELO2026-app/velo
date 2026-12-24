@@ -3,10 +3,9 @@
 
   Full-screen confirmation shown AFTER a successful booking. Figma 541:2120:
     - Success card: celebration icon (IconSuccess) in a teal circle, the
-      title (i18n:user.screens.bookingConfirmed.title) and the static Zoom
-      note (i18n:user.screens.bookingConfirmed.zoomNote) (Standalone F4
-      replaced the old "Zoom link ten minutes before the start" line -- no
-      link is sent any more, Zoom runs inside the app).
+      title (i18n:user.screens.bookingConfirmed.title) and the static
+      note (i18n:user.screens.bookingConfirmed.callNote): the call runs inside
+      the app, no link is sent.
     - The request textarea
       (i18n:user.screens.bookingConfirmed.request.placeholder) + teal info
       banner. REAL since the chat landed (TD-ASK-MASTER retired): the send
@@ -55,8 +54,8 @@
           <IconSuccess :size="56" />
         </span>
         <h1 class="booking-confirmed__title">{{ t('user.screens.bookingConfirmed.title') }}</h1>
-        <p v-if="isOptionEnabled('zoom')" class="booking-confirmed__text">
-          {{ t('user.screens.bookingConfirmed.zoomNote') }}
+        <p v-if="isOptionEnabled('stream')" class="booking-confirmed__text">
+          {{ t('user.screens.bookingConfirmed.callNote') }}
         </p>
       </VCard>
 

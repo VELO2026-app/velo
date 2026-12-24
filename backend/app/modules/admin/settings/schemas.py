@@ -21,7 +21,7 @@
 # FLAGS: the yes/no values (BE-397). A boolean has no bounds, so no CHECK and
 # no entry in BOUNDS; the PATCH takes true or false and nothing else.
 # =============================================================================
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
@@ -96,16 +96,9 @@ PAIRS: tuple[tuple[str, str, bool], ...] = (
     ("practice_time_day_start_hour", "practice_time_evening_start_hour", False),
 )
 
-# Values the GET shows and the PATCH does not change: each has its own route
-# (BE-372: the start of the meetings' platforms list,
-# admin/settings/meeting_platform.py -- its change can move the scheduled
-# practices too).
-READ_ONLY: tuple[str, ...] = ("meeting_platform_start",)
-
 # Every value of the settings, in the order of the response.
 NAMES: tuple[str, ...] = (
     *BOUNDS.keys(), "promo_allowed_discounts", "support_language", *FLAGS,
-    *READ_ONLY,
 )
 
 _STRICT = ConfigDict(extra="forbid", strict=True)
@@ -146,7 +139,6 @@ def _response_fields() -> dict[str, Any]:
     fields["support_language"] = (str, ...)
     for name in FLAGS:
         fields[name] = (bool, ...)
-    fields["meeting_platform_start"] = (Literal["meet", "zoom"], ...)
     return fields
 
 
@@ -198,33 +190,3 @@ class AppSettings(BaseModel):
     education_document_required: bool
     late_master_change_requires_reason: bool
     cancellation_deadline_hours: int
-
-
-class ScheduledByPlatform(BaseModel):
-    """How many scheduled, not started practices each platform holds now --
-    the ones an admin's move could send to the other (moved to Zoom by
-    their psychologist left out: no way back)."""
-
-    meet: int
-    zoom: int
-
-
-class MeetingPlatformState(BaseModel):
-    """GET and PUT /admin/settings/meeting-platform (BE-372): the start of
-    the list "meet, then Zoom", the scheduled practices of each platform,
-    and the practices still waiting for an admin's move."""
-
-    start: Literal["meet", "zoom"]
-    scheduled: ScheduledByPlatform
-    transferring: int
-
-
-class MeetingPlatformChange(BaseModel):
-    """PUT /admin/settings/meeting-platform: the new start, and whether the
-    scheduled practices on the other platform go too. scope may be left out
-    only when none is scheduled there."""
-
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-    start: Literal["meet", "zoom"]
-    scope: Literal["new", "new_and_scheduled"] | None = None

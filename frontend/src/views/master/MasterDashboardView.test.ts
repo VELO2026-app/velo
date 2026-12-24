@@ -92,7 +92,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createTestI18n } from '@/locales/testing'
 import { declarationsOf } from '@/styles/declarationsOf.test.fixture'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
@@ -105,7 +105,8 @@ import * as practicesApi from '@/api/practices'
 import * as notificationsApi from '@/api/notifications'
 import { ApiResponseError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
-import { useMeetOutageStore } from '@/stores/meetOutage'
+import { applyInstanceConfig } from '@/platform/instance'
+import { useCallOutageStore } from '@/stores/callOutage'
 import { masterWebFrame } from '@/utils/masterWeb'
 import type {
   PracticeResponse,
@@ -123,14 +124,11 @@ vi.mock('@/api/users')
 // T-26 (PROMPT №704): the bell badge's seam.
 vi.mock('@/api/notifications')
 
-// PROMPT №565: "Zoom", for kind==='personal', now goes through the same
-// ticket flow the old Start button used before the two buttons merged -- only
-// retryZoomMeeting is a network call worth mocking; the rest of the module
-// stays real. (Standalone F4: the start-ticket pair that sat here is gone
-// with its flow -- the Zoom button routes to the practice screen.)
+// The retry and the move are the network calls worth mocking; the rest of the
+// module stays real.
 vi.mock('@/api/practices', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/api/practices')>()
-  return { ...actual, retryZoomMeeting: vi.fn(), moveToZoom: vi.fn() }
+  return { ...actual, retryMeeting: vi.fn(), moveMeeting: vi.fn() }
 })
 
 const push = vi.fn()
@@ -145,7 +143,7 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ info: toastInfo, success: toastSuccess, error: toastError }),
 }))
 
-// The Zoom button routes through the platform abstraction (.vue:339-345), not
+// The button of the call routes through the platform abstraction (.vue:339-345), not
 // window.open -- mocking the seam the screen imports (velo-idiom §4). `name` is
 // here because the REAL auth store imports this module too (stores/auth.ts:19).
 //
@@ -213,6 +211,7 @@ function practice(id: string, overrides: Partial<PracticeResponse> = {}): Practi
     currency: 'EUR',
     created_at: '2026-07-01T00:00:00Z',
     updated_at: null,
+    entry_state: 'pending',
     ...overrides,
   }
 }
@@ -521,7 +520,7 @@ function sectionTitles(): string[] {
   )
 }
 
-/** The zero-state CTA (.vue:89-96). Matched on exact text so the Zoom / Check-ins
+/** The zero-state CTA (.vue:89-96). Matched on exact text so the call / Check-ins
  *  card actions can never be mistaken for it. */
 function createCta(): HTMLButtonElement | undefined {
   return Array.from(host?.querySelectorAll<HTMLButtonElement>('button.v-btn') ?? []).find(
@@ -573,7 +572,7 @@ beforeEach(() => {
   toastError.mockReset()
   toastSuccess.mockReset()
   platformState.openLink.mockReset()
-  vi.mocked(practicesApi.retryZoomMeeting).mockReset()
+  vi.mocked(practicesApi.retryMeeting).mockReset()
 })
 
 afterEach(() => {
@@ -1324,7 +1323,7 @@ describe('MasterDashboardView', () => {
       const list = nearest.children[1] as HTMLElement
       expect(list.className.trim()).toBe('velo-items velo-items--column')
       expect(Array.from(list.children)).toEqual(blocks())
-      // A practice block is a column of its own: card, actions, and the failed-Zoom note.
+      // A practice block is a column of its own: card, actions, and the note on the call.
       for (const block of blocks()) {
         expect(block.classList.contains('velo-items--column')).toBe(true)
       }
@@ -1424,36 +1423,35 @@ describe('MasterDashboardView', () => {
   })
 
   // ===========================================================================
-  describe('Zoom', () => {
-    it('T21-1: with no link on either rung, the Zoom button is disabled (not just a nudge on click)', async () => {
+  describe('the call', () => {
+    it('T21-1: while the meeting is being made the button is disabled (not just a nudge on click)', async () => {
       mount()
       await flush()
 
-      // blocks()[1] carries no host registrant link (T21-1
+      // blocks()[1] has its meeting still being made (T21-1
       // PROMPT №541 supersedes the old "click a live button, get a toast"
       // behaviour -- the button itself is now disabled, same posture as the
       // user-facing screens).
-      const zoomBtn = actionIn(blockAt(1), 'Zoom')
-      expect(zoomBtn?.disabled).toBe(true)
+      const startBtn = actionIn(blockAt(1), 'Начать')
+      expect(startBtn?.disabled).toBe(true)
     })
 
     // Standalone F4: these four tests pinned the start-ticket flow -- ticket
     // request, the backend redirect URL, its fail-closed env check, and the
-    // in-flight lock. That flow is removed: «Zoom» now opens the master's
-    // practice screen, where the meeting starts INSIDE VELO (Meeting SDK, as
-    // host); the server decides there. What stays true and is pinned here:
-    // the button is enabled exactly when the meeting is ACTIVE, it goes to
+    // in-flight lock. That flow is removed: the button opens the master's
+    // practice screen, where the meeting starts INSIDE VELO; the server decides there. What stays true and is pinned here:
+    // the button is enabled exactly when the server says ready, it goes to
     // the master zone's practice screen, and it never opens a link.
-    it('F4: an ACTIVE meeting -- «Zoom» opens the master practice screen, never a link', async () => {
+    it('F4: a meeting that is ready -- «Начать» opens the master practice screen, never a link', async () => {
       vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
-        page([practice('active1', { title: 'Активная', zoom_meeting_status: 'active' })]),
+        page([practice('active1', { title: 'Активная', entry_state: 'ready' })]),
       )
       mount()
       await flush()
 
-      const zoomBtn = actionIn(blockAt(0), 'Zoom')
-      expect(zoomBtn?.disabled).toBe(false)
-      zoomBtn?.click()
+      const startBtn = actionIn(blockAt(0), 'Начать')
+      expect(startBtn?.disabled).toBe(false)
+      startBtn?.click()
       await flush()
 
       expect(push).toHaveBeenCalledWith({
@@ -1462,19 +1460,19 @@ describe('MasterDashboardView', () => {
       })
     })
 
-    it('F4: a meeting that is not ACTIVE -- «Zoom» disabled, nothing opened', async () => {
+    it('a meeting with no way in -- «Начать» disabled, and said so', async () => {
       vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
-        page([practice('deleted1', { zoom_meeting_status: 'deleted' })]),
+        page([practice('gone1', { entry_state: 'unavailable' })]),
       )
       mount()
       await flush()
 
-      const zoomBtn = actionIn(blockAt(0), 'Zoom')
-      expect(zoomBtn?.disabled).toBe(true)
+      const startBtn = actionIn(blockAt(0), 'Начать')
+      expect(startBtn?.disabled).toBe(true)
     })
 
-    describe('on meet (FE-505)', () => {
-      const ACTION = 'user.screens.meetCall.move.action'
+    describe('a call that did not open (FE-505)', () => {
+      const ACTION = 'user.screens.practiceMove.action'
       const offer = (): HTMLButtonElement | undefined =>
         Array.from(blockAt(0).querySelectorAll('button')).find(
           (b) => b.textContent?.trim() === ACTION,
@@ -1482,7 +1480,13 @@ describe('MasterDashboardView', () => {
 
       it('«Начать» opens the live screen; no move while nothing went wrong', async () => {
         vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
-          page([practice('meet1', { meeting_platform: 'meet' })]),
+          page([
+            practice('meet1', {
+              entry_state: 'ready',
+              meeting_generation: 1,
+              meeting_can_move: true,
+            }),
+          ]),
         )
         mount()
         await flush()
@@ -1497,23 +1501,29 @@ describe('MasterDashboardView', () => {
 
       it('its call did not open: moved from the card, then on to the live screen', async () => {
         vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
-          page([practice('meet1', { meeting_platform: 'meet' })]),
+          page([
+            practice('meet1', {
+              entry_state: 'ready',
+              meeting_generation: 1,
+              meeting_can_move: true,
+            }),
+          ]),
         )
-        vi.mocked(practicesApi.moveToZoom).mockResolvedValue({ kind: 'host', platform: 'zoom' })
-        useMeetOutageStore().remember('meet1')
+        vi.mocked(practicesApi.moveMeeting).mockResolvedValue({ kind: 'host', connector: 'next' })
+        useCallOutageStore().remember('meet1')
         mount()
         await flush()
-        expect(blockAt(0).textContent).toContain('user.screens.meetCall.end.unavailable.title')
+        expect(blockAt(0).textContent).toContain('user.screens.practiceMove.lostTitle')
 
         offer()?.click()
         await flush()
         expect(push).not.toHaveBeenCalled()
         document
-          .querySelector<HTMLElement>('[data-testid="move-to-zoom"] button:last-of-type')
+          .querySelector<HTMLElement>('[data-testid="move-meeting"] button:last-of-type')
           ?.click()
         await flush()
 
-        expect(practicesApi.moveToZoom).toHaveBeenCalledExactlyOnceWith('meet1')
+        expect(practicesApi.moveMeeting).toHaveBeenCalledExactlyOnceWith('meet1', 1)
         expect(push).toHaveBeenCalledWith({
           name: 'master-practice-live',
           params: { practiceId: 'meet1' },
@@ -1521,59 +1531,63 @@ describe('MasterDashboardView', () => {
         expect(offer()).toBeUndefined()
       })
 
-      it('in Zoom already: the old outage offers nothing', async () => {
+      it('moved already, nowhere further to go: the old outage offers nothing', async () => {
         vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
-          page([practice('meet1', { meeting_platform: 'zoom', zoom_meeting_status: 'active' })]),
+          page([
+            practice('meet1', {
+              entry_state: 'ready',
+              meeting_generation: 2,
+              meeting_can_move: false,
+            }),
+          ]),
         )
-        useMeetOutageStore().remember('meet1')
+        useCallOutageStore().remember('meet1')
         mount()
         await flush()
 
         expect(offer()).toBeUndefined()
-        expect(actionIn(blockAt(0), 'Zoom')?.disabled).toBe(false)
+        expect(actionIn(blockAt(0), 'Начать')?.disabled).toBe(false)
       })
     })
 
     // =========================================================================
-    // A4 V2 (PROMPT №572): create_failed replaces "Zoom" with the retry
-    // label (i18n:common.retry).
+    // A4 V2 (PROMPT №572): a meeting that was not made turns the button into
+    // the retry (i18n:common.retry).
     // Before this, create_failed and pending_creation both rendered the
-    // identical disabled "Zoom" button -- indistinguishable to the master,
+    // identical disabled button -- indistinguishable to the master,
     // and no way to act on the permanent one.
     // =========================================================================
-    describe('create_failed: "Повторить" (A4 V2, PROMPT №572)', () => {
-      it('shows "Повторить" instead of "Zoom", plus the honest failed badge', async () => {
+    describe('failed: "Повторить" (A4 V2, PROMPT №572)', () => {
+      it('shows "Повторить" instead of "Начать", plus the honest failed badge', async () => {
         vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
-          page([practice('failed1', { zoom_meeting_status: 'create_failed' })]),
+          page([practice('failed1', { entry_state: 'failed' })]),
         )
         mount()
         await flush()
 
-        expect(actionIn(blockAt(0), 'Zoom')).toBeUndefined()
+        expect(actionIn(blockAt(0), 'Начать')).toBeUndefined()
         expect(actionIn(blockAt(0), 'Повторить')).toBeDefined()
-        expect(host?.textContent).toContain('Не удалось создать встречу Zoom')
+        expect(host?.textContent).toContain('Не удалось создать встречу')
       })
 
-      it('pending_creation (still queued) keeps the disabled "Zoom" button -- no "Повторить"', async () => {
-        // The discriminator: pending_creation must NOT get the retry button.
+      it('pending (still queued) keeps the disabled "Начать" button -- no "Повторить"', async () => {
+        // The discriminator: pending must NOT get the retry button.
         vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
-          page([practice('pending1', { zoom_meeting_status: 'pending_creation' })]),
+          page([practice('pending1', { entry_state: 'pending' })]),
         )
         mount()
         await flush()
 
         expect(actionIn(blockAt(0), 'Повторить')).toBeUndefined()
-        expect(actionIn(blockAt(0), 'Zoom')?.disabled).toBe(true)
+        expect(actionIn(blockAt(0), 'Начать')?.disabled).toBe(true)
       })
 
-      it('a successful retry toasts success and refreshes the list', async () => {
+      it('a retry that was taken says so and refreshes the list', async () => {
         vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
-          page([
-            practice('failed1', { title: 'Провалившаяся', zoom_meeting_status: 'create_failed' }),
-          ]),
+          page([practice('failed1', { title: 'Провалившаяся', entry_state: 'failed' })]),
         )
-        vi.mocked(practicesApi.retryZoomMeeting).mockResolvedValue(
-          practice('failed1', { title: 'Провалившаяся', zoom_meeting_status: 'active' }),
+        vi.mocked(practicesApi.retryMeeting).mockResolvedValue(
+          practice('failed1', { title: 'Провалившаяся', entry_state: 'ready' }),
         )
         mount()
         await flush()
@@ -1582,43 +1596,73 @@ describe('MasterDashboardView', () => {
         actionIn(blockAt(0), 'Повторить')?.click()
         await flush()
 
-        expect(practicesApi.retryZoomMeeting).toHaveBeenCalledWith('failed1')
-        expect(toastSuccess).toHaveBeenCalledWith('Встреча Zoom создана')
+        expect(practicesApi.retryMeeting).toHaveBeenCalledWith('failed1')
+        expect(toastSuccess).toHaveBeenCalledWith('Создаём встречу')
         expect(toastError).not.toHaveBeenCalled()
         // myPracticesChanged() re-fetches the lists -- proof the list
         // was actually invalidated, not just the toast fired.
         expect(vi.mocked(mastersApi.getMyPractices).mock.calls.length).toBeGreaterThan(callsBefore)
       })
 
-      it('a retry that fails AGAIN reports it honestly -- the endpoint resolves 200 either way', async () => {
-        // attempt_zoom_meeting_create never raises (backend "never blocks"
-        // contract) -- the endpoint itself returns 200 whether Zoom's own
-        // attempt succeeded or not, so success/failure must be read off the
-        // RETURNED zoom_meeting_status, not off a thrown error.
+      // Until BE-422 the retry made the meeting before it answered, and a second
+      // failure was read off the answer. It is made in the background now: a
+      // refusal of the request is what there is to tell.
+      it('a retry that is refused is told, by why', async () => {
         vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
-          page([practice('failed1', { zoom_meeting_status: 'create_failed' })]),
+          page([practice('failed1', { entry_state: 'failed' })]),
         )
-        vi.mocked(practicesApi.retryZoomMeeting).mockResolvedValue(
-          practice('failed1', { zoom_meeting_status: 'create_failed' }),
-        )
+        vi.mocked(practicesApi.retryMeeting)
+          .mockRejectedValueOnce(new ApiResponseError(400, 'made', 'meeting_not_failed'))
+          .mockRejectedValueOnce(new Error('offline'))
         mount()
         await flush()
 
         actionIn(blockAt(0), 'Повторить')?.click()
         await flush()
+        expect(toastInfo).toHaveBeenCalledWith('Статус встречи уже обновился')
+        await vi.waitFor(() => expect(actionIn(blockAt(0), 'Повторить')?.disabled).toBe(false))
 
-        expect(toastError).toHaveBeenCalledWith(
-          'Всё ещё не удалось создать встречу. Попробуйте позже',
-        )
+        actionIn(blockAt(0), 'Повторить')?.click()
+        await flush()
+        expect(toastError).toHaveBeenCalledExactlyOnceWith('Не удалось повторить попытку')
         expect(toastSuccess).not.toHaveBeenCalled()
+      })
+
+      it('no place at any service: said in its own words, with the same retry', async () => {
+        vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
+          page([practice('full1', { entry_state: 'no_place' })]),
+        )
+        mount()
+        await flush()
+
+        expect(actionIn(blockAt(0), 'Повторить')).toBeDefined()
+        expect(blockAt(0).textContent).toContain('masterScreens.masterDashboard.meetingNoPlace')
+        expect(blockAt(0).textContent).not.toContain('Не удалось создать встречу')
+      })
+
+      it.each([
+        ['on', 'true', true],
+        ['off', 'false', false],
+      ])('a practice with no meeting, the calls %s: asked for or not', async (_l, stream, asks) => {
+        applyInstanceConfig({ options: { stream } })
+        onTestFinished(() => applyInstanceConfig(null))
+        vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
+          page([practice('bare1', { entry_state: 'none' })]),
+        )
+        mount()
+        await flush()
+
+        expect(actionIn(blockAt(0), 'Повторить') !== undefined).toBe(asks)
+        expect(actionIn(blockAt(0), 'Начать')).toBeUndefined()
+        expect(actionIn(blockAt(0), 'Check-ins')).toBeDefined()
       })
 
       it('the button is disabled while a retry is in flight, and does not double-submit', async () => {
         vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
-          page([practice('failed1', { zoom_meeting_status: 'create_failed' })]),
+          page([practice('failed1', { entry_state: 'failed' })]),
         )
         let resolveRetry!: (v: PracticeResponse) => void
-        vi.mocked(practicesApi.retryZoomMeeting).mockReturnValue(
+        vi.mocked(practicesApi.retryMeeting).mockReturnValue(
           new Promise((resolve) => {
             resolveRetry = resolve
           }),
@@ -1633,27 +1677,11 @@ describe('MasterDashboardView', () => {
         btn?.click()
         await nextTick()
 
-        expect(practicesApi.retryZoomMeeting).toHaveBeenCalledTimes(1)
+        expect(practicesApi.retryMeeting).toHaveBeenCalledTimes(1)
 
-        resolveRetry(practice('failed1', { zoom_meeting_status: 'active' }))
+        resolveRetry(practice('failed1', { entry_state: 'ready' }))
         await flush()
       })
-    })
-
-    // Standalone F4: this test fed a non-https zoom_host_join_url and pinned
-    // that resolveZoomLink's https guard disabled the button -- right while a
-    // master's link was opened. The field and the guard are gone (no link is
-    // opened anywhere); the button now follows the meeting's own state, and
-    // an unknown status degrades the same honest way.
-    it('an unknown meeting status degrades to a disabled button, nothing opened', async () => {
-      vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
-        page([practice('odd', { title: 'Странный статус', zoom_meeting_status: 'something_new' })]),
-      )
-      mount()
-      await flush()
-
-      const zoomBtn = actionIn(blockAt(0), 'Zoom')
-      expect(zoomBtn?.disabled).toBe(true)
     })
   })
 
@@ -1950,27 +1978,27 @@ describe('MasterDashboardView at the computer workplace', () => {
       expect(push).toHaveBeenLastCalledWith({ name: 'master-groups' })
     })
 
-    it('enters an active meeting through «Zoom» and retries a failed one', async () => {
-      vi.mocked(practicesApi.retryZoomMeeting).mockResolvedValue(
-        practice('failed1', { zoom_meeting_status: 'active' }),
+    it('enters a ready meeting through «Начать» and retries a failed one', async () => {
+      vi.mocked(practicesApi.retryMeeting).mockResolvedValue(
+        practice('failed1', { entry_state: 'ready' }),
       )
       vi.mocked(mastersApi.getMyPractices).mockResolvedValue(
         page([
           practice('active1', {
             title: 'Активная',
             scheduled_at: '2026-07-21T07:00:00Z',
-            zoom_meeting_status: 'active',
+            entry_state: 'ready',
           }),
           practice('failed1', {
             title: 'Сорвавшаяся',
             scheduled_at: '2026-07-22T07:00:00Z',
-            zoom_meeting_status: 'create_failed',
+            entry_state: 'failed',
           }),
         ]),
       )
       await mountWeb()
 
-      webButton(webRows()[0], 'Zoom')?.click()
+      webButton(webRows()[0], 'Начать')?.click()
       expect(push).toHaveBeenLastCalledWith({
         name: 'master-practice-live',
         params: { practiceId: 'active1' },
@@ -1978,7 +2006,7 @@ describe('MasterDashboardView at the computer workplace', () => {
 
       webButton(webRows()[1], 'Повторить')?.click()
       await flush()
-      expect(practicesApi.retryZoomMeeting).toHaveBeenCalledExactlyOnceWith('failed1')
+      expect(practicesApi.retryMeeting).toHaveBeenCalledExactlyOnceWith('failed1')
     })
 
     it('offers to create a practice when none is coming, and says whether this master is new', async () => {

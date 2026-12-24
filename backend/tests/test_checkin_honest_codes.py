@@ -12,7 +12,7 @@
 #   CONFIRMED, window open                             -> 200; again -> 409
 #
 # ATTENDED / NO_SHOW are only ever written after the start (autofinalize at
-# scheduled end, the Zoom report on COMPLETED practices), so they are built
+# scheduled end, a service's report on COMPLETED practices), so they are built
 # here on started practices only -- the reachable form.
 #
 # telegram_id band: 89100-89139.

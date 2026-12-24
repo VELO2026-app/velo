@@ -4,8 +4,8 @@
   Full-screen post-practice feedback form.
   Uses FormShell for shared layout/CSS. Only rating-specific logic stays here.
 
-  Standalone F4: the Meeting SDK's leaveUrl lands a student here the moment
-  he leaves the practice -- before Zoom's report has confirmed he was there.
+  A student lands here the moment he leaves the call -- before the service's
+  report has confirmed he was there.
   The backend accepts a feedback only for an ATTENDED booking (upsert_feedback,
   diary/service.py), so a form shown then would only end in an error. The
   screen says what is true instead (feedbackGate below):

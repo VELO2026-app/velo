@@ -7,7 +7,7 @@
 # BAND PROVENANCE. On 2026-11-29 72000-72019 lay inside the free window
 # 71400-72769 of free_windows() over ALLOWED_SPACE.
 #
-# What is pinned (migration be265a1b2c3d, User.email):
+# What is pinned (User.email):
 #   1. The schema, read from pg_catalog: the three constraints by name and
 #      the trigger function watching the column.
 #   2. What the schema refuses: a second account with the address taken, a
@@ -15,44 +15,29 @@
 #      time without an address) -- an unconfirmed address has no place.
 #   3. The trigger: the column raises the version; the confirmation time
 #      alone and the old place, credentials->'email', do not.
-#   4. The revision's data step on rows of the old shape: the key gone
-#      from every row, the version risen exactly where it was -- the order
-#      the revision exists for (its docstring).
-#   5. The readers: the comms snapshot and Zoom take the column, never a
+#   4. The readers: the comms snapshot and a meeting take the column, never a
 #      key left in credentials.
 # PATCH /users/me ignoring `email` is pinned in test_users.py.
 # =============================================================================
 
-import importlib.util
 from collections.abc import AsyncGenerator
-from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from httpx import AsyncClient
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_engine, get_session_factory
+from app.core.database import get_session_factory
 from app.core.events.models import OutboxEvent
 from app.core.events.service import EVENT_USER_UPSERTED
+from app.modules.stream.people import address_of
 from app.modules.users.models import User
-from app.modules.zoom.service import _registration_email_for
 from tests.helpers import full_cleanup_range, login_user, sent_data
 
 _TID_MIN = 72000
 _TID_MAX = 72019
-
-_REVISION = (
-    Path(__file__).resolve().parent.parent
-    / "migrations"
-    / "versions"
-    / "2026_11_29_be265a1b2c3d_users_email.py"
-)
-
 
 @pytest.fixture(autouse=True)
 async def cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
@@ -286,85 +271,7 @@ async def test_what_raises_the_snapshot_version(
 
 
 # ===========================================================================
-# 4. The revision's data step
-# ===========================================================================
-
-
-def _revision_module():
-    spec = importlib.util.spec_from_file_location("rev_be265", _REVISION)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-# What the old profile field held: an address, the "" of "cleared", a
-# value that is not a string, and a row without the key. credentials is
-# NOT NULL (server_default '{}'), so `{}` is the reachable empty blob.
-_OLD_ROWS = [
-    ({"email": "Old@Example.com", "phone": "+4930000000"}, True),
-    ({"email": ""}, True),
-    ({"email": 5}, True),
-    ({}, False),
-]
-
-
-@pytest.mark.asyncio
-async def test_the_revision_drops_the_key_and_raises_the_version_where_it_was(
-    db_session: AsyncSession,
-) -> None:
-    """Rows of the old shape, then the revision. The key is gone from every
-    row and nothing is carried into the column; the version is one higher
-    on exactly the rows that had the key, so the snapshot without the
-    address reaches comms as NEWER, not as a conflict at the version comms
-    already holds. Pair: the other keys stay."""
-    import json
-
-    await db_session.commit()
-    rev = _revision_module()
-    ids = [uuid4() for _ in _OLD_ROWS]
-
-    def run(conn) -> list:
-        with Operations.context(MigrationContext.configure(conn)):
-            rev.downgrade()
-            for n, (uid, (credentials, _had)) in enumerate(
-                zip(ids, _OLD_ROWS, strict=True)
-            ):
-                conn.execute(
-                    text(
-                        "INSERT INTO users (id, telegram_id, credentials)"
-                        " VALUES (:id, :tid, CAST(:c AS jsonb))"
-                    ),
-                    {"id": uid, "tid": _TID_MIN + 10 + n, "c": json.dumps(credentials)},
-                )
-            rev.upgrade()
-        return [
-            conn.execute(
-                text(
-                    "SELECT credentials, email, email_verified_at,"
-                    " snapshot_version FROM users WHERE id = :id"
-                ),
-                {"id": uid},
-            ).one()
-            for uid in ids
-        ]
-
-    async with get_engine().connect() as conn:
-        tx = await conn.begin()
-        try:
-            got = await conn.run_sync(run)
-        finally:
-            await tx.rollback()
-
-    for row, (credentials, had) in zip(got, _OLD_ROWS, strict=True):
-        assert "email" not in row.credentials
-        assert (row.email, row.email_verified_at) == (None, None)
-        assert row.snapshot_version == (2 if had else 1), credentials
-    assert got[0].credentials == {"phone": "+4930000000"}
-
-
-# ===========================================================================
-# 5. The readers
+# 4. The readers
 # ===========================================================================
 
 
@@ -415,15 +322,15 @@ async def test_the_snapshot_carries_the_column_and_never_a_key_in_credentials(
         pytest.param(None, {}, None, id="none"),
     ],
 )
-def test_zoom_registers_the_confirmed_address_or_the_placeholder(
+def test_a_meeting_registers_the_confirmed_address_or_the_placeholder(
     email,
     credentials,
     expected,
 ) -> None:
-    """Zoom takes the column; without it, the placeholder -- a key left
+    """It takes the column; without it, the placeholder -- a key left
     in credentials is not an address."""
     uid = UUID(int=_TID_MIN)
     user = User(id=uid, email=email, credentials=credentials)
-    assert _registration_email_for(user) == (
+    assert address_of(user) == (
         expected or f"user-{uid}@users.velo.invalid"
     )

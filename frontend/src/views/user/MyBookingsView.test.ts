@@ -78,6 +78,7 @@ function booking(
     has_feedback: false,
     has_checkin: false,
     has_reflection: false,
+    entry_state: 'none',
     ...overrides,
     practice: {
       id: `practice_${id}`,
@@ -502,7 +503,7 @@ describe('MyBookingsView', () => {
     })
 
     it('B30: a re-visit refetches instead of reusing a stale list -- «Завершена» advances to the miss', async () => {
-      // First visit: the practice just ended, the Zoom report hasn't ripened
+      // First visit: the practice just ended, the report hasn't ripened
       // yet -- the booking is still confirmed and reads completed.
       vi.mocked(bookingsApi.getMyBookings).mockResolvedValueOnce(
         page([

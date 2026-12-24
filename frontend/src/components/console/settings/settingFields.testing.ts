@@ -44,5 +44,4 @@ export const ADMIN_SETTINGS: AdminSettings = {
   education_documents_public: false,
   late_master_change_requires_reason: false,
   closed_practice_reveals_master: false,
-  meeting_platform_start: 'meet',
 }

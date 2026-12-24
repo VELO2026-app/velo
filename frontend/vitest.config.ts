@@ -16,7 +16,7 @@ import { featureDefines } from './src/platform/features'
 import { skinVirtualModules } from './src/platform/skin-virtual'
 
 // FE-157 5C: utils/ and platform/ run under plain node, except the tests that
-// need a DOM / window / Web Storage / Telegram-or-Zoom globals. Those stay in
+// need a DOM / window / Web Storage / Telegram globals. Those stay in
 // the dom project; a new test there lands in node by default and fails fast
 // on the first `window` access -- add it to DOM_TESTS then.
 const NODE_DIRS = ['src/utils/**/*.test.ts', 'src/platform/**/*.test.ts']
@@ -33,8 +33,7 @@ const DOM_TESTS = [
   'src/platform/sw-caches.test.ts',
   'src/platform/telegram-sdk.test.ts',
   'src/platform/telegram.test.ts',
-  'src/platform/zoom-lock.test.ts',
-  'src/platform/zoom-sdk.test.ts',
+  'src/platform/pinch-lock.test.ts',
   'src/utils/audio.test.ts',
   'src/utils/constants.test.ts',
   'src/utils/keyboardViewportState.test.ts',

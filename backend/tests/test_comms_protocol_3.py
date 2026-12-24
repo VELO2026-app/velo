@@ -745,8 +745,8 @@ class TestProfileV2:
         # (its rights and the roles' grants); the key set stays exact.
         assert set(doc) == {"version", "types", "oauth"}
         assert doc["version"] == 2
-        # 72 since BE-407 (practice.moved_to_zoom / _moved_to_zoom_admins /
-        # _zoom_busy_admins);
+        # 72 since BE-407 (practice.meeting_moved / _meeting_moved_admins /
+        # _service_busy_admins);
         # 69 since BE-394 (masters.translate_bio, the fourth llm type);
         # 68 since BE-398 (practice.edited_by_admin / _cancelled_by_admin /
         # _deleted_by_admin);
@@ -863,8 +863,8 @@ class TestProfileV2:
         # (practice.price_set_by_admin), +1 BE-373
         # (practice.created_by_admin), +4 BE-368 (practice.one_on_one_*), +3
         # BE-398 (practice.edited_by_admin / _cancelled_by_admin /
-        # _deleted_by_admin), +3 BE-407 (practice.moved_to_zoom /
-        # _moved_to_zoom_admins / _zoom_busy_admins). The llm types are not
+        # _deleted_by_admin), +3 BE-407 (practice.meeting_moved /
+        # _meeting_moved_admins / _service_busy_admins). The llm types are not
         # for people and have no telegram to lose:
         # test_the_llm_types_are_the_two_translations_and_voice.
         assert len(velo) == 60
@@ -987,9 +987,9 @@ BYPASS_TYPES = {
     "practice.rescheduled",
     "practice.cancelled_by_curator",
     "practice.cancelled_by_admin",
-    "practice.moved_to_zoom",
-    "practice.moved_to_zoom_admins",
-    "practice.zoom_busy_admins",
+    "practice.meeting_moved",
+    "practice.meeting_moved_admins",
+    "practice.service_busy_admins",
 }
 
 
@@ -1042,9 +1042,9 @@ class TestRecipientSchedule:
         reason: the master must not come to a practice an admin cancelled,
         as to one the curator cancelled -- and the test said twelve,
         rightly. BE-407 added three, for both reasons at once: a session
-        moved to Zoom while it runs -- practice.moved_to_zoom to its people
-        (BE-171's), practice.moved_to_zoom_admins and
-        practice.zoom_busy_admins to the admins (support.message_received's).
+        moved to another service while it runs -- practice.meeting_moved to its
+        people (BE-171's), practice.meeting_moved_admins and
+        practice.service_busy_admins to the admins (support.message_received's).
         Fifteen.
         """
         types = _strict(_profile_dir() / "types.yaml")["types"]

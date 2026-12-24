@@ -27,9 +27,9 @@
 //   GET  /api/v1/admin/practices            -- global practices list (E9)
 //   GET  /api/v1/admin/practices/counts      -- its tabs under the filters
 //   GET  /api/v1/admin/practices/{id}       -- practice detail + roster (E9)
-//   GET  /api/v1/admin/practices/{id}/attendance -- the meeting's attendance,
-//                                              Zoom's unmatched bucket (T21-1,
-//                                              PROMPT №541; BE-401: meet too)
+//   GET  /api/v1/admin/practices/{id}/attendance -- its meetings, their
+//                                              attendance, the unmatched rows
+//                                              (T21-1, PROMPT №541)
 //   PATCH /api/v1/admin/bookings/{id}/outcome -- an admin's correction of a
 //                                              session's outcome (BE-245)
 //   POST /api/v1/admin/practices             -- a practice for a verified
@@ -609,10 +609,8 @@ export function correctBookingOutcome(
   return api.patch<CorrectOutcomeResponse>(path`/api/v1/admin/bookings/${bookingId}/outcome`, body)
 }
 
-/** T21-1 (PROMPT №541): meeting status, per-booking minutes present, and the
- * unmatched bucket -- schema existed since E21 step G with zero consumers
- * until now (PROMPT №540 audit). BE-401: one route for Zoom and meet (it was
- * .../zoom-attendance); `meeting_platform` says which. */
+/** T21-1 (PROMPT №541): every meeting the practice had, per-booking minutes
+ * present, and the rows nobody of ours was recognized in. */
 export function getAdminAttendance(practiceId: string): Promise<AdminAttendanceResponse> {
   return api.get<AdminAttendanceResponse>(path`/api/v1/admin/practices/${practiceId}/attendance`)
 }

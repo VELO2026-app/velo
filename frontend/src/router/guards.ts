@@ -30,7 +30,7 @@
 // initAuth() stores the raw startapp value; roleRedirect parses it with the
 // session role (parseStartParam, router/deepLinks.ts) and redirects there
 // instead of the dashboard -- open_practice__{uuid} to the practice,
-// zoom__{code} to practice-live (T-35), a notification verb to the bell's
+// meeting__{code} to practice-live (T-35), a notification verb to the bell's
 // screen. It is cleared after first use to prevent stale redirects.
 //
 // FE-287: openLinkGuard is the browser's twin of that door. A notification

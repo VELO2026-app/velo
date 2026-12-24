@@ -5,8 +5,7 @@
 # telegram_id range: 99300-99399
 #
 # ⚠ BACKEND-ONLY, UNPROVEN LOCALLY -- no Postgres reachable in this
-# environment (see test_zoom_lifecycle.py's module docstring for the exact
-# local blocker). Deferred to the deploy gate. Written to be read and to run
+# environment. Deferred to the deploy gate. Written to be read and to run
 # in CI; never executed via pytest this session.
 #
 # Coverage (the shared predicate, practices/audience_service.py, exercised

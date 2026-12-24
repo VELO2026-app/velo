@@ -269,18 +269,19 @@ export function selectElementText(element: Element): void {
   selection.addRange(range)
 }
 
-/** On <html> while a meet call holds the page (PostHog records nothing then). */
-export const MEET_CALL_CLASS = 'velo-meet-call'
+/** On <html> while a call holds the page, whatever its connector (PostHog
+ * records nothing then). */
+export const CALL_CLASS = 'velo-call'
 
 /**
  * Take the app off the screen while something that owns the whole window (a
- * meet call) stands in its place: not seen, not focusable, not read aloud,
+ * call) stands in its place: not seen, not focusable, not read aloud,
  * and still mounted. `visibility` does all of it; `inert` would not last, the
  * kit's overlays take it off when they close. The page background is outside
- * #app and stays. <html> carries MEET_CALL_CLASS meanwhile.
+ * #app and stays. <html> carries CALL_CLASS meanwhile.
  */
 export function setAppHidden(hidden: boolean): void {
-  document.documentElement.classList.toggle(MEET_CALL_CLASS, hidden)
+  document.documentElement.classList.toggle(CALL_CLASS, hidden)
   const app = document.getElementById('app')
   if (!app) return
   app.style.visibility = hidden ? 'hidden' : ''

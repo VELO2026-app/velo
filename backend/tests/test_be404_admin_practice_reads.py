@@ -27,7 +27,6 @@ import asyncio
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -35,7 +34,6 @@ from httpx import AsyncClient
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import app.modules.zoom.service as zoom_service
 from app.core.audit import AuditLog
 from app.core.database import get_session_factory
 from app.core.events.models import OutboxEvent
@@ -71,14 +69,6 @@ async def _cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
     await _wipe()
     yield
     await _wipe()
-
-
-@pytest.fixture(autouse=True)
-def _zoom(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
-    """No network: the publication's Zoom meeting is stubbed."""
-    stub = AsyncMock()
-    monkeypatch.setattr(zoom_service, "create_meeting_for_practice", stub)
-    return stub
 
 
 async def _person(
@@ -320,7 +310,7 @@ async def test_t1_the_record_of_a_practice_the_admin_is_no_audience_of(
     assert (data["master_id"], data["master_name"]) == (str(w.master["id"]), "Tymur")
     assert data["audience_kind"] == "students"
     # Not the owner: no public link; not per viewer: no booking flags.
-    assert data["zoom_public_link"] is None
+    assert data["public_link"] is None
     assert (data["is_booked"], data["is_paid"], data["deduplicated"]) == (
         False, False, False,
     )
@@ -379,7 +369,7 @@ async def test_t2_every_closed_audience_with_its_names(
         assert data["addressee_user_id"] == str(w.client1["id"])
         assert data["addressee_name"] == "Kateryna Bondar"
         # A «Личная» has no public link for anybody (BE-368).
-        assert data["zoom_public_link"] is None
+        assert data["public_link"] is None
 
 
 async def test_t3_a_draft_and_the_admins_own_practice(
@@ -405,7 +395,7 @@ async def test_t3_a_draft_and_the_admins_own_practice(
         assert resp.status_code == 200, resp.text
         data = resp.json()
         assert data["status"] == PracticeStatus.DRAFT.value
-        assert (data["zoom_public_link"] is not None) is owner, data
+        assert (data["public_link"] is not None) is owner, data
 
 
 async def test_t4_deleted_and_unknown_are_not_found(

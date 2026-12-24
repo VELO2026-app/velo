@@ -564,8 +564,7 @@ def _master_text(value: str | None) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Projections -- WHITELISTS (gate R10): a field the app's response grows later
 # does not leak here by default. Absent on purpose: description texts in the
-# search (tz-mcp §8 p.1), every Zoom link (personal registrant link -- owner
-# ruling P3; the host link a master sees on their own practice).
+# search (tz-mcp §8 p.1), everything that enters a meeting (owner ruling P3).
 # ---------------------------------------------------------------------------
 
 
@@ -679,7 +678,7 @@ def _register_tools(server: MCPServer) -> None:
             )
             names: dict[UUID, str] = {}
             items = []
-            for booking, practice, has_fb, has_ci, _ready, _gone, has_refl in rows:
+            for booking, practice, has_fb, has_ci, has_refl in rows:
                 if practice.master_id not in names:
                     names[practice.master_id] = await get_master_display_name(
                         practice.master_id, session

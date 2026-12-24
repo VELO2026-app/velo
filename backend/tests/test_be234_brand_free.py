@@ -8,13 +8,12 @@
 # brand's name nor its sign, and nothing stands in their place. Held here:
 #   1. THE PUBLIC PAGE: public_page with every part it has and
 #      not_a_link_page; every kind of /i/ invite. The states of /z/ are held
-#      where they are built (test_zoom_public_link.py,
-#      test_zoom_guest_entry.py).
-#   2. THE NAMES IN ZOOM: one rule, registrant_names, by role -- the table
-#      itself, then every place that sends a name: the host and the shared
-#      link at publishing, a student at booking, the retry poller's
-#      re-attempt of a host row and of a student row. The name sent and
-#      meeting_display_name are one name for the same person.
+#      where they are built (test_public_link.py, test_be422_routes.py).
+#   2. THE NAMES IN A MEETING: one rule, names_of, by role -- what a service
+#      registers a person under and what the call shows of him are one name.
+#      That it is sent, on a first attempt and on a repeat alike, is
+#      test_be422_people.py's; the shared registration of a connector that
+#      has one -- its own tests'.
 #   3. THE MCP DOOR: the server's name and instructions, every tool and
 #      every prompt the server lists (not a list of ours), every prompt's
 #      text, the protected resource metadata.
@@ -24,38 +23,28 @@
 # =============================================================================
 import json
 from collections.abc import AsyncGenerator
-from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_links import INVITE_KINDS
 from app.core.public_page import not_a_link_page, public_page
-from app.modules.masters.models import MasterProfile
 from app.modules.mcp.server import PRM_PATH, build_mcp_app
-from app.modules.users.models import User, UserRole
-from app.modules.zoom import retry_poller
-from app.modules.zoom import service as zoom_service
-from app.modules.zoom.models import (
-    ZoomMeeting,
-    ZoomRegistrant,
-    ZoomRegistrantRole,
-    ZoomRegistrantStatus,
-)
-from app.modules.zoom.service import meeting_display_name, registrant_names
+from app.modules.stream.models import MeetingParticipant
+from app.modules.stream.people import names_of, person_of
+from app.modules.users.models import User
 from tests.brand_free import assert_brand_free, brand_forms_in
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import full_cleanup_range
 
 BAND_MIN, BAND_MAX = 80980, 81019
 
 PRACTICES_URL = "/api/v1/practices"
 BOOKINGS_URL = "/api/v1/bookings"
 
-HOST = ZoomRegistrantRole.HOST.value
-STUDENT = ZoomRegistrantRole.STUDENT.value
+HOST = "host"
+STUDENT = "student"
 
 
 @pytest.fixture(autouse=True)
@@ -162,16 +151,8 @@ async def test_a_value_that_is_no_invite_is_the_404_page_without_a_brand(
 
 
 # ---------------------------------------------------------------------------
-# 2. The names in Zoom
+# 2. The names in a meeting
 # ---------------------------------------------------------------------------
-
-
-class _Person:
-    """The two attributes registrant_names reads, without a database."""
-
-    def __init__(self, first: str | None, last: str | None) -> None:
-        self.first_name = first
-        self.last_name = last
 
 
 @pytest.mark.parametrize(
@@ -193,214 +174,16 @@ def test_the_rule_fills_a_missing_part_with_a_word_of_the_role(
     role: str, first: str | None, last: str | None, expected: tuple[str, str]
 ) -> None:
     """Each part on its own; an empty string is a missing part; both parts
-    are never empty; meeting_display_name is the same two parts."""
-    person = _Person(first, last)
-    assert registrant_names(person, role) == expected
-    assert meeting_display_name(person, role) == " ".join(expected)
+    are never empty; the person of his registration -- on every attempt -- is
+    the same two parts, by the ROW's role."""
+    user = User(id=UUID(int=1), first_name=first, last_name=last)
+    assert names_of(user, is_host=role == HOST) == expected
+    row = MeetingParticipant(role=role, contact_email="a@b.c")
+    person = person_of(row, user)
+    assert (person.first_name, person.last_name) == expected
+    assert person.display_name == " ".join(expected)
     assert all(expected)
     assert_brand_free(" ".join(expected))
-
-
-class _ZoomRecorder:
-    """create_registrant, recorded: every name the backend sends Zoom."""
-
-    def __init__(self) -> None:
-        self.calls: list[dict] = []
-
-    async def __call__(self, **kwargs) -> dict:
-        self.calls.append(kwargs)
-        n = len(self.calls)
-        return {"registrant_id": f"be234-{n}", "join_url": f"https://zoom.us/w/{n}"}
-
-    def names_for(self, email: str) -> tuple[str, str]:
-        (call,) = [c for c in self.calls if c["email"] == email]
-        return call["first_name"], call["last_name"]
-
-
-@pytest.fixture
-def zoom(monkeypatch: pytest.MonkeyPatch) -> _ZoomRecorder:
-    recorder = _ZoomRecorder()
-    monkeypatch.setattr(zoom_service, "create_registrant", recorder)
-    monkeypatch.setattr(retry_poller, "create_registrant", recorder)
-    return recorder
-
-
-async def _person(
-    client: AsyncClient,
-    db_session: AsyncSession,
-    tid: int,
-    *,
-    first: str | None,
-    last: str | None,
-    master: bool = False,
-) -> tuple[dict, User]:
-    """A signed-in person whose name parts are exactly `first`/`last`."""
-    auth = await login_user(client, telegram_id=tid, first_name="x")
-    uid = UUID(auth["user"]["id"])
-    values: dict = {"first_name": first, "last_name": last}
-    if master:
-        values["role"] = UserRole.MASTER.value
-        db_session.add(
-            MasterProfile(user_id=uid, data={"account": {"status": "verified"}})
-        )
-    await db_session.execute(update(User).where(User.id == uid).values(**values))
-    await db_session.commit()
-    user = (
-        await db_session.execute(
-            select(User).where(User.id == uid).execution_options(
-                populate_existing=True
-            )
-        )
-    ).scalar_one()
-    return auth, user
-
-
-async def _published_practice(client: AsyncClient, master_auth: dict) -> str:
-    body = {
-        "practice_type": "live",
-        "direction": "meditation",
-        "difficulty": "beginner",
-        "title": "Практика без имени",
-        "scheduled_at": (datetime.now(UTC) + timedelta(hours=72)).isoformat(),
-        "duration_minutes": 60,
-        "timezone": "UTC",
-        "is_free": True,
-        "price_cents": 0,
-    }
-    headers = auth_headers(master_auth["session_token"])
-    resp = await client.post(PRACTICES_URL, json=body, headers=headers)
-    assert resp.status_code == 201, resp.text
-    practice_id = resp.json()["id"]
-    resp = await client.patch(
-        f"{PRACTICES_URL}/{practice_id}", json={"status": "scheduled"},
-        headers=headers,
-    )
-    assert resp.status_code == 200, resp.text
-    return practice_id
-
-
-async def _meeting(db_session: AsyncSession, practice_id: str) -> ZoomMeeting:
-    return (
-        await db_session.execute(
-            select(ZoomMeeting)
-            .where(ZoomMeeting.practice_id == UUID(practice_id))
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one()
-
-
-async def _row(
-    db_session: AsyncSession, meeting: ZoomMeeting, user: User
-) -> ZoomRegistrant:
-    return (
-        await db_session.execute(
-            select(ZoomRegistrant)
-            .where(
-                ZoomRegistrant.zoom_meeting_id == meeting.id,
-                ZoomRegistrant.user_id == user.id,
-            )
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one()
-
-
-async def test_publishing_sends_the_host_and_the_shared_link_without_a_brand(
-    client: AsyncClient, db_session: AsyncSession, zoom: _ZoomRecorder
-) -> None:
-    """A master with no name at all: his host registrant is "Host Master",
-    the name meeting_display_name gives him; the shared link is "Guest
-    Link". Until BE-234 these were "VELO Master" and "VELO Guest Link"."""
-    master_auth, master = await _person(
-        client, db_session, BAND_MIN, first=None, last=None, master=True
-    )
-    practice_id = await _published_practice(client, master_auth)
-    meeting = await _meeting(db_session, practice_id)
-    host_row = await _row(db_session, meeting, master)
-
-    host = zoom.names_for(host_row.registration_email)
-    assert host == ("Host", "Master")
-    assert " ".join(host) == meeting_display_name(master, HOST)
-    shared_email = zoom_service._shared_registration_email_for(meeting)
-    assert zoom.names_for(shared_email) == ("Guest", "Link")
-    for call in zoom.calls:
-        assert_brand_free(f"{call['first_name']} {call['last_name']}")
-
-
-async def test_booking_sends_the_student_without_a_brand(
-    client: AsyncClient, db_session: AsyncSession, zoom: _ZoomRecorder
-) -> None:
-    """A student with a last name only: "Student Смирнова", sent at booking
-    and given by meeting_display_name alike."""
-    master_auth, _ = await _person(
-        client, db_session, BAND_MIN + 1, first="Анна", last=None, master=True
-    )
-    practice_id = await _published_practice(client, master_auth)
-    student_auth, student = await _person(
-        client, db_session, BAND_MIN + 2, first=None, last="Смирнова"
-    )
-    resp = await client.post(
-        BOOKINGS_URL, json={"practice_id": practice_id},
-        headers=auth_headers(student_auth["session_token"]),
-    )
-    assert resp.status_code in (200, 201), resp.text
-    row = await _row(db_session, await _meeting(db_session, practice_id), student)
-
-    sent = zoom.names_for(row.registration_email)
-    assert sent == ("Student", "Смирнова")
-    assert " ".join(sent) == meeting_display_name(student, STUDENT)
-
-
-@pytest.mark.parametrize(
-    ("role", "first", "last", "expected"),
-    [
-        (HOST, "Иван", None, ("Иван", "Master")),
-        (STUDENT, None, None, ("Student", "User")),
-    ],
-)
-async def test_the_retry_sends_the_rule_of_the_rows_own_role(
-    client: AsyncClient,
-    db_session: AsyncSession,
-    zoom: _ZoomRecorder,
-    role: str,
-    first: str | None,
-    last: str | None,
-    expected: tuple[str, str],
-) -> None:
-    """POVTOR: a create_failed row re-attempted by the retry poller sends
-    the name its first attempt would have -- by the ROW's role. The host
-    row is the case the poller got wrong before BE-234: it re-sent every
-    row with the student's stand-in ("… User"), while meeting_display_name
-    gave the host "… Master"."""
-    master_auth, master = await _person(
-        client, db_session, BAND_MIN + 3,
-        first=first if role == HOST else "Анна",
-        last=last if role == HOST else None,
-        master=True,
-    )
-    practice_id = await _published_practice(client, master_auth)
-    meeting = await _meeting(db_session, practice_id)
-    if role == HOST:
-        person = master
-    else:
-        student_auth, person = await _person(
-            client, db_session, BAND_MIN + 4, first=first, last=last
-        )
-        resp = await client.post(
-            BOOKINGS_URL, json={"practice_id": practice_id},
-            headers=auth_headers(student_auth["session_token"]),
-        )
-        assert resp.status_code in (200, 201), resp.text
-    row = await _row(db_session, meeting, person)
-    row.status = ZoomRegistrantStatus.CREATE_FAILED.value
-    row.zoom_registrant_id = None
-    row.join_url = None
-    await db_session.commit()
-    zoom.calls.clear()
-
-    assert await retry_poller._retry_registrant_one(row.id) is True
-
-    assert zoom.names_for(row.registration_email) == expected
-    assert " ".join(expected) == meeting_display_name(person, role)
 
 
 # ---------------------------------------------------------------------------

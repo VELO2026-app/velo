@@ -70,18 +70,7 @@ from app.modules.schools.models import (  # noqa: F401  # Curator GROUPS P1
     SchoolMemberNote,
     SchoolTransfer,
 )
-from app.modules.zoom.models import (  # noqa: F401  # E21 + GT-21
-    ZoomAttendanceSegment,
-    ZoomGuestName,
-    ZoomMeeting,
-    ZoomRegistrant,
-)
-from app.modules.meet.models import (  # noqa: F401  # BE-308
-    MeetEvent,
-    MeetFeedCursor,
-    MeetMeeting,
-    MeetingTransfer,  # BE-372
-)
+from app.modules.stream import tables as _stream_tables  # noqa: F401  # BE-422
 from app.modules.diary.models import (  # noqa: F401  # Phase 8.1-8.4 + redesign
     Checkin,
     DiaryEntry,

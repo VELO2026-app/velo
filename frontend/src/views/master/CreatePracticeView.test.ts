@@ -1103,7 +1103,7 @@ describe('CreatePracticeView', () => {
       typeInto(textareaByPlaceholder('Расскажите подробнее о вашей практике'), 'Описание')
       typeInto(textareaByPlaceholder('Противопоказания'), 'Травмы спины')
       typeInto(textareaByPlaceholder('Что подготовить'), 'Коврик')
-      // T-35: the CONNECTION section (a manual Zoom URL) is gone from this
+      // T-35: the CONNECTION section (a manual link of a call) is gone from this
       // form -- the column no longer exists, and the POST body below is
       // asserted with toEqual, so its absence is pinned exactly here.
       await flush()

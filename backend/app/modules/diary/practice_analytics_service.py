@@ -18,7 +18,7 @@
 #
 # ONE POPULATION: the practice's ATTENDED bookings. Every block counts only
 # them, so every "X of N" uses N = attended and they reconcile. A PRE
-# check-in of a no-show, of a booking Zoom has not judged yet (CONFIRMED) or
+# check-in of a no-show, of a booking not judged yet (CONFIRMED) or
 # of a cancelled booking is not «до». Reviews need no such filtering in
 # practice: one is written only on an ATTENDED booking (diary/service.py
 # upsert_feedback), and no writer moves a booking off ATTENDED -- every

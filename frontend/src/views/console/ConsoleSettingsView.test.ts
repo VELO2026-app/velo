@@ -589,7 +589,7 @@ describe('ConsoleSettingsView', () => {
     const locales = Object.keys(catalogs).map((path) => path.split('/').at(-2))
     expect(locales.sort()).toEqual(['en', 'ru', 'uk'])
     const branded = OPTION_NAMES.filter(brandLabelled)
-    expect(branded).toContain('meet')
+    expect(branded).toContain('stream')
     for (const name of branded) {
       expect(brandKeys).toContain(`${OPTION_KEY}.${name}.title`)
       expect(brandKeys).toContain(`${OPTION_KEY}.${name}.hint`)

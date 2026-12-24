@@ -66,7 +66,7 @@
 # =============================================================================
 
 from datetime import date, datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -774,6 +774,12 @@ class MasterCancelPracticeRequest(CancelPracticeRequest):
     late_change: LateChangeConfirmation | None = None
 
 
+# The values of stream/entry.py EntryState, as the contract writes them.
+MeetingState = Literal[
+    "ready", "pending", "failed", "no_place", "unavailable", "none"
+]
+
+
 class PracticeResponse(BaseModel):
     """Practice representation returned by all endpoints.
 
@@ -913,50 +919,47 @@ class PracticeResponse(BaseModel):
     updated_at: datetime | None
 
     # T-35: OUR public link for this practice -- https://<domains.api>/z/{code}.
-    # Replaces zoom_shared_join_url, which used to carry the RAW Zoom guest
-    # URL here; no raw Zoom URL leaves the API on any path any more, so the
-    # master's "Копировать" button cannot hand anyone a link that bypasses
-    # attendance. Owner-only: populated on the owner's responses alone.
+    # No service's own address leaves the API on any path, so the master's
+    # "Копировать" button cannot hand anyone a link that bypasses attendance.
+    # Owner-only: populated on the owner's responses alone.
     #
     # That gate is NOT a security boundary, and nothing may be built as if
     # it were: the code is base64url(practice.id.bytes) -- a deterministic
     # function of an id any authenticated user already sees in the feed, so
-    # the wrapper adds zero entropy. The gate exists only so that replacing
-    # a field does not silently WIDEN its audience. The one real protection
-    # is that the anonymous branch never returns a personal link, and it
-    # rests on the request being anonymous (zoom/service.py's resolver).
-    zoom_public_link: str | None = None
+    # the wrapper adds zero entropy. The one real protection is that the
+    # anonymous branch never returns a personal way in, and it rests on the
+    # request being anonymous (stream/entry.py's resolve_entry).
+    public_link: str | None = None
 
     # BE-406: whom that link lets in -- "guests" (whoever has it: a free open
     # practice, a company event), "booked" (a paid open one: the page shows
     # it, booking opens it), "own" (for the master's own people: the page
-    # names nothing of it). The rule of the page itself (zoom/service.py
+    # names nothing of it). The rule of the page itself (stream/links.py
     # LinkAccess), of what the practice is, not of its state. Null wherever
     # the link is.
     link_access: Literal["guests", "booked", "own"] | None = None
 
-    # A4 V2 (PROMPT №572): this practice's ZoomMeeting.status verbatim
-    # ('active' | 'pending_creation' | 'create_failed' | 'deleted'), or None
-    # if no ZoomMeeting row exists at all. UNLIKE zoom_public_link above,
-    # this is NOT owner-gated -- the value carries no secret material (same
-    # zero-masking posture as the admin attendance endpoint's identical
-    # field). Lets the frontend Zoom-link ladder (utils/zoomLink.ts) tell a
-    # meeting that is still being created apart from one that permanently
-    # failed, for BOTH the master and a booked participant -- previously
-    # both rendered the identical "готовится" spinner in both cases. Since
-    # Standalone F4 it is also the master's whole readiness signal: his
-    # "Zoom" button needs an ACTIVE meeting and nothing else.
-    zoom_meeting_status: str | None = None
-    # BE-400: the platform of the practice's meeting -- 'zoom', 'meet', or
-    # None (no meeting row), read from the rows (practices/meeting_platform.py).
-    # Tells the practice screen which entry route to take; the instance's
-    # own platform is never sent.
-    meeting_platform: Literal["zoom", "meet"] | None = None
-    # BE-372, BE-407: the meeting went to Zoom in place of meet -- meet was
-    # down at its creation, or the psychologist moved the session
-    # (practices/meeting_platform.py meeting_fallbacks; FE-448 shows it).
-    # False for an admin's move and for a practice born on Zoom.
+    # BE-422: the practice's meeting, whatever service holds it -- by it a
+    # screen decides whether there is anything to press.
+    #   ready       -- it can be entered;
+    #   pending     -- it is being made;
+    #   failed      -- it could not be made; the master may ask again;
+    #   no_place    -- no service had a place at this time: the owner alone
+    #                  hears it (to others `failed`) and may ask again;
+    #   unavailable -- its service is not connected any more;
+    #   none        -- the practice has no meeting.
+    # Not of the person who looks: his own way in is
+    # BookingWithPracticeResponse.entry_state, and GET /{id}/entry.
+    entry_state: MeetingState = "none"
+    # The practice went on at a later service than the one it began with: the
+    # first was down at the creation, or the psychologist moved it (FE-448
+    # tells people so).
     meeting_fallback: bool = False
+    # Which meeting it is, and whether there is a service further down the
+    # list for its master to move it to: POST /{id}/meeting/move takes the
+    # generation the button was pressed on.
+    meeting_generation: int = 0
+    meeting_can_move: bool = False
 
     # A4 V6 (PROMPT №572): True when create_practice returned an EXISTING
     # practice instead of creating a new one -- either the window-scoped
@@ -1032,16 +1035,7 @@ class PracticeSummary(BaseModel):
         """The instance's currency (BE-295): a practice has none of its own."""
         return settings.currency
 
-    # A4 V2 (PROMPT №572): same field, same NOT-owner-gated posture as
-    # PracticeResponse.zoom_meeting_status above -- powers the SAME
-    # pending-vs-failed distinction on list-view Zoom buttons (dashboard
-    # nearest card, my-bookings). Set by from_practice() below; no ORM
-    # source on Practice itself (ZoomMeeting is a separate table), so
-    # model_validate() alone cannot populate it -- callers must pass it in.
-    zoom_meeting_status: str | None = None
-    # BE-400: as PracticeResponse.meeting_platform; set by from_practice().
-    meeting_platform: Literal["zoom", "meet"] | None = None
-    # BE-372, BE-407: as PracticeResponse.meeting_fallback.
+    # As PracticeResponse.meeting_fallback; set by from_practice().
     meeting_fallback: bool = False
 
     model_config = {"from_attributes": True}
@@ -1052,87 +1046,77 @@ class PracticeSummary(BaseModel):
         practice: Practice,
         *,
         master_name: str | None = None,
-        zoom_meeting_status: str | None = None,
-        meeting_platform: str | None = None,
         meeting_fallback: bool = False,
     ) -> "PracticeSummary":
         """Build a summary from a Practice ORM row -- the single construction
         point for all list-view consumers (bookings / waitlist / purchases).
 
-        T-35: the zoom_link field and its fail-closed zoom_link_visible gate
-        are gone with the column itself. There is no Zoom URL on this schema
-        at all -- a list-view "Войти" button reads whether the person has an
-        entry (BookingWithPracticeResponse.zoom_registrant_ready, which keeps
-        its own M-3 gate) and opens the practice screen. master_name is filled here
-        -- it has no ORM source on the practice row (it lives on the joined
-        user).
+        Nothing here enters a meeting: a list's button reads whether the
+        person can (BookingWithPracticeResponse.entry_state) and opens the
+        practice screen. master_name is filled here -- it has no ORM source on
+        the practice row (it lives on the joined user).
         """
         summary = cls.model_validate(practice)
         summary.master_name = master_name
-        summary.zoom_meeting_status = zoom_meeting_status
-        summary.meeting_platform = meeting_platform
         summary.meeting_fallback = meeting_fallback
         return summary
 
 
 class EntryResolveResponse(BaseModel):
     """GET /api/v1/practices/{id}/entry -- the SERVER's answer to "how does
-    this person enter this practice right now", for both platforms (BE-400;
-    it was GET .../zoom/resolve, T-35).
+    this person enter this practice right now", whatever service holds it
+    (stream/entry.py, resolve_entry).
 
-    The choice itself lives on the server (meet/entry.py's resolve_entry,
-    and for Zoom zoom/service.py's resolve_zoom_entry beneath it) and this
-    schema only transports it: the client renders `kind` and never decides.
-    That is the point of the endpoint -- the old ladder lived in
-    frontend/src/utils/zoomLink.ts, where it was a rule every entry point
-    had to remember, and a rule cannot be enforced by construction.
+    The client renders `kind` and never decides. No URL: 'personal' and 'host'
+    enter by POST .../meeting/entry at the moment of entering; 'guest' means
+    "not booked -- book first" inside the app; 'no_place' only its master
+    hears.
 
-    No URL: nobody is sent to a link. 'personal' and 'host' enter by the
-    platform's own route at the moment of entering -- POST .../zoom/sdk-join
-    (the Meeting SDK) or POST .../meet/entry (meet); 'guest' means "not
-    booked -- book first" inside the app.
-
-    platform: where the practice's meeting is -- 'zoom', 'meet', or null
-    (it has none). The same value as PracticeResponse.meeting_platform.
-
-    meeting_fallback (BE-372, BE-407): the same value as
-    PracticeResponse.meeting_fallback. A person in a meeting of meet that
-    closed asks this route again: platform 'zoom' with meeting_fallback
-    true -- the session went on in Zoom; platform 'meet' -- it is over.
-    POST .../meeting/move-to-zoom answers with this schema too.
+    connector: whose screen shows the call, for 'host' and 'personal' -- a name
+    the frontend looks up in its registry; one it does not know is a newer
+    server, not an error. meeting_fallback, meeting_generation,
+    meeting_can_move: as in PracticeResponse. A person whose call closed asks
+    this route again: a greater generation -- the session went on elsewhere;
+    the same -- it is over. POST .../meeting/move answers with this schema
+    too.
     """
 
     kind: Literal[
-        "personal", "host", "guest", "pending", "failed", "cancelled",
-        "unavailable",
+        "personal", "host", "guest", "pending", "failed", "no_place",
+        "cancelled", "unavailable", "none",
     ]
-    platform: Literal["zoom", "meet"] | None
+    connector: str | None = None
     meeting_fallback: bool = False
+    meeting_generation: int = 0
+    meeting_can_move: bool = False
 
 
-class MeetEntryResponse(BaseModel):
-    """POST /api/v1/practices/{id}/meet/entry (BE-400) -- meet's entry for
-    THIS person, made on this press and never stored (meet/entry.py), as
-    meet gave it (contract MEET API v1, §4): the frontend passes service_url
-    to the frontend's call library (FE-197) as it is and holds none of these
-    values itself. Fields
-    meet adds later pass through (extra allowed)."""
+class MeetingEntryResponse(BaseModel):
+    """POST /api/v1/practices/{id}/meeting/entry -- an entry for THIS person,
+    made on this press and stored nowhere.
 
-    model_config = ConfigDict(extra="allow")
+    connector: as in GET .../entry -- another one when the meeting moved
+    between the two. data: what that screen needs, as the connector made it:
+    the core and the generic frontend do not look inside. It holds
+    credentials: Cache-Control: no-store, and no log.
+    """
 
-    token: str
-    expires_at: str
-    room: str
-    service_url: str
-    xmpp_domain: str
-    muc_domain: str
-    stun_urls: list[str]
+    connector: str
+    data: dict[str, Any]
 
 
-class GuestMeetEntryRequest(BaseModel):
-    """POST /api/v1/guest/practices/{code}/meet/entry (BE-410): the name the
-    guest typed (required -- normalize_typed_guest_name, as on Zoom's guest
-    page) and, on a reconnect, the guest_id the first entry gave."""
+class MoveMeetingRequest(BaseModel):
+    """POST /api/v1/practices/{id}/meeting/move: the generation of the meeting
+    the button was pressed on -- a second press moves nothing further."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    meeting_generation: int = Field(ge=1)
+
+
+class GuestMeetingEntryRequest(BaseModel):
+    """POST /api/v1/guest/practices/{code}/meeting/entry: the name the guest
+    typed (required) and, on a reconnect, the guest_id the first entry gave."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -1140,32 +1124,8 @@ class GuestMeetEntryRequest(BaseModel):
     guest_id: str | None = Field(default=None, max_length=64)
 
 
-class GuestMeetEntryResponse(MeetEntryResponse):
-    """meet's entry for a guest (MeetEntryResponse) and the guest's own id:
-    sent back on every reconnect, so the guest stays one person to meet --
-    one place, not one per reconnect (contract §4)."""
+class GuestMeetingEntryResponse(MeetingEntryResponse):
+    """The entry and the guest's own id: sent back on every reconnect, so the
+    guest stays one person to the service."""
 
-    guest_id: str
-
-
-class ZoomSdkJoinResponse(BaseModel):
-    """POST /api/v1/practices/{id}/zoom/sdk-join (Standalone F4) -- what the
-    Meeting SDK's ZoomMtg.join() needs for THIS person, minted per request
-    and never stored (zoom/sdk.py).
-
-    role 0 joins (tk set: the registrant's token, so attendance keeps
-    matching by registrant_id; user_email: the address that registrant was
-    registered under); role 1 starts as host (zak set). Never both kinds.
-    signature is the Meeting SDK JWT, valid about half an hour; zak lives
-    five minutes. Sent with Cache-Control: no-store.
-    """
-
-    sdk_key: str
-    signature: str
-    meeting_number: str
-    password: str
-    user_name: str
-    role: int
-    tk: str | None = None
-    user_email: str | None = None
-    zak: str | None = None
+    guest_id: str | None

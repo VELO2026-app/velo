@@ -761,7 +761,7 @@
   --velo-fs-28: 28px;
   --velo-fs-32: 32px;
   --velo-fs-48: 48px;
-  /* The Zoom and Check-in labels of the two dashboards (FE-376): a skin picks its own
+  /* The call and Check-in labels of the two dashboards (FE-376): a skin picks its own
      step (the golden design 20, Goodo 15). */
   --velo-dashboard-action-fs: var(--velo-fs-14);
 

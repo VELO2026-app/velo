@@ -74,12 +74,13 @@ logger = structlog.get_logger()
 # relay's, this one, the admin roster lock (users/service.py
 # ADMIN_ROSTER_LOCK_KEY 4_701_202_000_202, BE-202), the reader of velpay's
 # feed (velpay/reader.py _READER_ADVISORY_LOCK_KEY 4_701_311_000_311,
-# BE-311) and the reader of meet's feed (meet/feed_reader.py
-# _MEET_FEED_ADVISORY_LOCK_KEY 4_701_401_000_401, BE-401); a new one picks
+# BE-311) and the places at the stream services (stream/places.py
+# _PLACES_LOCK_KEY 4_220_422_000_001, BE-422); a new one picks
 # another number and says so in all five places. Beside them, in the
 # two-int4 key space Postgres keeps apart from this one, the finance lock
 # of a company (finance/locks.py FINANCE_COMPANY_LOCK_CLASS 4_701_248,
-# BE-248).
+# BE-248) and the readers of a connector's feed
+# (stream/connectors/meet/feed.py _FEED_LOCK_CLASS 4_701_401).
 _LISTENER_ADVISORY_LOCK_KEY = 4_701_134_000_134
 
 CHANGES_PATH = "/api/v1/notifications/changes"

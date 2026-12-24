@@ -439,7 +439,7 @@ async def test_completed_with_confirmed_booking_only(
 
     This is the legal window FE-53 was reported from, seen from the other end.
     A booking becomes ATTENDED only when the attendance verdict lands, which
-    with live Zoom tracking is deferred until after the session ends. Until
+    of a practice that had a meeting is deferred until after the session ends. Until
     then the practice has happened and nobody is an attendee yet, so the two
     tiles disagreeing is correct rather than a stale number.
     """

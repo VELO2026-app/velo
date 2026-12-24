@@ -324,7 +324,7 @@ const CASES: Array<[name: string, call: Call, sent: Sent]> = [
   ],
   ['a practice', () => admin.getAdminPracticeDetail('p1'), ['get', '/api/v1/admin/practices/p1']],
   [
-    'its Zoom attendance',
+    'its attendance',
     () => admin.getAdminAttendance('p1'),
     ['get', '/api/v1/admin/practices/p1/attendance'],
   ],

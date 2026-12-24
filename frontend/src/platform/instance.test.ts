@@ -219,17 +219,16 @@ describe('INSTANCE -- the URL seams read live (getter contract)', () => {
 })
 
 describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
-  it('the twelve options of primer.yaml, in its order', async () => {
+  it('the eleven options of primer.yaml, in its order', async () => {
     // BE-284: login, comms' sign-in module, joined the nine. BE-325: oauth,
     // comms' door of the AI clients, took the place of mcp (velo's own).
-    // BE-308: meet, the instance's meetings service, after zoom -- eleven were right
-    // until primer.yaml declared it.
+    // BE-422: stream, the calls of any service, took the place of the two options
+    // of the two services -- twelve were right until then.
     const { OPTION_NAMES } = await loadInstance()
     expect(OPTION_NAMES).toEqual([
       'payments',
       'schools',
-      'zoom',
-      'meet',
+      'stream',
       'telegram',
       'llm',
       'login_email',
@@ -311,12 +310,12 @@ describe('isOptionEnabled -- instance options (FE-151, protocol 5.2.3)', () => {
   it("only the literal 'true' turns an option on", async () => {
     const { applyInstanceConfig, isOptionEnabled } = await loadInstance()
     applyInstanceConfig({
-      options: { payments: 'true', schools: ' true ', oauth: 'false', zoom: 'TRUE', llm: '1' },
+      options: { payments: 'true', schools: ' true ', oauth: 'false', stream: 'TRUE', llm: '1' },
     })
     expect(isOptionEnabled('payments')).toBe(true)
     expect(isOptionEnabled('schools')).toBe(true)
     expect(isOptionEnabled('oauth')).toBe(false)
-    expect(isOptionEnabled('zoom')).toBe(false)
+    expect(isOptionEnabled('stream')).toBe(false)
     expect(isOptionEnabled('llm')).toBe(false)
     // Absent from the block: off.
     expect(isOptionEnabled('telegram')).toBe(false)

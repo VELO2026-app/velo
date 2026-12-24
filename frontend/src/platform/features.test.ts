@@ -63,7 +63,7 @@ describe('edition channel (FE-130: PRIMER_EDITION -> editions.json)', () => {
   it('module names outside FEATURE_NAMES are ignored (backend superset)', () => {
     const table: EditionTable = {
       schema: 1,
-      editions: { school: { modules: ['ai', 'payments', 'zoom', 'diary'] } },
+      editions: { school: { modules: ['ai', 'payments', 'stream', 'diary'] } },
     }
     expect(editionFlags('school', table)).toEqual({ ai: true })
   })

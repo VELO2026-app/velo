@@ -13,8 +13,8 @@
     scheduled_at (date+time), duration_minutes,
     timezone, max_participants, is_free, price_cents
 
-  T-35: zoom_link is gone -- the column no longer exists. A meeting that
-  failed to create is fixed with the retry action, not with a hand-typed link
+  T-35: there is no hand-typed link of a call. A meeting that
+  failed to be made is fixed with the retry action, not with a link
   that silently breaks attendance.
 
   State machine action buttons (below form):
@@ -124,7 +124,7 @@
                with the paid option (FE-420).
                Direction/style were ADDED (operator, T2, 2026-07-15 — an
                override of the navigator's plan: not in a separate later
-               batch, but right in this one). Date and Zoom were returned
+               batch, but right in this one). Date and the call were returned
                by logic (see the comments below). -->
           <VInput
             v-model="form.title"

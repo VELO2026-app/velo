@@ -41,15 +41,15 @@
 
       <div class="master-web-practice__actions">
         <template v-if="isUpcoming">
-          <!-- FE-413: «Zoom» as on the dashboard row; a meeting that failed to be created is the retry. -->
-          <template v-if="zoom.shown">
+          <!-- FE-413: the way into the call as on the dashboard row; a meeting that was not made is the retry. -->
+          <template v-if="entry.state !== 'none'">
             <VButton
-              v-if="zoom.state === 'failed'"
+              v-if="entry.state === 'retry'"
               size="sm"
               variant="primary"
-              :loading="zoom.retrying"
-              :disabled="zoom.retrying"
-              @click="emit('retry-zoom')"
+              :loading="entry.retrying"
+              :disabled="entry.retrying"
+              @click="emit('retry-meeting')"
             >
               {{ t('common.retry') }}
             </VButton>
@@ -57,18 +57,18 @@
               v-else
               size="sm"
               variant="secondary"
-              :disabled="zoom.state !== 'ready'"
-              @click="emit('zoom')"
+              :disabled="entry.state !== 'ready'"
+              @click="emit('enter')"
             >
-              {{ zoom.label }}
+              {{ t('user.screens.practiceLive.start') }}
             </VButton>
             <VButton
-              v-if="zoom.movable"
+              v-if="entry.movable"
               size="sm"
               variant="secondary"
-              @click="emit('move-to-zoom')"
+              @click="emit('move-meeting')"
             >
-              {{ t('user.screens.meetCall.move.action') }}
+              {{ t('user.screens.practiceMove.action') }}
             </VButton>
           </template>
           <VButton size="sm" variant="secondary" @click="emit('edit')">{{ t('ui.edit') }}</VButton>
@@ -86,14 +86,11 @@
     </div>
 
     <p
-      v-if="isUpcoming && zoom.shown && zoom.state === 'failed'"
-      class="master-web-practice__zoom-note"
-      data-testid="master-web-practice-zoom-failed"
+      v-if="isUpcoming && entry.note"
+      class="master-web-practice__entry-note"
+      data-testid="master-web-practice-entry-note"
     >
-      {{ t('masterScreens.masterDashboard.zoomCreateFailed') }}
-    </p>
-    <p v-else-if="isUpcoming && zoom.movable" class="master-web-practice__zoom-note">
-      {{ t('user.screens.meetCall.end.unavailable.title') }}
+      {{ entry.note }}
     </p>
 
     <div class="master-web-practice__grid">
@@ -265,7 +262,7 @@
           </dl>
         </ConsoleCard>
 
-        <!-- T-35: OUR public link for the practice, not Zoom's; shown without waiting for a meeting. -->
+        <!-- T-35: OUR public link for the practice, not the service's; shown without waiting for a meeting. -->
         <ConsoleCard
           v-if="publicLink"
           :title="t('masterScreens.masterPracticeDetail.web.link.title')"
@@ -313,7 +310,7 @@ import { MOOD_SCALE_ICON } from '@/utils/ratingIcons'
 import { practiceLinkHint } from '@/utils/shareMessage'
 import type { ConsoleTone } from '@/utils/console/tone'
 import type { MoodScaleKey } from '@/utils/moodScale'
-import type { ZoomEntryStateKind } from '@/utils/zoomEntryState'
+import type { MasterEntryState } from '@/composables/useMasterEntry'
 import type {
   AttendanceItemResponse,
   AttendanceResponse,
@@ -321,17 +318,15 @@ import type {
   ReviewItem,
 } from '@/api/types'
 
-/** The Zoom entry of the master's own practice (composables/useMasterZoomEntry.ts). */
-export interface PracticeDetailZoom {
-  /** «Zoom» is offered: the option is on and the practice is the master's own, not over yet. */
-  shown: boolean
-  /** The meeting's state. */
-  state: ZoomEntryStateKind
+/** The way into the call of the master's own practice (composables/useMasterEntry.ts). */
+export interface PracticeDetailEntry {
+  /** The meeting's state; 'none' too when the practice is not the master's own, or is over. */
+  state: MasterEntryState
   /** The meeting's retry is in flight. */
   retrying: boolean
-  /** The word on the way in. */
-  label: string
-  /** The call did not open: the move (i18n:user.screens.meetCall.move.action) stands beside the way in (FE-505). */
+  /** Why the call cannot be started; null when it can, or is only being made. */
+  note: string | null
+  /** The call did not open: the move (i18n:user.screens.practiceMove.action) stands beside the way in (FE-505). */
   movable: boolean
 }
 
@@ -371,7 +366,7 @@ const props = defineProps<{
   /** The anonymous rating shares of a finished practice; null while there is none. */
   ratingPcts: Record<MoodScaleKey, number> | null
   reviews: PracticeDetailReviews
-  zoom: PracticeDetailZoom
+  entry: PracticeDetailEntry
   /** OUR public link of the practice (T-35); null when there is none to offer. */
   publicLink: string | null
   /** Who a personal practice is for (FE-444); '' or absent for the other formats. */
@@ -383,9 +378,9 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  zoom: []
-  'retry-zoom': []
-  'move-to-zoom': []
+  enter: []
+  'retry-meeting': []
+  'move-meeting': []
   edit: []
   destructive: []
   'check-ins': []
@@ -552,7 +547,7 @@ const textBlocks = computed(() =>
 }
 
 /* Under the buttons it explains, at their edge. */
-.master-web-practice__zoom-note {
+.master-web-practice__entry-note {
   margin: 0;
   font-size: var(--velo-fs-14);
   color: var(--velo-error-text);

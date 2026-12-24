@@ -431,10 +431,6 @@
             "title": "MCP",
             "hint": "Подключение ИИ-ассистентов к аккаунту"
           },
-          "zoom": {
-            "title": "Zoom",
-            "hint": "Встречи практик в Zoom"
-          },
           "telegram": {
             "title": "Telegram",
             "hint": "Бот и вход через Telegram"
@@ -709,7 +705,7 @@
         "tabsLabel": "Разделы практики",
         "tabs": {
           "participants": "Участники",
-          "zoom": "Посещаемость Zoom",
+          "meeting": "Посещаемость",
           "reviews": "Отзывы"
         },
         "state": {
@@ -751,24 +747,24 @@
           "price": "Цена",
           "serviceKind": "Вид услуги"
         },
-        "zoom": {
-          "title": "Встреча в Zoom",
+        "meeting": {
+          "title": "Встреча",
           "meetingStatus": "Статус встречи",
           "report": "Отчёт о посещаемости",
           "reportReady": "Получен",
           "reportWaiting": "Ещё не получен",
           "unmatched": "Нераспознанные участники",
           "lastError": "Причина ошибки",
-          "loadFailed": "Не удалось загрузить посещаемость Zoom",
+          "loadFailed": "Не удалось загрузить посещаемость",
           "status": {
             "active": "Активна",
             "pending_creation": "Ожидает создания",
             "create_failed": "Ошибка создания",
-            "deleted": "Удалена",
+            "cancelled": "Отменена",
             "none": "Не создана"
           },
           "bookingsTitle": "Посещаемость по записям",
-          "bookingsLabel": "Посещаемость участников в Zoom",
+          "bookingsLabel": "Посещаемость участников",
           "bookingsEmpty": "Нет записей для сверки",
           "columns": {
             "name": "Участник",
@@ -777,11 +773,11 @@
             "via": "Итог поставлен"
           },
           "via": {
-            "zoom_report": "По отчёту Zoom",
+            "service_report": "По отчёту сервиса звонков",
             "legacy_proxy": "По входу и отметке"
           },
           "unmatchedTitle": "Без привязки к участнику",
-          "unmatchedLabel": "Строки Zoom без участника",
+          "unmatchedLabel": "Строки отчёта без участника",
           "unmatchedColumns": {
             "email": "Почта",
             "joined": "Вошёл",

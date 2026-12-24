@@ -253,10 +253,10 @@ describe('parseStartParam', () => {
     expect(parseStartParam('open_school__not-a-uuid', 'master')).toBeNull()
   })
   // ===========================================================================
-  // T-35: zoom__<22> -- the public practice code as a deep link.
+  // T-35: meeting__<22> -- the public practice code as a deep link.
   //
   // THREE AXES OF GARBAGE, matched against the backend's decode_practice_code
-  // (zoom/service.py). The two copies exist because this route takes a UUID
+  // (stream/links.py). The two copies exist because this route takes a UUID
   // path parameter, so the decode must happen here before a route exists --
   // a language boundary, not a duplication anyone forgot to remove. They must
   // therefore agree on REJECTION, not just on valid input: what the server
@@ -267,7 +267,7 @@ describe('parseStartParam', () => {
   // this side. That link routes normally and the resolve call on the target
   // screen 404s (see PracticeLiveView.test.ts).
   // ===========================================================================
-  describe('T-35: zoom__{code}', () => {
+  describe('T-35: meeting__{code}', () => {
     it('decodes a real code back into the practice uuid and routes to practice-live', () => {
       // Built the same way the backend builds it, so the fixture cannot drift
       // from the algorithm: bytes -> base64url -> strip padding.
@@ -281,26 +281,26 @@ describe('parseStartParam', () => {
         .replace(/=+$/, '')
 
       expect(code).toHaveLength(22)
-      expect(parseStartParam(`zoom__${code}`)).toEqual({
+      expect(parseStartParam(`meeting__${code}`)).toEqual({
         name: 'practice-live',
         params: { practiceId: uuid },
       })
     })
 
     it('AXIS 1 -- wrong length: neither 21 nor 23 characters is a route', () => {
-      expect(parseStartParam(`zoom__${'A'.repeat(21)}`)).toBeNull()
-      expect(parseStartParam(`zoom__${'A'.repeat(23)}`)).toBeNull()
+      expect(parseStartParam(`meeting__${'A'.repeat(21)}`)).toBeNull()
+      expect(parseStartParam(`meeting__${'A'.repeat(23)}`)).toBeNull()
     })
 
     it('AXIS 2 -- wrong charset: 22 characters outside [A-Za-z0-9_-] is not a route', () => {
-      expect(parseStartParam(`zoom__${'A'.repeat(20)}!!`)).toBeNull()
-      expect(parseStartParam(`zoom__${'A'.repeat(20)}==`)).toBeNull()
-      expect(parseStartParam(`zoom__${'тест'.repeat(5)}аб`)).toBeNull()
+      expect(parseStartParam(`meeting__${'A'.repeat(20)}!!`)).toBeNull()
+      expect(parseStartParam(`meeting__${'A'.repeat(20)}==`)).toBeNull()
+      expect(parseStartParam(`meeting__${'тест'.repeat(5)}аб`)).toBeNull()
     })
 
     it('AXIS 3 -- empty: the prefix alone is not a route', () => {
-      expect(parseStartParam('zoom__')).toBeNull()
-      expect(parseStartParam('zoom')).toBeNull()
+      expect(parseStartParam('meeting__')).toBeNull()
+      expect(parseStartParam('meeting')).toBeNull()
     })
   })
 })

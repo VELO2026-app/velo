@@ -218,7 +218,7 @@ describe('a normal build', () => {
     expect(testid('about-price')).toBeNull()
     expect(testid('about-demo-badge')).toBeNull()
     expect(testid('practice-view-only')).toBeNull()
-    expect(tabs()).toEqual(['Участники · 0', 'Посещаемость Zoom'])
+    expect(tabs()).toEqual(['Участники · 0', 'Посещаемость'])
     expect(extrasApi.getPracticeExtras).not.toHaveBeenCalled()
     expect(extrasApi.getAdminPracticeReviews).not.toHaveBeenCalled()
   })
@@ -312,7 +312,7 @@ describe('a demo build', () => {
     it('counts them on the tab and lists who, how and what, marked as demo data', async () => {
       await mount()
       await vi.waitFor(() =>
-        expect(tabs()).toEqual(['Участники · 0', 'Посещаемость Zoom', 'Отзывы · 2']),
+        expect(tabs()).toEqual(['Участники · 0', 'Посещаемость', 'Отзывы · 2']),
       )
 
       await openReviews()
@@ -334,7 +334,7 @@ describe('a demo build', () => {
       await mount()
 
       await vi.waitFor(() => expect(testid('about-price')).not.toBeNull())
-      expect(tabs()).toEqual(['Участники · 0', 'Посещаемость Zoom'])
+      expect(tabs()).toEqual(['Участники · 0', 'Посещаемость'])
       expect(extrasApi.getAdminPracticeReviews).not.toHaveBeenCalled()
     })
 

@@ -9,7 +9,7 @@
       stats + participant reviews + Check-ins / Attendance CTAs
       (i18n:masterScreens.masterPracticeDetail.sections.attendance).
     - UPCOMING branch (draft / scheduled / live) = WI-B hub: PracticeHeroCard +
-      «Zoom» (FE-413) + enrolled/capacity stat cards
+      the way into the call (FE-413) + enrolled/capacity stat cards
       (i18n:masterScreens.masterPracticeDetail.stats.enrolled /
       .stats.capacity; the price card was removed, operator 2026-06-18) +
       the booked roster (i18n:masterScreens.masterPracticeDetail.bookedCount,
@@ -19,8 +19,8 @@
       NB: there is deliberately NO start-practice button. Going live is
       AUTOMATIC (backend lifecycle worker flips scheduled -> live at scheduled_at,
       and -> completed at scheduled_at + duration). PATCH status='live' is rejected
-      by the backend (422), so never wire such a button here. «Zoom» is not
-      one: it is the dashboard card's entry (useMasterZoomEntry) -- it opens the
+      by the backend (422), so never wire such a button here. The button of the
+      call is not one: it is the dashboard card's entry (useMasterEntry) -- it opens the
       live screen and touches no status. Shown on the master's own scheduled or
       live practice until it ends.
 
@@ -117,14 +117,14 @@
         :recurrence-label="recurrenceLabel"
         :rating-pcts="ratingPcts"
         :reviews="webReviews"
-        :zoom="webZoom"
+        :entry="webEntry"
         :public-link="publicLink"
         :addressee-label="addresseeLabel"
         :copying="copyingShared"
         :destructive-label="destructiveLabel"
-        @zoom="onWebZoom"
-        @retry-zoom="onWebRetryZoom"
-        @move-to-zoom="move.ask(practice.id, 'choice')"
+        @enter="onWebEnter"
+        @retry-meeting="onWebRetryMeeting"
+        @move-meeting="askToMove(practice)"
         @edit="goEdit"
         @destructive="openDestructive"
         @check-ins="goCheckins"
@@ -188,60 +188,58 @@
           @changed="onPersonalChanged"
         />
 
-        <!-- FE-413: «Zoom» as on the dashboard card, with the same states: a
-             meeting still being created disables it, a failed one turns it
+        <!-- FE-413: the button of the dashboard card, with the same states: a
+             meeting still being made disables it, one not made turns it
              into the retry (i18n:common.retry). Right under the hero: the
              roster and the open accordions below run long. -->
-        <div v-if="zoomPractice && zoomEnabled" class="pd-zoom">
-          <template v-if="zoomStateFor(zoomPractice) === 'failed'">
-            <VButton
-              variant="primary"
-              size="lg"
-              block
-              :loading="retryingId === zoomPractice.id"
-              :disabled="retryingId === zoomPractice.id"
-              @click="onRetryZoom(zoomPractice)"
-            >
-              {{ t('common.retry') }}
-            </VButton>
-            <VBadge variant="error" class="pd-zoom__note">
-              {{ t('masterScreens.masterDashboard.zoomCreateFailed') }}
-            </VBadge>
-          </template>
+        <div v-if="entryPractice && entryStateFor(entryPractice) !== 'none'" class="pd-entry">
+          <VButton
+            v-if="entryStateFor(entryPractice) === 'retry'"
+            variant="primary"
+            size="lg"
+            block
+            :loading="retryingId === entryPractice.id"
+            :disabled="retryingId === entryPractice.id"
+            @click="onRetryMeeting(entryPractice)"
+          >
+            {{ t('common.retry') }}
+          </VButton>
           <VButton
             v-else
             variant="secondary"
             size="lg"
             block
-            :disabled="zoomStateFor(zoomPractice) !== 'ready'"
-            @click="onZoom(zoomPractice)"
+            :disabled="entryStateFor(entryPractice) !== 'ready'"
+            @click="onEnter(entryPractice)"
           >
-            {{ zoomLabelFor(zoomPractice) }}
+            {{ t('user.screens.practiceLive.start') }}
           </VButton>
-          <template v-if="offersMove(zoomPractice)">
-            <VBadge variant="warning" class="pd-zoom__note">
-              {{ t('user.screens.meetCall.end.unavailable.title') }}
-            </VBadge>
-            <VButton
-              variant="secondary"
-              size="lg"
-              block
-              @click="move.ask(zoomPractice.id, 'choice')"
-            >
-              {{ t('user.screens.meetCall.move.action') }}
-            </VButton>
-          </template>
+          <VBadge
+            v-if="entryNoteFor(entryPractice)"
+            :variant="entryStateFor(entryPractice) === 'retry' ? 'error' : 'warning'"
+            class="pd-entry__note"
+          >
+            {{ entryNoteFor(entryPractice) }}
+          </VBadge>
+          <VButton
+            v-if="offersMove(entryPractice)"
+            variant="secondary"
+            size="lg"
+            block
+            @click="askToMove(entryPractice)"
+          >
+            {{ t('user.screens.practiceMove.action') }}
+          </VButton>
         </div>
 
-        <!-- T-35: THE link for this practice -- ours, not Zoom's. It used to
-             copy the raw shared Zoom URL (zoom_shared_join_url), which is
-             precisely what put a guest link into channels where booked
-             students also sit: they clicked it, joined unmatchable, and were
-             recorded NO_SHOW. No raw Zoom URL leaves the API any more, so
-             that mistake is not available to make.
+        <!-- T-35: THE link for this practice -- ours, not the call service's.
+             It used to be the service's shared address, which put a guest link
+             into channels where booked students also sit: they clicked it,
+             joined unmatchable, and were recorded NO_SHOW. No such address
+             leaves the API any more.
              Shown WITHOUT waiting for a meeting to exist, unlike the old
              block: this link resolves at CLICK time, so it is already valid
-             for a practice whose Zoom meeting is still being created -- and
+             for a practice whose meeting is still being made -- and
              it keeps working after a reschedule, because it names the
              practice, never the meeting. -->
         <div v-if="publicLink" class="pd-shared-link">
@@ -384,7 +382,7 @@
 
         <!-- Bottom buttons removed (operator 2026-06-18): going live is
              automatic by schedule (Zod), check-in lives on the dashboard
-             within 24h of the start. Entering the meeting is «Zoom» under the
+             within 24h of the start. Entering the call is the button under the
              hero. -->
       </div>
 
@@ -501,7 +499,7 @@
       @cancel="showCancel = false"
     />
 
-    <MoveToZoomDialog :move="move" />
+    <MoveMeetingDialog :move="move" />
 
     <!-- Delete a draft practice. -->
     <VConfirmDialog
@@ -562,13 +560,13 @@ import { directionLabel } from '@/utils/methodTaxonomy'
 import { masterWebFrame } from '@/utils/masterWeb'
 import type {
   PracticeDetailReviews,
-  PracticeDetailZoom,
+  PracticeDetailEntry,
 } from '@/components/masterWeb/MasterWebPracticeDetail.vue'
 import { formatDateShort, formatTime } from '@/utils/format'
 import { practiceLinkHint, practiceShareMessage } from '@/utils/shareMessage'
 import { useToast } from '@/composables/useToast'
-import { useMasterZoomEntry } from '@/composables/useMasterZoomEntry'
-import MoveToZoomDialog from '@/components/shared/MoveToZoomDialog.vue'
+import { useMasterEntry } from '@/composables/useMasterEntry'
+import MoveMeetingDialog from '@/components/shared/MoveMeetingDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { practiceHasEnded } from '@/utils/practiceStatus'
 import type {
@@ -626,24 +624,24 @@ const destructiveLabel = computed((): string =>
   isDraft.value ? t('ui.delete') : t('masterScreens.masterPracticeDetail.cancelCta'),
 )
 
-// -- «Zoom» (FE-413) --
+// -- The way into the call (FE-413) --
 const {
-  enabled: zoomEnabled,
   retryingId,
-  stateFor: zoomStateFor,
-  enter: onZoom,
-  labelFor: zoomLabelFor,
-  retry: onRetryZoom,
+  stateFor: entryStateFor,
+  noteFor: entryNoteFor,
+  enter: onEnter,
+  retry: onRetryMeeting,
   offersMove,
+  askToMove,
   move,
-} = useMasterZoomEntry(refreshPractice)
+} = useMasterEntry(refreshPractice)
 const authStore = useAuthStore()
 const now = useNow(60_000)
 
-/** The practice «Zoom» is offered for: the master's own, scheduled or live,
+/** The practice the call is offered for: the master's own, scheduled or live,
  *  not over yet -- the dashboard card's rule. Ownership is asked here because
  *  a link can open this screen on anybody's practice. */
-const zoomPractice = computed((): PracticeResponse | null => {
+const entryPractice = computed((): PracticeResponse | null => {
   const p = practice.value
   if (!p || p.master_id !== authStore.user?.id) return null
   if (p.status !== 'scheduled' && p.status !== 'live') return null
@@ -729,7 +727,7 @@ const publicLink = computed((): string | null => {
   if (isDraft.value || isPast.value) return null
   // FE-444: a personal practice is secret and is never shared.
   if (practice.value?.practice_type === 'one_on_one') return null
-  return practice.value?.zoom_public_link ?? null
+  return practice.value?.public_link ?? null
 })
 /** Who a personal practice is for (FE-444); empty for the other formats. */
 const addresseeLabel = computed((): string => {
@@ -772,24 +770,21 @@ const directionName = computed((): string | null =>
   practice.value?.direction ? directionLabel(practice.value.direction) : null,
 )
 
-const webZoom = computed((): PracticeDetailZoom => {
-  const p = zoomPractice.value
-  if (!p || !zoomEnabled) {
-    return { shown: false, state: 'pending', retrying: false, label: '', movable: false }
-  }
+const webEntry = computed((): PracticeDetailEntry => {
+  const p = entryPractice.value
+  if (!p) return { state: 'none', retrying: false, note: null, movable: false }
   return {
-    shown: true,
-    state: zoomStateFor(p),
+    state: entryStateFor(p),
     retrying: retryingId.value === p.id,
-    label: zoomLabelFor(p),
+    note: entryNoteFor(p),
     movable: offersMove(p),
   }
 })
-function onWebZoom(): void {
-  if (zoomPractice.value) void onZoom(zoomPractice.value)
+function onWebEnter(): void {
+  if (entryPractice.value) void onEnter(entryPractice.value)
 }
-function onWebRetryZoom(): void {
-  if (zoomPractice.value) void onRetryZoom(zoomPractice.value)
+function onWebRetryMeeting(): void {
+  if (entryPractice.value) void onRetryMeeting(entryPractice.value)
 }
 
 // Accordion open state (local per-screen cards, was VAccordion — PROMPT №158).
@@ -1149,14 +1144,14 @@ onMounted(load)
   line-height: 1.4;
 }
 
-/* ===== «Zoom» (FE-413) ===== */
-.pd-zoom {
+/* ===== The way into the call (FE-413) ===== */
+.pd-entry {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
 }
 
-.pd-zoom__note {
+.pd-entry__note {
   align-self: center;
   /* The long error wraps on a narrow screen (the kit's VBadge is nowrap). */
   max-width: 100%;

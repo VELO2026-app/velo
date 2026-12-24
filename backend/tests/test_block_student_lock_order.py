@@ -58,10 +58,10 @@ from app.modules.masters.groups_models import MasterStudent
 from app.modules.masters.models import MasterProfile
 from app.modules.payments.models import MasterLedger, Purchase, PurchaseStatus
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
+from app.modules.stream.models import MeetingParticipant, PracticeMeeting
 from app.modules.users.models import User, UserRole
-from app.modules.zoom import service as zoom_service
-from app.modules.zoom.models import ZoomMeeting, ZoomMeetingStatus, ZoomRegistrant
 from tests.helpers import full_cleanup_range, login_user
+from tests.stream_world import FakeConnector, install
 
 _TID_MIN = 69750
 _TID_MAX = 69799
@@ -366,7 +366,7 @@ async def test_two_blocks_on_a_shared_practice_do_not_deadlock(
 ) -> None:
     """S2. Two students of one master booked the same practice; the master
     blocks both at once. The first block is paused inside its locked window
-    (at the registrant cancel, past its refund); the second is seen WAITING
+    (at the end of the person's registration, past its refund); the second is seen WAITING
     by Postgres. Released: no 40P01, both commit. Pair: both bookings
     cancelled and refunded exactly once each, both students blocked, the
     count is 0."""
@@ -381,7 +381,7 @@ async def test_two_blocks_on_a_shared_practice_do_not_deadlock(
     pairs = ((first.id, first_booking.id), (second.id, second_booking.id))
 
     reached, release = _pause_first_call(
-        monkeypatch, zoom_service, "cancel_registrant_for_booking",
+        monkeypatch, groups_service, "person_leaves",
     )
     block_one, block_two = _Outcome(), _Outcome()
     one_task = asyncio.create_task(_in_own_session(
@@ -433,9 +433,9 @@ async def test_same_student_blocked_twice_at_once(
     paused inside its locked window; the second is seen WAITING by
     Postgres. Released: no 40P01, both commit; the second found nothing
     left to cancel. Pair: the booking cancelled and refunded exactly once,
-    the count 0, and its registrant queued for Zoom once.
+    the count 0, and its registration with the service taken back once.
 
-    No MasterStudent row beforehand (Zoom-2, part 1). This test used to
+    No MasterStudent row beforehand (BE-96's second finding, part 1). This test used to
     create one -- the master tagged the student first -- because without it
     both blocks inserted the row by read-then-insert and the second died on
     uq_master_student_master_student (found here, BE-96 report,
@@ -445,17 +445,28 @@ async def test_same_student_blocked_twice_at_once(
     gains "exactly one row, blocked"."""
     master = await _user(client, db_session, 69755, master=True)
     student = await _user(client, db_session, 69756)
+    install(monkeypatch, FakeConnector())
     practice = await _practice(db_session, master)
-    db_session.add(
-        ZoomMeeting(
-            practice_id=practice.id,
-            zoom_meeting_id=f"be99-{practice.id.hex[:16]}",
-            zoom_meeting_uuid=f"uuid-be99-{practice.id}",
-            status=ZoomMeetingStatus.ACTIVE.value,
-        )
+    meeting = PracticeMeeting(
+        practice_id=practice.id,
+        connection="main",
+        connector="c-main",
+        external_id=f"be99-{practice.id.hex[:16]}",
+        status="active",
     )
+    db_session.add(meeting)
     await db_session.flush()
     booking = await create_booking(student, practice.id, session=db_session)
+    db_session.add(
+        MeetingParticipant(
+            meeting_id=meeting.id,
+            user_id=student.id,
+            booking_id=booking.id,
+            contact_email="a@b.c",
+            external_id="r-1",
+            status="registered",
+        )
+    )
     await db_session.commit()
     master_id, student_id = master.id, student.id
     booking_id, practice_id = booking.id, practice.id
@@ -495,12 +506,14 @@ async def test_same_student_blocked_twice_at_once(
     assert stored_practice.current_participants == 0
     rows = (
         await db_session.execute(
-            select(ZoomRegistrant).where(ZoomRegistrant.booking_id == booking_id)
+            select(MeetingParticipant).where(
+                MeetingParticipant.booking_id == booking_id
+            )
         )
     ).scalars().all()
     assert len(rows) == 1
-    assert rows[0].zoom_cancel_pending is True
-    assert rows[0].zoom_cancel_attempts == 0
+    assert rows[0].cancel_pending is True
+    assert rows[0].cancel_attempts == 0
     pair = await _master_student_rows(db_session, master_id, student_id)
     assert len(pair) == 1
     assert pair[0].blocked_at is not None
@@ -508,7 +521,7 @@ async def test_same_student_blocked_twice_at_once(
 
 
 # ===========================================================================
-# The (master, student) row itself -- Zoom-2, part 1.
+# The (master, student) row itself -- BE-96's second finding, part 1.
 #
 # Every writer of the pair takes the row with one upsert
 # (groups_service._take_master_student). The races below are the writers

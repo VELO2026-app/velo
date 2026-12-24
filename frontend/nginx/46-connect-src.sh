@@ -1,25 +1,28 @@
 #!/bin/sh
-# The instance's sources of connect-src in the Content-Security-Policy of
-# nginx.conf, one per option that talks to a host of its own, each under its
-# option (BE-308; it was 46-posthog.sh, FE-491):
+# The instance's sources in the Content-Security-Policy of nginx.conf, one set
+# per option that talks to hosts of its own, each under its option (BE-308,
+# BE-422; it was 46-posthog.sh, FE-491):
 #   - posthog: the app sends session recordings and heatmaps to PostHog's
 #     address (POSTHOG_HOST) and reads the project's configuration from it.
 #     PostHog's cloud reads that configuration from a second host of its
 #     region (eu.i.posthog.com -> eu-assets.i.posthog.com), listed too. No
 #     script source: the app bundles PostHog's code (platform/posthog.ts).
-#   - meet: the meet call of a session talks to the instance's meet on
-#     its calls domain (MEET_CALLS_DOMAIN, meet's domains.meet).
+#   - stream: the call of a session talks to the service that holds it, on one
+#     of the domains of the connected ones (STREAM_CALLS_DOMAINS, joined by
+#     commas); a service may show a frame of its own, so they are in frame-src
+#     too.
 #
 # An option off -> its variables are not read: the variables of a
 # switched-off option carry the machine's literal, never a value (protocol
 # 5.2.3). A value that is not what its option needs (https://<bare
-# host>[/path] for PostHog, a bare lowercase host for meet) is left out with
-# a warning: it must never break the start of nginx nor put anything but
+# host>[/path] for PostHog; bare lowercase hosts, `*.` in front allowed, for the
+# calls) is left out with a warning: it must never break the start of nginx nor put anything but
 # sources into a header. Nothing to list -> the conf is not touched.
 set -eu
 
 conf="${CONNECT_SRC_CONF:-/etc/nginx/conf.d/00-velo-connect-src.conf}"
 sources=""
+frames=""
 asked=""
 
 if [ "${OPTION_POSTHOG:-}" = "true" ]; then
@@ -49,17 +52,28 @@ if [ "${OPTION_POSTHOG:-}" = "true" ]; then
   fi
 fi
 
-if [ "${OPTION_MEET:-}" = "true" ]; then
+if [ "${OPTION_STREAM:-}" = "true" ]; then
   asked="yes"
-  domain="${MEET_CALLS_DOMAIN:-}"
-  case "$domain" in
-    '' | *[!a-z0-9.-]* | .* | -* | *..* | *. )
-      echo "46-connect-src: MEET_CALLS_DOMAIN is not a bare lowercase host, meet is left out of connect-src"
-      ;;
-    *)
-      sources="${sources:+$sources }https://$domain"
-      ;;
-  esac
+  # No globbing: `*.example.com` is a value, not a pattern of files.
+  set -f
+  IFS=','
+  for domain in ${STREAM_CALLS_DOMAINS:-}; do
+    case "${domain#\*.}" in
+      '' | *[!a-z0-9.-]* | .* | -* | *..* | *. )
+        echo "46-connect-src: a domain of STREAM_CALLS_DOMAINS is not a bare lowercase host, it is left out"
+        ;;
+      *)
+        frames="${frames:+$frames }https://$domain"
+        ;;
+    esac
+  done
+  unset IFS
+  set +f
+  if [ -z "$frames" ]; then
+    echo "46-connect-src: STREAM_CALLS_DOMAINS has no host, the calls are left out"
+  else
+    sources="${sources:+$sources }$frames"
+  fi
 fi
 
 if [ -z "$sources" ]; then
@@ -72,6 +86,9 @@ fi
 cat > "$conf" <<CONF
 map \$uri \$velo_connect_src {
     default "$sources";
+}
+map \$uri \$velo_stream_frame_src {
+    default "$frames";
 }
 CONF
 echo "46-connect-src: connect-src of the instance -> $sources"

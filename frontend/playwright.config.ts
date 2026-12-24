@@ -35,7 +35,7 @@
 //   sweep-master -- the master's computer workplace the same way, and the way
 //           in from a computer through the Telegram sign-in (FE-425).
 //   sweep-webkit -- the same on WebKit (Telegram on iOS); nightly, or on demand.
-//   smoke-webkit -- the zoom lock (FE-343), the lost-chunk recovery (FE-362)
+//   smoke-webkit -- the pinch lock (FE-343), the lost-chunk recovery (FE-362)
 //           and the diary's keyboard specs on WebKit with an iPhone profile;
 //           on demand, no backend (the smoke build, API mocked).
 //
@@ -104,7 +104,7 @@ export default defineConfig({
       metadata: { layout: 'alt' },
     },
     {
-      // FE-343: the zoom lock on WebKit with an iPhone profile -- the engine
+      // FE-343: the pinch lock on WebKit with an iPhone profile -- the engine
       // that ignores `user-scalable=no` -- plus (FE-362) the recovery from a
       // lost chunk, which WebKit remembers where Chromium asks again, and the
       // diary's keyboard specs. On demand
@@ -112,7 +112,7 @@ export default defineConfig({
       // Pixel):
       //   pnpm exec playwright test --project=smoke-webkit
       name: 'smoke-webkit',
-      testMatch: ['zoom-lock.spec.ts', 'chunk-recovery.spec.ts', 'diary-*keyboard*.spec.ts'],
+      testMatch: ['pinch-lock.spec.ts', 'chunk-recovery.spec.ts', 'diary-*keyboard*.spec.ts'],
       use: { ...devices['iPhone 15'], baseURL: PREVIEW_URL },
     },
     {

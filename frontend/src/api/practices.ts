@@ -39,8 +39,8 @@ import type {
   AudiencePreviewRequest,
   AudiencePreviewResponse,
   EntryResolveResponse,
-  MeetEntryResponse,
-  ZoomSdkJoinResponse,
+  MeetingEntryResponse,
+  MoveMeetingRequest,
 } from '@/api/types'
 import { path, raw } from '@/api/path'
 
@@ -181,30 +181,28 @@ export function getAttendance(id: string): Promise<AttendanceResponse> {
 }
 
 /**
- * A4 V2 (PROMPT №572): the retry action (i18n:common.retry) on a permanently-failed Zoom
- * meeting (zoom_meeting_status === 'create_failed'). Owner-only.
+ * Ask for the practice's meeting again: it was not made (`entry_state`
+ * 'failed'), found no place ('no_place'), or was never asked for ('none', the
+ * calls were off then). Its own master alone.
  *
- * @returns The updated practice -- zoom_meeting_status reflects the fresh
- *   attempt's outcome immediately, no reload needed.
+ * @returns The practice; the meeting is made in the background, so its
+ *   `entry_state` is 'pending' now.
  *
- * @throws ApiResponseError -- code 'zoom_meeting_not_failed' if the meeting
- *   is not currently in that state, or a 404 if there is no ZoomMeeting row
- *   at all.
+ * @throws ApiResponseError -- 400 meeting_not_failed: there is nothing to ask
+ *   again of (made meanwhile, or the calls are off).
  */
-export function retryZoomMeeting(practiceId: string): Promise<PracticeResponse> {
-  return api.post<PracticeResponse>(path`/api/v1/practices/${practiceId}/zoom/retry`)
+export function retryMeeting(practiceId: string): Promise<PracticeResponse> {
+  return api.post<PracticeResponse>(path`/api/v1/practices/${practiceId}/meeting/retry`)
 }
 
 /**
  * T-35: ask the SERVER how the current user enters this practice right now,
- * and on which platform its meeting is (BE-400: one route for Zoom and meet;
- * it was GET .../zoom/resolve).
+ * and whose screen shows the call (`connector`, calls/registry.ts).
  *
  * The answer -- personal entry, host, not booked (guest), or an honest
  * waiting/failed/cancelled state -- is a decision, and it deliberately does
  * not live here.
- * It used to: utils/zoomLink.ts chose between a personal and a shared link,
- * which made correctness a rule four entry points had to remember. This
+ * It used to: the client chose between a personal and a shared link, which made correctness a rule four entry points had to remember. This
  * endpoint is the same choice made where it can be made correctly, by the
  * only party that knows whether this person holds a booking attendance will
  * be written for.
@@ -222,59 +220,47 @@ export function resolveEntry(practiceId: string): Promise<EntryResolveResponse> 
 }
 
 /**
- * Standalone F4: the Meeting SDK join parameters for the current user on this
- * practice, minted by the server at the moment of entering and never stored
- * (backend zoom/sdk.py). Only 'personal' and 'host' get them; anything else
- * is not joinable (re-resolve and show the new state).
+ * An entry for THIS person into the practice's meeting, made by the server on
+ * this press and stored nowhere. A new one is asked for on every press and on
+ * every reconnection.
  *
- * The body carries credentials (passcode, token, a host's ZAK): hand it to
- * the SDK and drop it -- never store it, never log it.
+ * `data` is for the screen of `connector` alone (calls/<connector>/): it
+ * carries credentials -- hand it to the call library and drop it, never store
+ * it, never log it.
  *
- * @throws ApiResponseError -- 409 zoom_entry_not_joinable when the entry is
- *   anything but 'personal' or 'host'; 409 zoom_sdk_not_configured: this
- *   server has no SDK keys; 502 zoom_unavailable / zoom_host_token_unavailable:
- *   Zoom did not answer; 429: the per-user limit.
+ * @throws ApiResponseError -- 409 entry_not_joinable: the entry is not this
+ *   person's any more; 409 meeting_too_early (`extra.opens_at`), 409
+ *   meeting_closed, 409 meeting_full (`extra.max_participants`); 503
+ *   meeting_unavailable; 502 meeting_host_unavailable: the service gave the
+ *   master no way to start; 429: too many entries in a minute.
  */
-export function joinZoomSdk(practiceId: string): Promise<ZoomSdkJoinResponse> {
-  return api.post<ZoomSdkJoinResponse>(path`/api/v1/practices/${practiceId}/zoom/sdk-join`)
+export function enterMeeting(practiceId: string): Promise<MeetingEntryResponse> {
+  return api.post<MeetingEntryResponse>(path`/api/v1/practices/${practiceId}/meeting/entry`)
 }
 
-/**
- * Everything the call screen needs to enter THIS practice's meeting on meet,
- * minted by the server for one entry. A new one is asked for on every press
- * of the enter button and on every reconnection; the token lives minutes.
- *
- * The body carries a credential (token): hand it to platform/meet-call.ts and
- * drop it -- never store it, never log it.
- *
- * @throws ApiResponseError -- 409 meet_too_early (`extra.opens_at`), 409
- *   meet_closed, 409 meet_full (`extra.max_participants`), 409
- *   entry_not_joinable: the entry is not this person's any more; 503
- *   meeting_unavailable; 429: more than six entries in a minute.
- */
-export function enterMeet(practiceId: string): Promise<MeetEntryResponse> {
-  return api.post<MeetEntryResponse>(path`/api/v1/practices/${practiceId}/meet/entry`)
-}
-
-/** The server asks Zoom twice and makes a meeting there: longer than an ordinary request. */
+/** The server makes a meeting at the next service meanwhile: longer than an ordinary request. */
 const MOVE_TIMEOUT_MS = 45_000
 
 /**
- * The practice's own master moves it from meet to Zoom (BE-407), before it or
- * during it. There is no way back; asking again after it happened moves
- * nothing and answers the same.
+ * The practice's own master moves it to the next service (BE-407, BE-422),
+ * before it or during it. There is no way back.
  *
- * @returns The caller's own entry, as resolveEntry() gives it: now on Zoom.
- * @throws ApiResponseError -- 409 zoom_busy: the licence is taken by another
- *   session now; 409 move_in_progress: another move of it is under way; 503
- *   zoom_unreachable: Zoom did not answer, nothing moved. For good: 403, 404,
- *   409 practice_over / practice_cancelled / zoom_unavailable (Zoom is off here).
+ * @param generation - `meeting_generation` of the meeting the button was
+ *   pressed on: a second press on the same one moves nothing further and
+ *   answers the same.
+ * @returns The caller's own entry, as resolveEntry() gives it, into the new
+ *   meeting.
+ * @throws ApiResponseError -- 409 service_busy: the next service is taken now;
+ *   409 move_in_progress; 503 service_unreachable: it did not answer, nothing
+ *   moved. For good: 403, 404, 409 no_next_service / no_meeting /
+ *   practice_over / practice_cancelled.
  */
-export function moveToZoom(practiceId: string): Promise<EntryResolveResponse> {
+export function moveMeeting(practiceId: string, generation: number): Promise<EntryResolveResponse> {
+  const body: MoveMeetingRequest = { meeting_generation: generation }
   return api.request<EntryResolveResponse>(
     'POST',
-    path`/api/v1/practices/${practiceId}/meeting/move-to-zoom`,
-    { timeoutMs: MOVE_TIMEOUT_MS },
+    path`/api/v1/practices/${practiceId}/meeting/move`,
+    { body, timeoutMs: MOVE_TIMEOUT_MS },
   )
 }
 
