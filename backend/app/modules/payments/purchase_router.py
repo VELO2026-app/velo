@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db_reader, get_db_session
-from app.core.exceptions import ForbiddenError, NotFoundError
+from app.core.exceptions import NotFoundError
 from app.core.options import option_dependency
 from app.modules.auth.dependencies import get_current_user
 from app.modules.bookings.service import create_booking
@@ -46,10 +46,9 @@ from app.modules.payments.schemas import (
     PurchaseResponse,
     PurchaseWithPracticeResponse,
 )
-from app.modules.practices.audience_service import assert_viewer_can_access_practice
 from app.modules.practices.models import Practice
 from app.modules.practices.schemas import PracticeSummary
-from app.modules.practices.service import closed_practice_refusal
+from app.modules.practices.service import assert_practice_readable
 from app.modules.promos.models import Promo
 from app.modules.promos.validation import calculate_discount, validate_promo
 from app.modules.users.models import User
@@ -136,15 +135,12 @@ async def preview_purchase_endpoint(
     if not practice:
         raise NotFoundError("Practice not found")
 
-    # BE-247: the price of a practice is the practice's -- shown only to
-    # whom may book it (the one mechanism, practices/audience_service.py).
-    # A viewer outside the audience, blocked, or kept out by a closed school
-    # gets what get_practice_detail answers him -- the 404 of a practice he
-    # cannot see, or whose it is (BE-374, closed_practice_refusal). Before BE-247 this read any practice by id.
-    try:
-        await assert_viewer_can_access_practice(user.id, practice, session)
-    except ForbiddenError as exc:
-        raise await closed_practice_refusal(exc, practice, session) from None
+    # The price is a part of the practice's detail and is shown to whoever
+    # reads the detail, by the same rule and with the same refusals
+    # (practices/service.py). Not only to who may book it: a school's
+    # curator and who holds a booking already see it too. Before the promo:
+    # a code is not judged on a practice the user cannot see.
+    await assert_practice_readable(practice, user, session)
 
     price_cents = practice.price_cents
     promo: Promo | None = None

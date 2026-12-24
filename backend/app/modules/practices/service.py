@@ -10,7 +10,7 @@
 #   master_methods. master_name is the full "First Last" name, built by
 #   master_full_name() from User.first_name + User.last_name in every JOIN /
 #   mutation path (MVP rule: Telegram name, surname appended only if present).
-#   master_methods come from MasterProfile.data via OUTER JOIN; get_practice()
+#   master_methods come from MasterProfile.data via OUTER JOIN; _practice_row()
 #   outer-joins MasterProfile to return methods. If MasterProfile is missing,
 #   master_methods defaults to [].
 #   List functions pass master_methods=[] (methods not shown in list cards).
@@ -39,7 +39,8 @@
 #   (admin/practices/router.py): as_admin=True -- decided by the route, not
 #   by the role (BE-373 create; BE-398 edit, audience preview, delete,
 #   cancel). An admin's own practice is refused there (admin_own_practice).
-#   get_practice() applies visibility rules: draft/deleted only for owner.
+#   Who may READ a practice by its id: assert_practice_readable(), one rule
+#   for the detail and the price's preview.
 #
 # STATE MACHINE:
 #   draft          -> scheduled, deleted   (via PATCH)
@@ -1891,8 +1892,8 @@ def practice_to_response(
     master_name:       full "First Last" built via master_full_name() from the
                        User row in the JOIN (or the mutation's User object).
     master_methods:    MasterProfile.data.profile.methods from outer join in
-                       get_practice(). List endpoints pass [] (not shown on cards).
-    master_avatar_url: User.avatar_url from JOIN in get_practice() (detail only).
+                       _practice_row(). List endpoints pass [] (not shown on cards).
+    master_avatar_url: User.avatar_url from JOIN in _practice_row() (detail only).
                        List endpoints leave it None -- avatars are not shown on
                        feed cards (V3: feed is untouched).
 
@@ -2618,12 +2619,12 @@ async def create_practice(
     return practice, False
 
 
-async def get_practice(
+async def _practice_row(
     practice_id: UUID,
-    user: User,
     session: AsyncSession,
 ) -> tuple[Practice, str | None, str | None, list[str]]:
-    """Get a practice by id with visibility rules.
+    """A practice by id with its master's fields, for get_practice_detail --
+    whoever asks: who may read it is assert_practice_readable's.
 
     Returns (Practice, master_name, master_avatar_url, master_methods) tuple.
 
@@ -2633,9 +2634,6 @@ async def get_practice(
     defaults to [] when profile row is missing.
     master_avatar_url is User.avatar_url (synced from Telegram on login);
     None when the master has no Telegram photo.
-
-    Draft/deleted practices are visible only to the owner master.
-    All other statuses are visible to any authenticated user.
     """
     stmt = (
         select(
@@ -2657,15 +2655,6 @@ async def get_practice(
 
     practice, first_name, last_name, master_avatar_url, profile_data = row
     master_name = master_full_name(first_name, last_name)
-
-    # Draft/deleted visible only to owner (P-08: 404 not 403). BE-63: the
-    # owner is the master or the curator of the practice's school -- the
-    # curator reads the school's drafts to publish or fix them. A deleted
-    # practice stays nobody's to read but its master's, as before.
-    if practice.status not in _PUBLIC_STATUSES and practice.master_id != user.id:
-        if practice.status == PracticeStatus.DELETED.value:
-            raise NotFoundError("Practice not found")
-        await _manager_of_practice_or_404(practice, user, session)
 
     master_methods: list[str] = (
         profile_data.get("profile", {}).get("methods", [])
@@ -2714,54 +2703,43 @@ async def closed_practice_refusal(
     return NotFoundError("Practice not found")
 
 
-async def get_practice_detail(
-    practice_id: UUID,
-    user: User,
-    session: AsyncSession,
-) -> PracticeResponse:
-    """Get a single practice as a ready PracticeResponse for the detail screen.
+async def assert_practice_readable(
+    practice: Practice, user: User, session: AsyncSession,
+) -> bool:
+    """THE ONE RULE for reading a practice by its id (BE-420): the detail
+    (get_practice_detail) and the price's preview (payments/
+    purchase_router.py). Returns whether the reader manages it -- its master
+    or the curator of its school.
 
-    Public service entry point for GET /practices/{id}. Encapsulates the
-    visibility rules (get_practice), the per-user is_booked/is_paid flags,
-    and response assembly so the router stays thin and does not reach into
-    private helpers (C-1: no cross-layer import of user_flags_for_practices).
+    THE STATUS. A draft is its managers' (BE-63: the curator reads the
+    school's drafts to publish or fix them), a deleted practice its master's
+    alone. Anybody else: 404, not 403 (P-08).
+
+    THE AUDIENCE (C-audience), of a published one. Its managers read it
+    whatever the audience. So does who HOLDS a booking, before the block and
+    the audience are asked: PracticeLiveView and CheckinView read the detail
+    for exactly this person, and a master narrowing the audience or blocking
+    a user must not retroactively 404 a practice they paid for. This is the
+    READ (H-R2-8): the check-in ACTION still refuses a blocked one
+    (diary/checkins_service.py). The strict set of statuses, not the
+    display flag is_booked (S-c): that one counts PENDING, an intent, and
+    anyone who can create a pending booking would read a practice whose
+    audience excludes them. Everybody else goes through
+    assert_viewer_can_access_practice, its refusal answered by
+    closed_practice_refusal: 404, or whose the practice is (BE-374).
+
+    A READ, not a right to book: a booking has its own guards
+    (bookings/service.py create_booking).
     """
-    practice, master_name, master_avatar_url, master_methods = (
-        await get_practice(practice_id, user, session)
-    )
-    # Per-user booking flags -- computed BEFORE the audience gate below
-    # because an existing booking is exactly what exempts a non-owner
-    # from it (see the gate).
-    flags = await user_flags_for_practices(user.id, [practice.id], session)
-    is_booked, is_paid = flags.get(practice.id, (False, False))
+    if practice.master_id == user.id:
+        return True
+    if practice.status == PracticeStatus.DELETED.value:
+        raise NotFoundError("Practice not found")
+    if await _curated_school_of(practice, user, session) is not None:
+        return True
+    if practice.status not in _PUBLIC_STATUSES:
+        raise NotFoundError("Practice not found")
 
-    # Audience gate on the DETAIL view (C-audience): a scheduled
-    # groups/students practice must not be readable by an arbitrary
-    # authenticated stranger via a forwarded link (it leaks
-    # audience_group_names). 404 not 403, mirroring get_practice's P-08
-    # so the response is not an "exists but private" oracle -- unless the
-    # instance tells a stranger whose it is (BE-374,
-    # closed_practice_refusal).
-    #
-    # BUT a viewer who ALREADY holds a booking is exempt: this endpoint
-    # is also what PracticeLiveView / CheckinView read for a booked
-    # non-owner (zoom_meeting_status and the
-    # audience_group_names that compose the "you are not in group X"
-    # message are all served BELOW for exactly this person). A master
-    # narrowing the audience or blocking a user must not retroactively
-    # 404 a practice they paid for -- their access already exists; the
-    # gate only guards access a stranger does NOT yet have. The owner
-    # always sees their own practice.
-    # Retroactive policy (B) (H-R2-8): this READ grandfather covers BOTH
-    # cases (the record stays visible); the check-in ACTION is
-    # grandfathered only through audience narrowing -- a blocked viewer
-    # still reads here but is refused at upsert_checkin
-    # (diary/checkins_service.py).
-    # S-c: the EXEMPTION uses the strict set, not is_booked. is_booked is a
-    # display flag and counts PENDING -- an intent, not an entitlement.
-    # Taking it as proof of access let anyone who can create a pending
-    # booking read a practice their audience excludes them from; the badge
-    # is unaffected and still shows PENDING as "yours".
     holds_access_booking = (
         await session.execute(
             select(func.count(Booking.id)).where(
@@ -2771,24 +2749,39 @@ async def get_practice_detail(
             )
         )
     ).scalar_one() > 0
+    if holds_access_booking:
+        return False
 
-    # BE-63: the curator of the practice's school passes too -- they
-    # manage it, whatever its audience (a draft has no audience yet).
-    is_manager = (
-        practice.master_id == user.id
-        or await _curated_school_of(practice, user, session) is not None
+    from app.modules.practices.audience_service import (
+        assert_viewer_can_access_practice,
     )
-    if not is_manager and not holds_access_booking:
-        from app.core.exceptions import ForbiddenError
-        from app.modules.practices.audience_service import (
-            assert_viewer_can_access_practice,
-        )
-        try:
-            await assert_viewer_can_access_practice(
-                user.id, practice, session,
-            )
-        except ForbiddenError as exc:
-            raise await closed_practice_refusal(exc, practice, session) from None
+    try:
+        await assert_viewer_can_access_practice(user.id, practice, session)
+    except ForbiddenError as exc:
+        raise await closed_practice_refusal(exc, practice, session) from None
+    return False
+
+
+async def get_practice_detail(
+    practice_id: UUID,
+    user: User,
+    session: AsyncSession,
+) -> PracticeResponse:
+    """Get a single practice as a ready PracticeResponse for the detail screen.
+
+    Public service entry point for GET /practices/{id}. Encapsulates the
+    visibility rule (assert_practice_readable), the is_booked/is_paid flags,
+    and response assembly so the router stays thin and does not reach into
+    private helpers (C-1: no cross-layer import of user_flags_for_practices).
+    """
+    practice, master_name, master_avatar_url, master_methods = (
+        await _practice_row(practice_id, session)
+    )
+    is_manager = await assert_practice_readable(practice, user, session)
+    # Per-user booking flags, for the display alone.
+    flags = await user_flags_for_practices(user.id, [practice.id], session)
+    is_booked, is_paid = flags.get(practice.id, (False, False))
+
     series_meta = await series_meta_for_practices([practice], session)
     # E12 + aggregate: OWNER-ONLY on this shared detail endpoint. no_show is
     # sensitive, so a non-owner viewer never sees these -- skip the query and

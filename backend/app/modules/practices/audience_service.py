@@ -821,7 +821,7 @@ async def assert_viewer_can_access_practice(
     blocked probe, with the audience branches structurally unreachable
     rather than flag-disabled. The four remaining callers of the full
     predicate (create_booking, join_waitlist, confirm_waitlist,
-    get_practice_detail's stranger gate) are byte-for-byte unchanged:
+    assert_practice_readable's stranger gate) are byte-for-byte unchanged:
     the audience gate stays fully alive for NEW acquisitions.
     """
     if practice.master_id == user_id:

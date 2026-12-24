@@ -367,7 +367,7 @@ async def list_public_practices(
     # the branch below (explicit status or the default time-gated feed) --
     # a blocked/out-of-audience viewer must not see the practice either way.
     # The owner always sees their OWN practice here too (same posture as
-    # get_practice's draft/deleted owner-bypass) -- audience targeting is
+    # assert_practice_readable's draft/deleted owner-bypass) -- audience targeting is
     # a viewer-facing gate, not something that hides a practice from its
     # own creator.
     filters.append(

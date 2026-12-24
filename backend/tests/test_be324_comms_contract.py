@@ -136,7 +136,7 @@ async def test_ci_gives_the_suite_comms_files_of_the_lock() -> None:
     assert f"-e {CONTRACT_DIR}={mount.group(1)}" in suite["run"]
     assert steps.index(clone[0]) < steps.index(suite)
     lock = yaml.safe_load(LOCK.read_text(encoding="utf-8"))["dependencies"]["comms"]
-    assert lock["tag"] == "v4.6.0"
+    assert lock["tag"] == "v4.6.1"
 
 
 # ---------------------------------------------------------------------------

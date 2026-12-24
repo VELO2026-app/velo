@@ -620,7 +620,7 @@ def patch_prefs(user_id: str, patch: dict[str, Any]) -> dict[str, Any]:
 
 
 # -- the AI clients' connections and keys (comms 4.6, BE-325) -------------------
-# Shapes: comms deploy/contract/openapi.json v4.6.0 -- Connections,
+# Shapes: comms deploy/contract/openapi.json v4.6.1 -- Connections,
 # ConnectionsRevoke, ConnectionsRevoked, SigningKeys. Empty unless seeded
 # (header, NOT MODELED).
 
