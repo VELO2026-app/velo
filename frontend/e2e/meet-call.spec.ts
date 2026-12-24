@@ -13,11 +13,12 @@ import { makePractice, makeUser, mockSignedIn, seedSession } from './support/fix
 import { fakeMeetLibrary, type FakePerson, type MeetScript } from './support/meet-library'
 
 const PRACTICE_ID = '00000000-0000-4000-8000-0000000000a1'
-const ENTRY_PATH = `/api/v1/practices/${PRACTICE_ID}/meet/entry`
+const ENTRY_PATH = `/api/v1/practices/${PRACTICE_ID}/meeting/entry`
 const MARINA: FakePerson = { id: 'h', name: 'Marina', host: true }
 const ANNA: FakePerson = { id: 'a', name: 'Anna', hue: 20 }
 const IGOR: FakePerson = { id: 'b', name: 'Igor', camera: false, mic: false }
-const ENTRY = {
+/** The entry as the server gives it: the connector and what its screen needs. */
+const DATA = {
   token: 'one-time',
   expires_at: '2027-01-01T00:00:00Z',
   room: 'room-1',
@@ -26,6 +27,7 @@ const ENTRY = {
   muc_domain: 'rooms.test',
   stun_urls: [],
 }
+const ENTRY = { connector: 'meet', data: DATA }
 
 /** Open the practice and press the way in: the check of the camera is up. */
 async function openCall(page: Page, script: MeetScript, kind: 'personal' | 'host' = 'personal') {
@@ -34,7 +36,12 @@ async function openCall(page: Page, script: MeetScript, kind: 'personal' | 'host
   const api = await mockApi(page)
   mockSignedIn(api, makeUser({ first_name: 'Vera', role: kind === 'host' ? 'master' : 'user' }))
   api.on('GET', `/api/v1/practices/${PRACTICE_ID}`, makePractice({ title: 'Morning breath' }))
-  api.on('GET', `/api/v1/practices/${PRACTICE_ID}/entry`, { kind, platform: 'meet' })
+  api.on('GET', `/api/v1/practices/${PRACTICE_ID}/entry`, {
+    kind,
+    connector: 'meet',
+    meeting_generation: 1,
+    meeting_can_move: true,
+  })
   api.on('GET', '/api/v1/bookings/me', { items: [], total: 0, limit: 20, offset: 0 })
   api.on('POST', ENTRY_PATH, ENTRY)
   const meet = await fakeMeetLibrary(page, script)
@@ -124,14 +131,14 @@ test('a full meeting is told apart from a failure, and can be tried again', asyn
 }) => {
   crashes.allow({
     reason: 'the refusal is the scenario',
-    api: [{ method: 'POST', path: /\/meet\/entry$/, status: 409 }],
+    api: [{ method: 'POST', path: /\/meeting\/entry$/, status: 409 }],
   })
   const { api } = await openCall(page, { people: [MARINA] })
   let refused = false
   api.on('POST', ENTRY_PATH, () => {
     if (refused) return { status: 200, body: ENTRY }
     refused = true
-    return { status: 409, body: { error: 'meet_full', message: 'x', max_participants: 12 } }
+    return { status: 409, body: { error: 'meeting_full', message: 'x', max_participants: 12 } }
   })
   await enter(page)
   await expect(phase(page, 'full')).toBeVisible()
@@ -164,14 +171,14 @@ test('too early: back at the check when the door opens, with the camera off unti
 }) => {
   crashes.allow({
     reason: 'the refusal is the scenario',
-    api: [{ method: 'POST', path: /\/meet\/entry$/, status: 409 }],
+    api: [{ method: 'POST', path: /\/meeting\/entry$/, status: 409 }],
   })
   await page.clock.install()
   const { api } = await openCall(page, { people: [MARINA] })
   const opensAt = new Date(Date.now() + 10 * 60_000).toISOString()
   api.on('POST', ENTRY_PATH, () => ({
     status: 409,
-    body: { error: 'meet_too_early', message: 'x', opens_at: opensAt },
+    body: { error: 'meeting_too_early', message: 'x', opens_at: opensAt },
   }))
   await enter(page)
   await expect(phase(page, 'tooEarly')).toBeVisible()
@@ -189,50 +196,46 @@ test('too early: back at the check when the door opens, with the camera off unti
 
 test('the call page tells PostHog nothing: the mark is on while it is open', async ({ page }) => {
   await openCall(page, { people: [MARINA] })
-  await expect(page.locator('html')).toHaveClass(/velo-meet-call/)
+  await expect(page.locator('html')).toHaveClass(/velo-call/)
   await page.getByTestId('meet-call').getByRole('button').first().click()
   await expect(page.getByTestId('meet-call')).toHaveCount(0)
-  await expect(page.locator('html')).not.toHaveClass(/velo-meet-call/)
+  await expect(page.locator('html')).not.toHaveClass(/velo-call/)
 })
 
-// -- The session goes on in Zoom (FE-505) --
+// -- The session goes on at the next service (FE-505, BE-422) --
 
 const ENTRY_WAY = `/api/v1/practices/${PRACTICE_ID}/entry`
-const MOVE_PATH = `/api/v1/practices/${PRACTICE_ID}/meeting/move-to-zoom`
-const SDK_PATH = `/api/v1/practices/${PRACTICE_ID}/zoom/sdk-join`
-/** Zoom itself is not part of the scenario: it ends where Zoom is asked for. */
-const ZOOM_ASKED = {
-  reason: 'the scenario ends at the request for Zoom',
-  api: [{ method: 'POST', path: /\/zoom\/sdk-join$/, status: 409 }],
+const MOVE_PATH = `/api/v1/practices/${PRACTICE_ID}/meeting/move`
+/** The next service here is another meet: the second meeting of the practice. */
+const MOVED = {
+  connector: 'meet',
+  meeting_fallback: true,
+  meeting_generation: 2,
+  meeting_can_move: false,
 }
-const zoomRefused = { status: 409, body: { error: 'zoom_not_ready', message: 'x' } }
 
-test('the host: the call is gone for half a minute, moves it to Zoom and is taken there', async ({
+test('the host: the call is gone for half a minute, moves it and is taken to the new one', async ({
   page,
   crashes,
 }) => {
-  crashes.allow(ZOOM_ASKED)
   crashes.allow({
-    reason: 'Zoom is busy at first',
-    api: [{ method: 'POST', path: /\/meeting\/move-to-zoom$/, status: 409 }],
+    reason: 'the next service is busy at first',
+    api: [{ method: 'POST', path: /\/meeting\/move$/, status: 409 }],
   })
   await page.clock.install()
   const { api, meet } = await openCall(page, { people: [ANNA] }, 'host')
   let busy = true
   api.on('POST', MOVE_PATH, () => {
-    if (!busy) {
-      return { status: 200, body: { kind: 'host', platform: 'zoom', meeting_fallback: true } }
-    }
+    if (!busy) return { status: 200, body: { kind: 'host', ...MOVED } }
     busy = false
-    return { status: 409, body: { error: 'zoom_busy', message: 'x' } }
+    return { status: 409, body: { error: 'service_busy', message: 'x' } }
   })
-  api.on('POST', SDK_PATH, () => zoomRefused)
   await enter(page)
   await expect(phase(page, 'inCall')).toBeVisible()
   await meet.set({ join: 'silent' })
   await meet.drop()
   await expect(phase(page, 'reconnecting')).toBeVisible()
-  const dialog = page.getByTestId('move-to-zoom')
+  const dialog = page.getByTestId('move-meeting')
   await page.clock.runFor(20_000)
   await expect(dialog).toHaveCount(0)
   await page.clock.runFor(11_000)
@@ -244,21 +247,17 @@ test('the host: the call is gone for half a minute, moves it to Zoom and is take
   await expect(dialog).toBeVisible()
   await expect(confirm).toBeEnabled()
   await confirm.click()
-  await expect(page.getByTestId('meet-call')).toHaveCount(0)
-  await expect.poll(() => api.calls.filter((c) => c.includes(SDK_PATH)).length).toBe(1)
+  // The old call is closed, the screen of the new one stands in its place.
+  await expect(phase(page, 'check')).toBeVisible()
 })
 
-test('a participant: the host is gone to Zoom, the screen says so and leads there', async ({
+test('a participant: the host moved the practice, the screen says so and leads there', async ({
   page,
-  crashes,
 }) => {
-  crashes.allow(ZOOM_ASKED)
   const { api } = await openCall(page, { people: [ANNA] })
-  api.on('POST', SDK_PATH, () => zoomRefused)
-  api.on('GET', ENTRY_WAY, { kind: 'personal', platform: 'zoom', meeting_fallback: true })
+  api.on('GET', ENTRY_WAY, { kind: 'personal', ...MOVED })
   await enter(page)
   await expect(phase(page, 'moved')).toBeVisible()
-  await page.getByTestId('meet-to-zoom').click()
-  await expect(page.getByTestId('meet-call')).toHaveCount(0)
-  await expect.poll(() => api.calls.filter((c) => c.includes(SDK_PATH)).length).toBe(1)
+  await page.getByTestId('meet-to-moved').click()
+  await expect(phase(page, 'check')).toBeVisible()
 })

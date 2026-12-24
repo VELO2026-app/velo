@@ -293,8 +293,8 @@ export interface FakeMeet {
   drop(): Promise<void>
 }
 
-/** The library's chunk in the build (vite.config.ts, group 'meet-call'). */
-const CHUNK = /\/assets\/meet-call-[^/]+\.js$/
+/** The library's chunk in the build (vite.config.ts, callLibraries; the facade 'start' in front of it stays real). */
+const CHUNK = /\/assets\/call-meet-(?!start-)[^/]+\.js$/
 
 /** Answer the library's chunk with the stand-in. Call before the first goto. */
 export async function fakeMeetLibrary(page: Page, script: MeetScript = {}): Promise<FakeMeet> {

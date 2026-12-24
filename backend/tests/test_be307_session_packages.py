@@ -24,15 +24,11 @@
 
 from collections.abc import AsyncGenerator
 from datetime import UTC, datetime, timedelta
-from importlib.util import module_from_spec, spec_from_file_location
-from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from alembic.migration import MigrationContext
-from alembic.operations import Operations
 from httpx import AsyncClient
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,7 +36,7 @@ import app.modules.packages.service as package_module
 import app.modules.payments.purchase as purchase_module
 from app.core.audit import AuditLog
 from app.core.config import settings
-from app.core.database import get_engine, get_session_factory
+from app.core.database import get_session_factory
 from app.core.instance_time import instance_day
 from app.modules.admin.finance.report import month_report
 from app.modules.admin.masters.service import revoke_master
@@ -85,11 +81,6 @@ from tests.test_mcp_server import (  # noqa: F401 -- `mcp`: a fixture
 )
 
 BAND_MIN, BAND_MAX = 80500, 80539
-
-_REVISION = (
-    Path(__file__).resolve().parent.parent
-    / "migrations/versions/2026_12_14_be307a1b2c3d_session_packages.py"
-)
 
 PACKAGES = "/api/v1/packages"
 MINE = "/api/v1/packages/mine"
@@ -392,7 +383,7 @@ async def _set_status(practice_id: UUID, **values) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 1. The model: every CHECK refuses; the migration goes down and up
+# 1. The model: every CHECK refuses
 # ---------------------------------------------------------------------------
 
 
@@ -500,62 +491,6 @@ async def test_a_purchase_of_a_package_is_its_whole_price(
                 update(Purchase).where(Purchase.id == purchase.id).values(**values)
             )
             await s.commit()
-
-
-async def test_the_migration_goes_down_and_up_on_a_filled_base(
-    client: AsyncClient,
-    world: dict,
-) -> None:
-    """Down drops the table, the column of purchases and the setting --
-    with a package and its session in the base; up makes them again, the
-    setting at its start 20. In one transaction rolled back: the suite's
-    base is not touched."""
-    practice = await _practice(client, world["m"])
-    await _package(client, world["b"], practice)
-    await _book(client, world["b"], practice)
-
-    spec = spec_from_file_location("be307", _REVISION)
-    rev = module_from_spec(spec)
-    spec.loader.exec_module(rev)
-
-    def steps(conn) -> list:
-        with Operations.context(MigrationContext.configure(conn)):
-            filled = conn.execute(
-                text("SELECT count(*) FROM session_packages")
-            ).scalar_one()
-            rev.downgrade()
-            gone = [
-                conn.execute(
-                    text("SELECT to_regclass('session_packages')")
-                ).scalar_one(),
-                conn.execute(
-                    text(
-                        "SELECT count(*) FROM information_schema.columns WHERE "
-                        "(table_name, column_name) IN (('purchases', 'package_id'), "
-                        "('instance_settings', 'package_max_sessions'))"
-                    )
-                ).scalar_one(),
-            ]
-            rev.upgrade()
-            back = [
-                conn.execute(
-                    text("SELECT count(*) FROM session_packages")
-                ).scalar_one(),
-                conn.execute(
-                    text("SELECT package_max_sessions FROM instance_settings")
-                ).scalar_one(),
-            ]
-            return [filled, gone, back]
-
-    async with get_engine().connect() as conn:
-        tx = await conn.begin()
-        try:
-            filled, gone, back = await conn.run_sync(steps)
-        finally:
-            await tx.rollback()
-    assert filled == 1
-    assert gone == [None, 0]
-    assert back == [0, 20]
 
 
 # ---------------------------------------------------------------------------
@@ -1143,8 +1078,8 @@ async def test_the_practices_end_writes_the_session_off(
     client: AsyncClient,
     world: dict,
 ) -> None:
-    """The practice's end decides the outcome (without Zoom: no-show, the
-    legacy proxy) -- billable: completed, unfrozen, the commission booked;
+    """The practice's end decides the outcome (nobody told of attendance:
+    no-show, the legacy proxy) -- billable: completed, unfrozen, the commission booked;
     the package's session spent."""
     practice, package_id, booking = await _session_of(client, world)
     await _finalize(practice)

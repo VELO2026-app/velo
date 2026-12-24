@@ -245,7 +245,7 @@ function badgeFor(b: BookingWithPracticeResponse): BookingBadge | null {
 
 // -- Navigation: open the unified practice detail (Batch 6). The dedicated
 // booking-detail screen is gone; the practice detail now carries the status
-// row + ZOOM and handles past/cancelled bookings. Navigate by practice_id. --
+// row + the way into the call and handles past/cancelled bookings. Navigate by practice_id. --
 function openDetail(b: BookingWithPracticeResponse): void {
   void router.push({ name: 'practice-detail', params: { id: b.practice_id } })
 }

@@ -133,7 +133,7 @@ class Practice(JSONBMixin, UUIDMixin, TimestampMixin, Base):
     # POST /practices for the same master both passing the in-app dedup
     # SELECT before either commits, see practices/service.py's
     # create_practice) at the DB level, mirroring
-    # uq_zoom_registrant_meeting_user_active / uq_booking_practice_user_
+    # uq_meeting_participants_user_active / uq_booking_practice_user_
     # active. COALESCE(...) is required: a one-off practice has no
     # data.recurrence key at all, and SQL NULL <> NULL would silently
     # exempt every non-recurring practice from this guard otherwise.
@@ -311,15 +311,9 @@ class Practice(JSONBMixin, UUIDMixin, TimestampMixin, Base):
         String(SERVICE_KIND_VALUE_LENGTH), default=None,
     )
 
-    # -- Zoom --
-    # T-35: the hand-typed zoom_link is GONE, column and all. Attendance was
-    # never written for anyone who joined through it, so it was a second hole
-    # of exactly the class the /z/{code} wrapper closes, and it was protected
-    # only by a rule someone had to remember. It is not needed as an escape
-    # hatch either: when meeting creation fails there IS a retry (the poller
-    # in zoom/retry_poller.py and the owner-only retry endpoint) -- the honest
-    # answer is to fix creation, not to hand the master a link that breaks
-    # attendance. A practice's Zoom presence now lives entirely on ZoomMeeting.
+    # No address of a meeting is kept here: a hand-typed one was removed
+    # (T-35), attendance was never written for who joined by it. The
+    # practice's meetings are rows of their own (stream/models.py).
 
     # -- Series support (self-referential FK) --
     parent_practice_id: Mapped[UUID | None] = mapped_column(

@@ -1,7 +1,7 @@
 """BE-234 -- what "no brand" means in a text the backend gives a person or
 an AI client: the one check, read by every test that holds it.
 
-Owner ruling 20.12 (variant 1): the public page, the names in Zoom, the
+Owner ruling 20.12 (variant 1): the public page, the names in a meeting, the
 words of the MCP door and GET / carry neither a brand's name nor its sign.
 The forms below are every way the backend ever wrote one: the name in any
 case (VELO, Velo, velo), the wordmark's title "VELΘ" with its theta (as the

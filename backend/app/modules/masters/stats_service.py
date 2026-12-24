@@ -35,14 +35,14 @@
 #   - a practice running RIGHT NOW (status live) is not counted until it
 #     finalizes, so a master mid-session does not see her own practice in the
 #     tile. This is the first thing that will look like a bug and is not one.
-#   - practices_count can be 1 while participants_count is 0. When Zoom
-#     tracking is live the attendance verdict is deferred (no earlier than 15
-#     minutes after the end, 2h deadline -- zoom/attendance_service.py): the
+#   - practices_count can be 1 while participants_count is 0. When it
+#     had a meeting the attendance verdict is deferred until its service tells
+#     who was there (2h deadline -- stream/attendance.py): the
 #     practice has happened and nobody is an attendee yet.
 #
 # WHY participants_count CARRIES NO PRACTICE-STATUS FILTER. It does not need
 # one. ATTENDED is written only at or after finalization (the legacy proxy in
-# bookings/service.py and zoom/attendance_service.py), and finalization is what
+# bookings/service.py and stream/attendance.py), and finalization is what
 # sets COMPLETED, so an ATTENDED booking always sits on a COMPLETED practice.
 # Narrowing practices_count therefore cannot hide an attendee: the pair stays
 # coherent without a second filter.
@@ -269,9 +269,9 @@ async def get_master_stats(
 # is the same bug.
 #
 # WHY CONFIRMED IS IN: it is not only a pre-finalization state. A practice
-# with a real Zoom meeting DEFERS its confirmed bookings -- _finalize_practice
-# _core leaves them CONFIRMED and zoom/report_poller.py decides them later,
-# from the report or from the deadline fallback. Bounded, but live: a freshly
+# with a meeting DEFERS its confirmed bookings -- _finalize_practice
+# _core leaves them CONFIRMED and stream/attendance.py decides them later,
+# by the service's report or at the deadline. Bounded, but live: a freshly
 # completed practice legitimately shows CONFIRMED bookings.
 #
 # WHY PENDING IS OUT: it is the default a Booking row is created with, before

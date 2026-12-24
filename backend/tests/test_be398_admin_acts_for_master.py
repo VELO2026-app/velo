@@ -34,7 +34,6 @@ import re
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -42,7 +41,6 @@ from httpx import AsyncClient
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import app.modules.zoom.service as zoom_service
 from app.core.audit import AuditLog
 from app.core.database import get_session_factory
 from app.core.events.models import OutboxEvent
@@ -93,14 +91,6 @@ async def _cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
     await _wipe()
     yield
     await _wipe()
-
-
-@pytest.fixture(autouse=True)
-def _zoom(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
-    """No network: the publication's Zoom meeting is stubbed."""
-    stub = AsyncMock()
-    monkeypatch.setattr(zoom_service, "create_meeting_for_practice", stub)
-    return stub
 
 
 async def _person(
@@ -299,7 +289,7 @@ async def test_a_move_tells_the_participants_and_the_master_once(
     data = resp.json()
     # The master's practice, in the master's answer form; not the owner.
     assert (data["master_id"], data["master_name"]) == (str(w.master["id"]), "Tymur")
-    assert data.get("zoom_public_link") is None
+    assert data.get("public_link") is None
 
     practice = await _practice(pid)
     assert practice.scheduled_at == _SLOT + timedelta(days=1)

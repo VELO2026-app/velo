@@ -43,7 +43,7 @@
       "loadFailed": "Failed to load the attendance",
       "attendedStat": "Present",
       "noShowStat": "No-show",
-      "unmatchedZoom": "{n} Zoom participant(s) could not be matched to a booking"
+      "unmatched": "{n} meeting participant(s) could not be matched to a booking"
     },
     "attendance": {
       "empty": {
@@ -443,20 +443,19 @@
       "period": {
         "quarter": "Quarter"
       },
-      "zoom": {
-        "preparing": "The Zoom meeting is still being prepared"
+      "meeting": {
+        "preparing": "The meeting is still being prepared"
       },
       "toast": {
-        "zoomCreated": "The Zoom meeting has been created",
-        "zoomStillFailed": "Still failed to create the meeting. Try again later",
-        "zoomAlreadyUpdated": "The meeting status has already been updated",
+        "meetingAsked": "Creating the meeting",
+        "meetingAlreadyUpdated": "The meeting status has already been updated",
         "retryFailed": "Failed to retry"
       },
       "myGroups": "My groups",
       "createPractice": "Create a practice",
       "nearest": "Nearest practices",
       "nearestOne": "Nearest practice",
-      "zoomCreateFailed": "Failed to create the Zoom meeting",
+      "meetingCreateFailed": "Failed to create the meeting",
       "emptyNewMaster": "No data yet — create your first practice",
       "emptyUpcoming": "No upcoming practices",
       "web": {

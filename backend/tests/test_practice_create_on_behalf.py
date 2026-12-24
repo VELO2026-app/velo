@@ -47,6 +47,7 @@ from app.modules.schools.models import (
     SchoolMember,
     SchoolMemberKind,
 )
+from app.modules.stream.models import PracticeMeeting
 from app.modules.users.models import User, UserRole
 from tests.helpers import (
     auth_headers,
@@ -304,22 +305,14 @@ async def test_curator_creates_a_published_practice_led_by_a_master_of_the_schoo
     BE-102 publish (owner, 3 October): this test used to pin a DRAFT and
     «check and publish» -- right under the 1 October ruling, which the 3
     October one replaced: no approval step for the master. What publication
-    gives (the shared _after_publish) is checked here too: the Zoom meeting
-    (stubbed), the school's announcement, the school's practice list. Each
+    gives (the shared _after_publish) is checked here too: the meeting
+    (wanted), the school's announcement, the school's practice list. Each
     write is checked present AND non-empty, not just "no error".
 
-    Standalone F4: the curator's response was checked for
-    zoom_host_join_url None (no host control of the master's meeting). The
-    field is gone with the start-ticket flow; the precise form is that the
-    curator's response carries no Zoom URL at all.
+    The curator's response carries no public link: it is the master's. (It
+    used to assert that it carried no host link of the meeting -- right while
+    an answer could.)
     """
-    from unittest.mock import AsyncMock
-
-    import app.modules.zoom.service as zoom_service
-
-    zoom = AsyncMock()
-    monkeypatch.setattr(zoom_service, "create_meeting_for_practice", zoom)
-
     resp = await _post(
         client, s.token("curator"),
         master_id=s.id("target"), school_id=str(s.school),
@@ -331,13 +324,18 @@ async def test_curator_creates_a_published_practice_led_by_a_master_of_the_schoo
     assert data["school_id"] == str(s.school)
     assert data["status"] == PracticeStatus.SCHEDULED.value
     assert data["deduplicated"] is False
-    assert "zoom_host_join_url" not in data
-    assert "zoom.us" not in resp.text
+    assert data["public_link"] is None
     assert await _practices_of(s.id("curator")) == []
 
     # Publication's effects, through the same function update_practice uses.
-    zoom.assert_awaited_once()
-    assert str(zoom.await_args.args[0].id) == data["id"]
+    meetings = (
+        await fresh_execute(
+            select(PracticeMeeting.status).where(
+                PracticeMeeting.practice_id == UUID(data["id"])
+            )
+        )
+    ).scalars().all()
+    assert meetings == ["pending_creation"]
     announced = (
         await fresh_execute(
             select(OutboxEvent).where(
@@ -553,9 +551,8 @@ async def test_dedup_is_by_the_master_and_announces_nothing_new(
 ) -> None:
     """The target already holds this slot in the school: the curator's
     request returns THAT practice (the slot is the master's), writes no
-    audit and no notification -- nothing new was created. Standalone F4:
-    zoom_host_join_url None became "no such field, no Zoom URL in the body"
-    -- the field went with the start-ticket flow."""
+    audit and no notification -- nothing new was created. The
+    public link stays the master's."""
     existing = await _seed_practice(s.id("target"), s.school)
     resp = await _post(
         client, s.token("curator"),
@@ -566,8 +563,7 @@ async def test_dedup_is_by_the_master_and_announces_nothing_new(
     assert data["id"] == str(existing)
     assert data["deduplicated"] is True
     assert data["master_name"] == "Тимур"
-    assert "zoom_host_join_url" not in data
-    assert "zoom.us" not in resp.text
+    assert data["public_link"] is None
     assert await _audit_rows(data["id"]) == []
     assert await _notifications_to(s.id("target")) == []
     assert len(await _practices_of(s.id("target"))) == 1
@@ -579,11 +575,6 @@ async def test_the_same_create_twice_publishes_and_tells_once(
 ) -> None:
     """BE-102 publish: a repeated create is the dedup -- no second message
     to the master and no second announcement to the school."""
-    from unittest.mock import AsyncMock
-
-    import app.modules.zoom.service as zoom_service
-
-    monkeypatch.setattr(zoom_service, "create_meeting_for_practice", AsyncMock())
     first = await _post(
         client, s.token("curator"),
         master_id=s.id("target"), school_id=str(s.school),

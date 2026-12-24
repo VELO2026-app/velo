@@ -123,7 +123,7 @@ class User(JSONBMixin, UUIDMixin, TimestampMixin, Base):
     # The account's address (BE-265). ONLY A CONFIRMED ADDRESS IS KEPT:
     # email and email_verified_at are both set or both NULL
     # (ck_users_email_verified_pair) -- an unconfirmed address has no place
-    # in the schema, so nothing downstream (the comms snapshot, Zoom) can
+    # in the schema, so nothing downstream (the comms snapshot, a meeting) can
     # take one. NULL = the account has no address. Unique (uq_users_email),
     # never blank (ck_users_email_not_blank).
     #

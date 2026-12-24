@@ -1563,7 +1563,7 @@ async def _close_school_practices_to(
 
     Follows masters/groups_service.py::block_student step for step -- the
     refund (refund_booking, cancelled_by_master=True: an unconditional
-    100%), the reminders, the Zoom registrant, the participant count, the
+    100%), the reminders, the registration with the service, the participant count, the
     waitlist entry set to REMOVED and the queue moved on for a held spot --
     with three differences, each a gate ruling:
 
@@ -1696,7 +1696,7 @@ async def _close_school_practices_to(
     )
     from app.modules.bookings.service import recalculate_participants
     from app.modules.payments.refund import lock_refund_owners, refund_booking
-    from app.modules.zoom.service import cancel_registrant_for_booking
+    from app.modules.stream.people import person_leaves
 
     # BE-368: his users row before any owner's -- the hold of his declined
     # requests goes back to his wallet; lock_refund_owners takes nothing
@@ -1739,7 +1739,7 @@ async def _close_school_practices_to(
         # BE-171: the booking has ended -- its undelivered "you're booked"
         # and "checked in" go with it.
         await revoke_booking_state(session, booking_id=str(booking.id))
-        await cancel_registrant_for_booking(booking, session)
+        await person_leaves(booking, session)
         touched_practice_ids.add(practice.id)
     # BE-368 (gate В4): his open requests on the school's «Личная» end
     # declined -- the hold back, he is told. Re-read under the locks above.

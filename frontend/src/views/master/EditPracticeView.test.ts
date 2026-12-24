@@ -1584,8 +1584,8 @@ describe('EditPracticeView', () => {
       expect(practicesApi.updatePractice).not.toHaveBeenCalled()
     })
 
-    // T-35: "refuses a non-https zoom link" lived here. It guarded the manual
-    // Zoom URL field, which no longer exists -- there is nothing left on this
+    // T-35: "refuses a non-https link of a call" lived here. It guarded the manual
+    // link field, which no longer exists -- there is nothing left on this
     // form for a master to type a link into, so the https validator went with
     // it. Not lost coverage: the value it protected cannot be entered.
 
@@ -1724,10 +1724,10 @@ describe('EditPracticeView', () => {
       // `|| null` (:538-546) -- an empty string is not "no contraindications",
       // and the backend distinguishes them.
       //
-      // T-35: this used to empty the Zoom URL field and assert zoom_link came
+      // T-35: this used to empty the field of a manual link and assert it came
       // back null. That field is gone from the form with its column, so the
       // same rule is pinned on contraindications instead -- the behaviour
-      // under test was never about Zoom, it was about empty-string vs null.
+      // under test was never about the link, it was about empty-string vs null.
       mountCached(practice({ contraindications: 'Беременность' }))
       await flush()
       typeInto(titleField(), '  Новое имя  ')

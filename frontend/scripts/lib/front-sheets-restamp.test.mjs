@@ -699,7 +699,7 @@ test('explainChanges: a state sheet is files-only when a clean verdict covers it
 // --- files that read the instance options (rule 8) -----------------------------------------
 test('readsInstanceOptions: a call of isOptionEnabled reads the options', () => {
   assert.equal(readsInstanceOptions("const on = isOptionEnabled('payments')"), true)
-  assert.equal(readsInstanceOptions('v-if="isOptionEnabled (\'zoom\')"'), true)
+  assert.equal(readsInstanceOptions('v-if="isOptionEnabled (\'stream\')"'), true)
   assert.equal(readsInstanceOptions('const title = t("master.title")'), false)
   assert.equal(readsInstanceOptions(''), false)
   assert.equal(readsInstanceOptions(null), false)

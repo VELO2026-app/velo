@@ -418,9 +418,8 @@ async def test_concurrent_duplicate_creates_yield_exactly_one_practice(
     Before the fix, create_practice's dedup check
     (_find_recent_duplicate_practice) is a pure in-app SELECT-then-INSERT:
     both requests' SELECT can run before either commits, so both see
-    nothing and both INSERT -- each independently triggering Zoom meeting
-    creation under the single shared S2S host identity (A4 finding #1,
-    platform-wide Zoom-quota blast radius). This discriminates the real
+    nothing and both INSERT -- each asking for a meeting of its own
+    (A4 finding #1). This discriminates the real
     break specifically: it is indifferent to the window-check's own
     time-based logic (both requests fire in the same instant, trivially
     inside any window) and fails ONLY if the concurrency itself -- not the

@@ -21,7 +21,7 @@
       <!-- The deterministic brand scene once the hash is known; the neutral
            plate is the pre-branding fallback. Rendered FLAT (owner
            2026-09-19: no displacement smudge); the container matches the
-           1200×600 canvas ratio so nothing is cropped or zoomed. -->
+           1200×600 canvas ratio so nothing is cropped or enlarged. -->
       <SchoolBrandBanner v-if="hash" :hash="hash" variant="hero" flat />
     </div>
 
@@ -110,7 +110,7 @@ const heroVars = computed(() =>
    Owner 2026-09-19: a touch TALLER than §1.9's 3/1 -- the banner now runs
    3/4 down behind the logo instead of half. */
 /* The brand scene shown FULL: the container matches the 1200×600 canvas
-   ratio, so nothing is cropped or zoomed in (owner 2026-09-19:
+   ratio, so nothing is cropped or enlarged (owner 2026-09-19:
    "stretched too close"). */
 .school-hero__banner {
   position: relative;

@@ -271,6 +271,7 @@ function booking(
     has_feedback: false,
     has_checkin: false,
     has_reflection: false,
+    entry_state: 'pending',
     ...overrides,
     practice: {
       id: 'p1',
@@ -770,7 +771,7 @@ describe('PracticeDetailView', () => {
     })
 
     // FE-332 (DSGN-44): once the practice is over the status row says what My
-    // bookings says. The backend leaves a Zoom-tracked booking CONFIRMED until
+    // bookings says. The backend leaves a booking of a call CONFIRMED until
     // the attendance report ripens, so it must not stay booked
     // (i18n:user.screens.practiceDetail.state.booked, AT-2).
     it.each([
@@ -1081,8 +1082,8 @@ describe('PracticeDetailView', () => {
     })
   })
 
-  describe('«Zoom» (FE-413: the dashboard card button, on the screen the reminder opens)', () => {
-    const ready = { zoom_registrant_ready: true }
+  describe('the way into the call (FE-413: the dashboard card button, on the screen the reminder opens)', () => {
+    const ready = { entry_state: 'ready' } as const
 
     it('opens the live screen of THIS practice', async () => {
       routeParams.id = 'p42'
@@ -1090,7 +1091,7 @@ describe('PracticeDetailView', () => {
       bookingsState.bookings = [booking({ practice_id: 'p42', ...ready })]
       mount()
       await flush()
-      button('Zoom')?.click()
+      button('Войти')?.click()
 
       expect(push).toHaveBeenCalledWith({ name: 'practice-live', params: { practiceId: 'p42' } })
     })
@@ -1102,7 +1103,7 @@ describe('PracticeDetailView', () => {
       mount()
       await flush()
 
-      expect(button('Zoom')?.disabled).toBe(false)
+      expect(button('Войти')?.disabled).toBe(false)
     })
 
     it('is gone once the session is over', async () => {
@@ -1112,7 +1113,7 @@ describe('PracticeDetailView', () => {
       mount()
       await flush()
 
-      expect(button('Zoom')).toBeUndefined()
+      expect(button('Войти')).toBeUndefined()
     })
 
     it.each(['cancelled', 'pending', 'no_show'] as const)(
@@ -1122,7 +1123,7 @@ describe('PracticeDetailView', () => {
         mount()
         await flush()
 
-        expect(button('Zoom')).toBeUndefined()
+        expect(button('Войти')).toBeUndefined()
       },
     )
 
@@ -1131,7 +1132,7 @@ describe('PracticeDetailView', () => {
       mount()
       await flush()
 
-      expect(button('Zoom')).toBeUndefined()
+      expect(button('Войти')).toBeUndefined()
     })
 
     it('takes the confirmed booking when a cancelled one stands first in the list', async () => {
@@ -1142,70 +1143,64 @@ describe('PracticeDetailView', () => {
       mount()
       await flush()
 
-      expect(button('Zoom')?.disabled).toBe(false)
+      expect(button('Войти')?.disabled).toBe(false)
     })
 
     it('is disabled, with no note, while the entry is still being prepared', async () => {
-      bookingsState.bookings = [booking({ zoom_registrant_ready: false })]
+      bookingsState.bookings = [booking({ entry_state: 'pending' })]
       mount()
       await flush()
 
-      expect(button('Zoom')?.disabled).toBe(true)
-      expect(host?.querySelector('.detail__zoom-note')).toBeNull()
+      expect(button('Войти')?.disabled).toBe(true)
+      expect(host?.querySelector('.detail__entry-note')).toBeNull()
     })
 
     it('says so when the meeting could not be created', async () => {
-      bookingsState.bookings = [booking({}, { zoom_meeting_status: 'create_failed' })]
+      bookingsState.bookings = [booking({ entry_state: 'failed' })]
       mount()
       await flush()
 
-      expect(button('Zoom')?.disabled).toBe(true)
+      expect(button('Войти')?.disabled).toBe(true)
       expect(text()).toContain('Не удалось создать встречу — обратитесь к мастеру')
     })
 
     it('says so when the personal entry will never come (FE-91)', async () => {
-      bookingsState.bookings = [booking({ zoom_registrant_link_unavailable: true })]
+      bookingsState.bookings = [booking({ entry_state: 'unavailable' })]
       mount()
       await flush()
 
-      expect(button('Zoom')?.disabled).toBe(true)
-      expect(text()).toContain('Zoom недоступен')
+      expect(button('Войти')?.disabled).toBe(true)
+      expect(text()).toContain('Вход недоступен')
     })
 
-    it('moved from meet, not registered yet (FE-505): says so, and «Войти» opens the live screen', async () => {
-      bookingsState.bookings = [
-        booking(
-          { zoom_registrant_ready: false },
-          { meeting_platform: 'zoom', meeting_fallback: true },
-        ),
-      ]
+    it('moved, not registered yet (FE-505): says so, and «Войти» opens the live screen', async () => {
+      bookingsState.bookings = [booking({ entry_state: 'pending' }, { meeting_fallback: true })]
       mount()
       await flush()
 
-      expect(text()).toContain('user.screens.meetCall.end.moved.title')
-      expect(button('Zoom')).toBeUndefined()
+      expect(text()).toContain('user.screens.practiceMove.moved.title')
       button('Войти')?.click()
       expect(push).toHaveBeenCalledWith({ name: 'practice-live', params: { practiceId: 'p1' } })
     })
 
-    it('on meet (FE-505): «Войти» with no word of a move', async () => {
-      bookingsState.bookings = [booking({}, { meeting_platform: 'meet' })]
+    it('where it began (FE-505): «Войти» with no word of a move', async () => {
+      bookingsState.bookings = [booking(ready)]
       mount()
       await flush()
 
       expect(button('Войти')?.disabled).toBe(false)
-      expect(text()).not.toContain('user.screens.meetCall.end.moved.title')
+      expect(text()).not.toContain('user.screens.practiceMove.moved.title')
     })
 
-    it('zoom option off (FE-163): a plain note, no button', async () => {
-      applyInstanceConfig({ options: { zoom: 'false' } })
-      onTestFinished(() => applyInstanceConfig(null))
-      bookingsState.bookings = [booking({}, { zoom_meeting_status: 'create_failed' })]
+    // Until BE-422 the instance's option hid the button; the meeting decides now
+    // (one made before the calls were turned off still opens).
+    it('a practice with no call (FE-163): a plain note, no button', async () => {
+      bookingsState.bookings = [booking({ entry_state: 'none' })]
       mount()
       await flush()
 
-      expect(button('Zoom')).toBeUndefined()
-      expect(host?.querySelector('.detail__zoom-note')).toBeNull()
+      expect(button('Войти')).toBeUndefined()
+      expect(host?.querySelector('.detail__entry-note')).toBeNull()
       expect(text()).toContain('Онлайн-подключение недоступно')
     })
   })
@@ -1863,7 +1858,7 @@ describe('PracticeDetailView', () => {
     it('status=available renders the button, opens the URL via platform.openLink', async () => {
       getBookingRecording.mockResolvedValue({
         status: 'available',
-        url: 'https://zoom.us/rec/share/abc?pwd=xyz',
+        url: 'https://calls.example.test/rec/share/abc?pwd=xyz',
       })
       practicesState.selected = practice({ scheduled_at: ended, duration_minutes: 60 })
       // has_feedback: true -- an attended booking still inside the feedback
@@ -1884,11 +1879,14 @@ describe('PracticeDetailView', () => {
 
       btn?.click()
       await flush()
-      expect(openLink).toHaveBeenCalledWith('https://zoom.us/rec/share/abc?pwd=xyz')
+      expect(openLink).toHaveBeenCalledWith('https://calls.example.test/rec/share/abc?pwd=xyz')
     })
 
     it('a no_show booking gets the SAME button as attended -- entitlement is the booking', async () => {
-      getBookingRecording.mockResolvedValue({ status: 'available', url: 'https://zoom.us/rec/x' })
+      getBookingRecording.mockResolvedValue({
+        status: 'available',
+        url: 'https://calls.example.test/rec/x',
+      })
       practicesState.selected = practice({ scheduled_at: ended, duration_minutes: 60 })
       bookingsState.bookings = [
         booking({ id: 'b1', status: 'no_show' }, { scheduled_at: ended, duration_minutes: 60 }),
@@ -1940,7 +1938,10 @@ describe('PracticeDetailView', () => {
       // hasEnded() gates the CALL, not just the render -- a premature call
       // would be wasted (the backend 404s), and the button must not appear
       // even if a stale mock were left resolving 'available'.
-      getBookingRecording.mockResolvedValue({ status: 'available', url: 'https://zoom.us/rec/x' })
+      getBookingRecording.mockResolvedValue({
+        status: 'available',
+        url: 'https://calls.example.test/rec/x',
+      })
       bookingsState.bookings = [booking({ id: 'b1', status: 'confirmed' })]
       mount()
       await flush()
@@ -1953,7 +1954,10 @@ describe('PracticeDetailView', () => {
       // Owner ruling: entitlement is the booking, not the attendance
       // verdict -- confirmed-and-ended (the report still pending) must not
       // be treated as ineligible just because attended/no_show isn't decided.
-      getBookingRecording.mockResolvedValue({ status: 'available', url: 'https://zoom.us/rec/x' })
+      getBookingRecording.mockResolvedValue({
+        status: 'available',
+        url: 'https://calls.example.test/rec/x',
+      })
       practicesState.selected = practice({ scheduled_at: ended, duration_minutes: 60 })
       bookingsState.bookings = [
         booking({ id: 'b1', status: 'confirmed' }, { scheduled_at: ended, duration_minutes: 60 }),
@@ -1986,14 +1990,17 @@ describe('PracticeDetailView', () => {
         booking({ id: 'b1', status: 'cancelled' }, { scheduled_at: ended, duration_minutes: 60 }),
       ]
       await flush()
-      resolveOld({ status: 'available', url: 'https://zoom.us/rec/old' })
+      resolveOld({ status: 'available', url: 'https://calls.example.test/rec/old' })
       await flush()
 
       expect(button('Посмотреть запись')).toBeUndefined()
     })
 
     it('a CANCELLED booking never qualifies, even past end', async () => {
-      getBookingRecording.mockResolvedValue({ status: 'available', url: 'https://zoom.us/rec/x' })
+      getBookingRecording.mockResolvedValue({
+        status: 'available',
+        url: 'https://calls.example.test/rec/x',
+      })
       practicesState.selected = practice({ scheduled_at: ended, duration_minutes: 60 })
       bookingsState.bookings = [
         booking({ id: 'b1', status: 'cancelled' }, { scheduled_at: ended, duration_minutes: 60 }),
@@ -2189,7 +2196,10 @@ describe('PracticeDetailView', () => {
     })
 
     it('with a recording, BOTH buttons show -- the recording first', async () => {
-      getBookingRecording.mockResolvedValue({ status: 'available', url: 'https://zoom.us/rec/x' })
+      getBookingRecording.mockResolvedValue({
+        status: 'available',
+        url: 'https://calls.example.test/rec/x',
+      })
       endedPractice()
       bookingsState.bookings = [
         booking({ id: 'b1', status: 'no_show', has_reflection: false }, { scheduled_at: ended }),

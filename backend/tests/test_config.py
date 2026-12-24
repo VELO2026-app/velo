@@ -62,8 +62,8 @@ def test_every_empty_instance_value_is_named_at_once(
     now); the same claim, with a key of the storage instead -- a required
     key and an option's key, named at once in the order of the fields."""
     with pytest.raises(ValidationError) as refused:
-        build_settings(monkeypatch, zoom_sdk_client_id="", storage_secret_key="")
-    assert "empty: STORAGE_SECRET_KEY, ZOOM_SDK_CLIENT_ID" in str(refused.value)
+        build_settings(monkeypatch, velpay_url="", storage_secret_key="")
+    assert "empty: VELPAY_URL, STORAGE_SECRET_KEY" in str(refused.value)
 
 
 @pytest.mark.parametrize(
@@ -140,22 +140,6 @@ def test_a_domain_that_is_not_a_host_is_refused(
 
 
 @pytest.mark.parametrize("role", ["test", "preview", "prod"])
-def test_no_role_runs_the_zoom_stub(
-    monkeypatch: pytest.MonkeyPatch, role: str
-) -> None:
-    """Owner ruling (BE-192): real Zoom on every instance. No environment
-    variable reaches the stub -- the suite's own switch is a private
-    attribute (conftest.py)."""
-    for name in ("ZOOM_STUB", "_ZOOM_STUB", "ALLOW_ZOOM_STUB"):
-        monkeypatch.setenv(name, "true")
-    s = build_settings(monkeypatch, server_role=role)
-    assert s.is_zoom_stub is False
-    assert s.is_zoom_sdk_configured is True
-    # Pair: the suite's singleton has the stub on, so the attribute is live.
-    assert settings.is_zoom_stub is True
-
-
-@pytest.mark.parametrize("role", ["test", "preview", "prod"])
 def test_debug_logging_is_refused_on_every_role(
     monkeypatch: pytest.MonkeyPatch, role: str
 ) -> None:
@@ -169,7 +153,9 @@ def test_debug_logging_is_refused_on_every_role(
         "app_env",
         "secret_key",
         "allow_stripe_stub",
-        "allow_zoom_stub",
+        "option_meet",
+        "meet_api_url",
+        "meet_api_key",
         "cors_origins",
         "public_link_base",
         "mcp_oauth_issuer_url",
@@ -231,13 +217,13 @@ def test_the_instance_settings_are_no_field() -> None:
     added support_translation_daily_limit and bio_translation_daily_versions
     (migration be409a1b2c3d): 34, and 34 was right until BE-338
     added education_document_required and education_documents_public
-    (migration be137a1b2c3d, ruling 92): 36, and 36 was right until BE-372
-    added meeting_platform_start (migration be372a1b2c3d): 37, and 37 was right
+    (migration be137a1b2c3d, ruling 92): 36, and 36 was right
     until BE-319 and BE-374 added late_master_change_requires_reason and
     closed_practice_reveals_master (migration be319a1b2c3d, rulings 92, 98):
-    39 -- none of them a field of Settings."""
+    38 (one more stood here between BE-372 and BE-422) -- none of them a field
+    of Settings."""
     stored = set(InstanceSettings.__table__.columns.keys()) - {"id", "updated_at"}
-    assert len(stored) == 39
+    assert len(stored) == 38
     assert stored.isdisjoint(Settings.model_fields)
 
 

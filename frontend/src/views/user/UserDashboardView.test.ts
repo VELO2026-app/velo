@@ -253,6 +253,7 @@ function booking(
     has_feedback: false,
     has_checkin: false,
     has_reflection: false,
+    entry_state: 'pending',
     ...overrides,
     practice: practice(`pr_${id}`, practiceOverrides),
   }
@@ -285,8 +286,8 @@ const UP_LIVE = booking(
     is_free: false,
   },
 )
-// UP_SOON: tomorrow, free, no zoom link yet, already checked in -- exercises
-// the free badge, the Zoom-disabled state, and [FE-47] the Check-in HIDDEN
+// UP_SOON: tomorrow, free, its call still being made, already checked in -- exercises
+// the free badge, the disabled way into the call, and [FE-47] the Check-in HIDDEN
 // state (has_checkin true -> not rendered, not disabled) on ONE card.
 const UP_SOON = booking(
   'up_soon',
@@ -574,14 +575,13 @@ describe('UserDashboardView', () => {
 
   // ===========================================================================
   describe('nearest-practice actions', () => {
-    it('Zoom: opens the practice screen, where Zoom runs inside VELO -- never a link', async () => {
+    it('the call: opens the practice screen, where it runs inside VELO -- never a link', async () => {
       // Standalone F4: this pinned openLink(the personal https link) -- right
-      // while «Zoom» left the app. Zoom now runs on the practice screen
-      // (Meeting SDK), the row carries a ready flag instead of a URL, and the
-      // button routes there; nothing is opened outside at all.
+      // while the button left the app. The call runs on the practice screen
+      // now and the button routes there; nothing is opened outside at all.
       const withPersonal = booking(
         'up_live_personal',
-        { status: 'confirmed', zoom_registrant_ready: true },
+        { status: 'confirmed', entry_state: 'ready' },
         {
           title: 'Утренняя практика (эфир)',
           scheduled_at: '2026-07-20T11:50:00Z',
@@ -593,7 +593,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      actionIn(at(nearestBlocks(), 0), 'Zoom')?.click()
+      actionIn(at(nearestBlocks(), 0), 'Войти')?.click()
       await flush()
 
       expect(push).toHaveBeenCalledWith({
@@ -604,23 +604,22 @@ describe('UserDashboardView', () => {
     })
 
     it.each([
-      ['moved from meet', { meeting_platform: 'zoom', meeting_fallback: true }, true],
-      ['on meet', { meeting_platform: 'meet' }, false],
+      ['moved, not registered yet', 'pending', { meeting_fallback: true }, true],
+      ['where it began', 'ready', { meeting_fallback: false }, false],
     ] as const)(
       '%s (FE-505): «Войти» opens it, the word of a move: %o',
-      async (_l, meet, moved) => {
+      async (_l, entry_state, meeting, moved) => {
         const b = booking(
-          'up_meet',
-          { status: 'confirmed', zoom_registrant_ready: false },
-          { scheduled_at: '2026-07-20T11:50:00Z', duration_minutes: 60, ...meet },
+          'up_moved',
+          { status: 'confirmed', entry_state },
+          { scheduled_at: '2026-07-20T11:50:00Z', duration_minutes: 60, ...meeting },
         )
         vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([b])
         mount()
         await flush()
 
         const block = at(nearestBlocks(), 0)
-        expect(block.textContent?.includes('user.screens.meetCall.end.moved.title')).toBe(moved)
-        expect(actionIn(block, 'Zoom')).toBeUndefined()
+        expect(block.textContent?.includes('user.screens.practiceMove.moved.title')).toBe(moved)
         actionIn(block, 'Войти')?.click()
         expect(push).toHaveBeenCalledWith({
           name: 'practice-live',
@@ -629,17 +628,17 @@ describe('UserDashboardView', () => {
       },
     )
 
-    it('Zoom: disabled (not just inert) when the row cannot be entered yet', async () => {
+    it('the call: disabled (not just inert) when the row cannot be entered yet', async () => {
       vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([UP_SOON])
       mount()
       await flush()
 
-      const zoomBtn = actionIn(at(nearestBlocks(), 0), 'Zoom')
-      expect(zoomBtn?.disabled).toBe(true)
+      const enterBtn = actionIn(at(nearestBlocks(), 0), 'Войти')
+      expect(enterBtn?.disabled).toBe(true)
       // A disabled <button> does not dispatch click to its handler (native DOM
       // behaviour, not a test convention) -- proven, not asserted from the
       // attribute alone.
-      zoomBtn?.click()
+      enterBtn?.click()
       await flush()
       expect(platformState.openLink).not.toHaveBeenCalled()
       expect(push).not.toHaveBeenCalledWith(expect.objectContaining({ name: 'practice-live' }))
@@ -647,11 +646,11 @@ describe('UserDashboardView', () => {
 
     // -- T-35: one entry or none; the manual rung is gone with its column --
     // Standalone F4: "the personal registrant link is what opens" -- no link
-    // opens any more; the ready flag is what enables the button.
-    it('Zoom: the ready flag is what enables the button', async () => {
+    // opens any more; the server's word is what enables the button.
+    it('the call: «ready» is what enables the button', async () => {
       const withPersonal = booking(
         'up_personal',
-        { status: 'confirmed', zoom_registrant_ready: true },
+        { status: 'confirmed', entry_state: 'ready' },
         {
           scheduled_at: '2026-07-20T11:50:00Z',
           duration_minutes: 60,
@@ -661,28 +660,28 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      expect(actionIn(at(nearestBlocks(), 0), 'Zoom')?.disabled).toBe(false)
+      expect(actionIn(at(nearestBlocks(), 0), 'Войти')?.disabled).toBe(false)
     })
 
     it('T-35: no personal entry -- the button is DISABLED, and no "не засчитается" fallback is offered', async () => {
       // The inverse of what this test used to assert. With a manual
-      // Practice.zoom_link the button was ENABLED and merely marked as not
+      // link of a call the button was ENABLED and merely marked as not
       // counting attendance -- which is precisely the state that produced a
       // NO_SHOW for someone who attended. There is nothing to fall back to
       // now: either this person's own registrant link exists or the honest
       // answer is "not yet".
-      vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([UP_LIVE]) // no zoom_registrant_ready
+      vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([UP_LIVE])
       mount()
       await flush()
 
-      expect(actionIn(at(nearestBlocks(), 0), 'Zoom')?.disabled).toBe(true)
+      expect(actionIn(at(nearestBlocks(), 0), 'Войти')?.disabled).toBe(true)
       expect(host?.textContent).not.toContain('посещение не засчитается')
     })
 
-    it('Zoom: a personal entry present -- no "не засчитается" mark anywhere', async () => {
+    it('the call: a personal entry present -- no "не засчитается" mark anywhere', async () => {
       const withPersonal = booking(
         'up_personal2',
-        { status: 'confirmed', zoom_registrant_ready: true },
+        { status: 'confirmed', entry_state: 'ready' },
         {
           scheduled_at: '2026-07-20T11:50:00Z',
           duration_minutes: 60,
@@ -696,67 +695,53 @@ describe('UserDashboardView', () => {
     })
 
     // A4 V2 (PROMPT №572): before this, create_failed and pending_creation
-    // both rendered as the SAME disabled Zoom button with no explanation --
+    // both rendered as the SAME disabled button with no explanation --
     // a participant could not tell "still preparing" from "will never
     // happen unless the master acts".
-    it('Zoom: create_failed -- disabled AND the honest failure badge shows, distinct from a plain unlinked practice', async () => {
+    it('the call: failed -- disabled AND the honest failure badge shows, distinct from a plain unlinked practice', async () => {
       const failedMeeting = booking(
         'up_failed',
-        { status: 'confirmed', zoom_registrant_ready: false },
-        {
-          scheduled_at: '2026-07-20T11:50:00Z',
-          duration_minutes: 60,
-          zoom_meeting_status: 'create_failed',
-        },
+        { status: 'confirmed', entry_state: 'failed' },
+        { scheduled_at: '2026-07-20T11:50:00Z', duration_minutes: 60 },
       )
       vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([failedMeeting])
       mount()
       await flush()
 
-      expect(actionIn(at(nearestBlocks(), 0), 'Zoom')?.disabled).toBe(true)
+      expect(actionIn(at(nearestBlocks(), 0), 'Войти')?.disabled).toBe(true)
       expect(host?.textContent).toContain('Не удалось создать встречу')
     })
 
-    it('Zoom: pending_creation stays a plain disabled button -- no failure badge', async () => {
+    it('the call: pending stays a plain disabled button -- no failure badge', async () => {
       const pending = booking(
         'up_pending',
-        { status: 'confirmed', zoom_registrant_ready: false },
-        {
-          scheduled_at: '2026-07-20T11:50:00Z',
-          duration_minutes: 60,
-          zoom_meeting_status: 'pending_creation',
-        },
+        { status: 'confirmed', entry_state: 'pending' },
+        { scheduled_at: '2026-07-20T11:50:00Z', duration_minutes: 60 },
       )
       vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([pending])
       mount()
       await flush()
 
-      expect(actionIn(at(nearestBlocks(), 0), 'Zoom')?.disabled).toBe(true)
+      expect(actionIn(at(nearestBlocks(), 0), 'Войти')?.disabled).toBe(true)
       expect(host?.textContent).not.toContain('Не удалось создать встречу')
     })
 
     // FE-91 (BE-72's frontend half): a registrant that exhausted its retries
-    // (or got a Zoom answer without a link) used to fall into the SAME
+    // (or got an answer without a link) used to fall into the SAME
     // 'pending' branch as a link still being prepared -- the student stared
     // at an eternally "still preparing" row for a link that would never arrive.
-    // The flag is the backend's ONE predicate (zoom/service.py::
-    // link_unavailable_reason) -- the same one the resolve endpoint answers
-    // kind:'unavailable' from, so this row and the practice screen it opens
-    // cannot disagree.
-    it('Zoom: link_unavailable -- disabled AND the «Zoom недоступен» badge, not «готовится», not the failed-meeting text', async () => {
+    // The word is the server's, the same the entry route answers, so this row
+    // and the practice screen it opens cannot disagree.
+    it('the call: unavailable -- disabled AND the «Вход недоступен» badge, not «готовится», not the failed-meeting text', async () => {
       const noLink = booking(
         'up_no_link',
         {
           status: 'confirmed',
-          zoom_registrant_ready: false,
-          zoom_registrant_link_unavailable: true,
+          entry_state: 'unavailable',
         },
         {
           scheduled_at: '2026-07-20T11:50:00Z',
           duration_minutes: 60,
-          // The meeting itself exists and is live -- only the PERSONAL link
-          // is gone; that is what keeps this state distinct from 'failed'.
-          zoom_meeting_status: 'active',
         },
       )
       vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([noLink])
@@ -764,23 +749,19 @@ describe('UserDashboardView', () => {
       await flush()
 
       const block = at(nearestBlocks(), 0)
-      expect(actionIn(block, 'Zoom')?.disabled).toBe(true)
-      expect(host?.textContent).toContain('Zoom недоступен')
+      expect(actionIn(block, 'Войти')?.disabled).toBe(true)
+      expect(host?.textContent).toContain('Вход недоступен')
       // Not the failed-meeting wording (the meeting was created)...
       expect(host?.textContent).not.toContain('Не удалось создать встречу')
     })
 
-    it('Zoom: link_unavailable absent/false stays the plain pending row as before', async () => {
-      // The M-3 gate: the flag rides the same booking fields as the ready
-      // flag, and a row without it (false, or a fixture with no field) must
-      // keep rendering exactly what it did before FE-91 -- a disabled Zoom
-      // button with NO badge under it.
+    it('the call: pending is a plain disabled button with no badge under it', async () => {
+      // The pair of the test above (FE-91): only a way in that will not come has one.
       const stillPreparing = booking(
         'up_still_preparing',
         {
           status: 'confirmed',
-          zoom_registrant_ready: false,
-          zoom_registrant_link_unavailable: false,
+          entry_state: 'pending',
         },
         {
           scheduled_at: '2026-07-20T11:50:00Z',
@@ -792,13 +773,13 @@ describe('UserDashboardView', () => {
       await flush()
 
       const block = at(nearestBlocks(), 0)
-      expect(actionIn(block, 'Zoom')?.disabled).toBe(true)
+      expect(actionIn(block, 'Войти')?.disabled).toBe(true)
       // No note badge under the actions row at all.
-      expect(block.querySelector('.dashboard__zoom-note')).toBeNull()
-      expect(host?.textContent).not.toContain('Zoom недоступен')
+      expect(block.querySelector('.dashboard__entry-note')).toBeNull()
+      expect(host?.textContent).not.toContain('Вход недоступен')
     })
 
-    it('[FE-47] Check-in: NOT rendered while live or already checked in -- lone Zoom keeps the row intact', async () => {
+    it('[FE-47] Check-in: NOT rendered while live or already checked in -- the lone call keeps the row intact', async () => {
       vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([UP_SOON, UP_LIVE])
       mount()
       await flush()
@@ -811,7 +792,7 @@ describe('UserDashboardView', () => {
       // blocks[1] is UP_SOON: has_checkin true -> NO Check-in either.
       expect(actionIn(at(blocks, 1), 'Check-in')).toBeUndefined()
 
-      // Grid rebuild: Zoom is now each row's ONLY child -> one button, no
+      // Grid rebuild: the call is now each row's ONLY child -> one button, no
       // empty twin column (the :only-child rule spans it; DOM-wise the row
       // must hold exactly one action).
       const liveActions = must(
@@ -819,11 +800,11 @@ describe('UserDashboardView', () => {
         'the actions row',
       )
       expect(liveActions.children.length).toBe(1)
-      expect(liveActions.children[0]?.textContent?.trim()).toBe('Zoom')
-      expect(actionIn(at(blocks, 0), 'Zoom')).toBeDefined()
+      expect(liveActions.children[0]?.textContent?.trim()).toBe('Войти')
+      expect(actionIn(at(blocks, 0), 'Войти')).toBeDefined()
     })
 
-    it('[FE-47] Check-in: rendered, enabled and routes while upcoming and not yet checked in (Zoom keeps its column)', async () => {
+    it('[FE-47] Check-in: rendered, enabled and routes while upcoming and not yet checked in (the call keeps its column)', async () => {
       // Fresh upcoming booking: not live (starts tomorrow), has_checkin false.
       const fresh = booking(
         'up_fresh',

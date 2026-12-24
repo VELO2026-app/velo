@@ -16,7 +16,7 @@
   F4.1: BookingPopup (purchase flow with promo).
   F5 review fix:
     W-21: booked state derived from the bookings list instead of local ref.
-  FE-413: «Zoom» leads the footer for a confirmed booking until the session
+  FE-413: the way into the call leads the footer for a confirmed booking until the session
   ends -- the dashboard card's button (it opens the live screen).
   FE-437: under the actions, the packages of this master at this price and
   the purchase of one (views/user/packages/PracticePackages).
@@ -235,39 +235,35 @@
         </span>
       </VCard>
 
-      <!-- FE-413: the way into the session, as the dashboard card's «Zoom»:
+      <!-- FE-413: the way into the session, as the dashboard card's:
            the same bookings are eligible (utils/nearestBookings) and the same
-           states disable it. The reminder's link lands on this screen. With
-           the zoom option off (FE-163) a plain note stands in its place. -->
-      <template v-if="zoomBooking">
+           states disable it. The reminder's link lands on this screen. A
+           practice with no call (FE-163) has a plain note in its place. -->
+      <template v-if="entryBooking">
         <Banner
-          v-if="wentToZoom(zoomBooking.practice)"
-          :title="t('user.screens.meetCall.end.moved.title')"
+          v-if="meetingMoved(entryBooking.practice)"
+          :title="t('user.screens.practiceMove.moved.title')"
         />
         <VButton
-          v-if="zoomEnabled"
+          v-if="entryState !== 'none'"
           variant="secondary"
           size="lg"
           block
-          :disabled="zoomState !== 'ready'"
-          @click="onZoom(zoomBooking)"
+          :disabled="entryState !== 'ready'"
+          @click="onEnter(entryBooking)"
         >
-          {{ bookingEntryLabel(zoomBooking) }}
+          {{ t('user.screens.practiceLive.join') }}
         </VButton>
         <p v-else class="detail__online-unavailable">{{ t('common.onlineUnavailable') }}</p>
-        <VBadge
-          v-if="zoomEnabled && zoomState === 'failed'"
-          variant="error"
-          class="detail__zoom-note"
-        >
-          {{ t('user.screens.userDashboard.zoomFailed') }}
+        <VBadge v-if="entryState === 'failed'" variant="error" class="detail__entry-note">
+          {{ t('user.screens.userDashboard.meetingFailed') }}
         </VBadge>
         <VBadge
-          v-else-if="zoomEnabled && zoomState === 'unavailable'"
+          v-else-if="entryState === 'unavailable'"
           variant="warning"
-          class="detail__zoom-note"
+          class="detail__entry-note"
         >
-          {{ t('user.screens.userDashboard.zoomUnavailable') }}
+          {{ t('user.screens.userDashboard.entryUnavailable') }}
         </VBadge>
       </template>
 
@@ -313,9 +309,9 @@
           {{ t('user.screens.practiceDetail.recordingCta') }}
         </VButton>
         <!-- Proposal only -- NOT owner-approved (PROMPT №620 task d). 7 days
-             is the real Zoom-side retention (owner-set in the console);
+             is the real retention at the call service (owner-set in the console);
              phrased as a fact about the recording, not a promise from us --
-             our backend does not control when Zoom deletes the file. -->
+             our backend does not control when the service deletes the file. -->
         <p class="detail__recording-caption">
           {{ t('user.screens.practiceDetail.bookingWindow') }}
         </p>
@@ -476,7 +472,7 @@ import { DIFFICULTY_DOTS, DIFFICULTY_LABEL } from '@/utils/displayHelpers'
 import { hasEnded } from '@/utils/bookingStatus'
 import { closedPracticeText } from '@/utils/closedPractice'
 import { selectActionableBookings } from '@/utils/nearestBookings'
-import { bookingEntryLabel, bookingZoomEntryState, wentToZoom } from '@/utils/zoomEntryState'
+import { bookingEntryState, meetingMoved } from '@/utils/entryState'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { usePracticeWindows } from '@/composables/usePracticeWindows'
 import { platform } from '@/platform'
@@ -608,8 +604,8 @@ const myBooking = computed(() => {
 
 // =========================================================================
 // Batch 6: merged the booking screen (i18n:booking.title). The dedicated
-// BookingDetailView is gone; its unique pieces (a status row + a ZOOM card,
-// since FE-413 the «Zoom» button) live here now.
+// BookingDetailView is gone; its unique pieces (a status row + a card of the call,
+// since FE-413 a button) live here now.
 //
 // `myAnyBooking` is ANY booking the viewer holds for this practice, in ANY
 // status (including cancelled / no_show) -- so the history (status row, the
@@ -767,22 +763,21 @@ const STATUS_ICON: Record<BookingStatus, Component | null> = {
 }
 const statusIcon = computed(() => (shownStatus.value ? STATUS_ICON[shownStatus.value] : null))
 
-// -- «Zoom» (FE-413) --
-const zoomEnabled = isOptionEnabled('zoom')
+// -- The way into the call (FE-413) --
 
-/** The booking «Zoom» is offered for: confirmed, its session not over -- the
+/** The booking it is offered for: confirmed, its session not over -- the
  *  dashboard's own candidate rule (utils/nearestBookings). */
-const zoomBooking = computed((): BookingWithPracticeResponse | null => {
+const entryBooking = computed((): BookingWithPracticeResponse | null => {
   const mine = bookings.value.filter((b) => b.practice_id === practice.value?.id)
   return selectActionableBookings(mine, now.value)[0] ?? null
 })
 
-const zoomState = computed(() =>
-  zoomBooking.value ? bookingZoomEntryState(zoomBooking.value) : null,
+const entryState = computed(() =>
+  entryBooking.value ? bookingEntryState(entryBooking.value) : null,
 )
 
-/** Zoom runs inside VELO: the live screen asks the server for the entry. */
-function onZoom(b: BookingWithPracticeResponse): void {
+/** The call runs inside VELO: the live screen asks the server for the entry. */
+function onEnter(b: BookingWithPracticeResponse): void {
   void router.push({ name: 'practice-live', params: { practiceId: b.practice_id } })
 }
 
@@ -1106,7 +1101,7 @@ onMounted(() => {
   // be cached from a screen visited earlier in the session, taken BEFORE the
   // attendance verdict, and the status row would keep reading completed
   // (shownStatus above) for a booking now marked as a miss. The refetch keeps
-  // the status row / Zoom card on screen. A request already running (the first
+  // the status row / the way into the call on screen. A request already running (the first
   // load) is that refetch.
   if (!myBookings.fetching.value) void myBookings.refetch()
 })
@@ -1304,9 +1299,9 @@ function goBack(): void {
   color: var(--velo-success-text);
 }
 
-/* ===== «Zoom» notes (FE-413) =====
+/* ===== The notes on the call (FE-413) =====
  * The states under the button, as on the dashboard card. */
-.detail__zoom-note {
+.detail__entry-note {
   align-self: center;
   /* The long text wraps on a narrow screen (the kit's VBadge is nowrap). */
   max-width: 100%;

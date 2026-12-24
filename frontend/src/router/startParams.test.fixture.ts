@@ -61,8 +61,8 @@ export const START_PARAM_KINDS: readonly StartParamKind[] = [
     ),
   },
   {
-    kind: 'zoom',
-    value: `zoom__${PRACTICE_CODE}`,
+    kind: 'meeting',
+    value: `meeting__${PRACTICE_CODE}`,
     lands: everyone({ name: 'practice-live', params: { practiceId: PRACTICE_ID } }),
   },
   {
@@ -206,7 +206,7 @@ export const NOT_LINKS: readonly string[] = [
   `open_support__${ID}`,
   `notification_settings__${ID}`,
   'school__tooshort',
-  `zoom__${'A'.repeat(21)}`,
+  `meeting__${'A'.repeat(21)}`,
   // Outside the alphabet of a startapp value, [A-Za-z0-9_-].
   `open_practice__${ID}!`,
 ]

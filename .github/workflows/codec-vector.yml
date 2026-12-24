@@ -2,7 +2,7 @@
 # VELO CI -- the shared codec vector, T-44 (BE-197)
 #
 # The public practice code has two decoders, one per language
-# (backend/app/modules/zoom/service.py, frontend/src/composables/useAuth.ts),
+# (backend/app/modules/stream/links.py, frontend/src/composables/useAuth.ts),
 # and each side's suite checks its decoder against its OWN copy of the
 # vector. Both suites stay green when somebody edits one side's codec AND
 # that side's table; only comparing the two tables catches it. This job
@@ -24,13 +24,13 @@ on:
   push:
     branches: [test, deploy-machine]
     paths:
-      - backend/tests/test_zoom_public_link.py
+      - backend/tests/test_public_link.py
       - frontend/src/composables/useAuth.test.ts
       - .github/workflows/codec-vector.yml
   pull_request:
     branches: [test, deploy-machine]
     paths:
-      - backend/tests/test_zoom_public_link.py
+      - backend/tests/test_public_link.py
       - frontend/src/composables/useAuth.test.ts
       - .github/workflows/codec-vector.yml
 
@@ -57,7 +57,7 @@ jobs:
           START = "T-44 CODEC VECTOR START"
           END = "T-44 CODEC VECTOR END"
           SIDES = {
-              "backend": "backend/tests/test_zoom_public_link.py",
+              "backend": "backend/tests/test_public_link.py",
               "frontend": "frontend/src/composables/useAuth.test.ts",
           }
 

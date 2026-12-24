@@ -24,8 +24,10 @@
 # they are listed: core/events/relay.py _RELAY_ADVISORY_LOCK_KEY,
 # core/comms_listener.py _LISTENER_ADVISORY_LOCK_KEY, users/service.py
 # ADMIN_ROSTER_LOCK_KEY, velpay/reader.py _READER_ADVISORY_LOCK_KEY
-# (BE-311), meet/feed_reader.py _MEET_FEED_ADVISORY_LOCK_KEY (BE-401). A new
-# lock picks another class and says so in all six places.
+# (BE-311), stream/places.py _PLACES_LOCK_KEY (BE-422). In this space: the
+# readers of a connector's feed, stream/connectors/meet/feed.py
+# _FEED_LOCK_CLASS (4_701_401). A new lock picks another class and says so in
+# all seven places.
 # =============================================================================
 
 from uuid import UUID

@@ -239,19 +239,19 @@ describe('the allowlist', () => {
   })
 })
 
-describe('the zoom-lock entry (FE-343)', () => {
-  const zoomOff = finding({
+describe('the pinch-lock entry (FE-343)', () => {
+  const scalingOff = finding({
     rule: 'meta-viewport',
     impact: 'moderate',
     target: 'meta[name="viewport"]',
-    message: 'Zooming and scaling must not be disabled',
+    message: 'Scaling must not be disabled',
   })
 
   it.each(['gold', 'goodo'] as const)(
     'covers the viewport tag on every screen of the sweep, on %s',
     (skin) => {
       const open = VISITED_ROUTES.filter(
-        (name) => judge([zoomOff], A11Y_ALLOWLIST, name, skin).open.length,
+        (name) => judge([scalingOff], A11Y_ALLOWLIST, name, skin).open.length,
       )
 
       expect(open).toEqual([])

@@ -39,7 +39,7 @@ import re
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BeforeValidator, Field, PrivateAttr, model_validator
+from pydantic import BeforeValidator, Field, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from app.core.currency import INSTANCE_CURRENCIES
@@ -59,7 +59,7 @@ _HOST_RE = re.compile(
 # The instance options velo declares (BE-182, protocol 5.2.3): primer.yaml
 # `options`, one passport flag each -- OPTION_<NAME>, field option_<name>.
 OPTIONS = (
-    "payments", "schools", "zoom", "meet", "telegram", "llm", "login_email",
+    "payments", "schools", "stream", "telegram", "llm", "login_email",
     "email", "email_open", "login", "oauth",
 )
 
@@ -70,20 +70,6 @@ OPTIONS = (
 # off. telegram's own variables are not here: telegram is in
 # options_required, so the machine never starts velo with it off.
 _OPTION_VARS: dict[str, tuple[str, ...]] = {
-    "zoom": (
-        "zoom_account_id",
-        "zoom_client_id",
-        "zoom_client_secret",
-        "zoom_sdk_client_id",
-        "zoom_sdk_client_secret",
-    ),
-    # BE-308: the instance's meet -- its API, its calls domain and the key
-    # velo calls it with (contract MEET API v1).
-    "meet": (
-        "meet_api_url",
-        "meet_calls_domain",
-        "meet_api_key",
-    ),
     # velpay's seams (BE-310): velpay is installed only with payments on.
     "payments": (
         "velpay_url",
@@ -149,23 +135,6 @@ _REQUIRED_NON_EMPTY = (
 )
 
 
-def _is_meet_api_url(value: str) -> bool:
-    """https://<host>, and nothing else (BE-308): no path, no trailing
-    slash, no query, fragment, port or userinfo; the host lowercase."""
-    try:
-        parts = urlsplit(value)
-        port = parts.port
-    except ValueError:
-        return False
-    return (
-        parts.scheme == "https"
-        and value == f"https://{parts.netloc}"
-        and port is None
-        and "@" not in parts.netloc
-        and bool(_HOST_RE.match(parts.netloc))
-    )
-
-
 def _is_storage_endpoint(value: str) -> bool:
     """http or https, a host and a port, nothing else (BE-193)."""
     parts = urlsplit(value)
@@ -214,11 +183,9 @@ class Settings(BaseSettings):
     # starts velo with it false, and velo writes no refusal of its own.
     option_payments: OptionFlag
     option_schools: OptionFlag
-    option_zoom: OptionFlag
-    # BE-308: meetings through the instance's meet (contract MEET API v1). A new meeting goes to meet while this is on, else to Zoom
-    # while `zoom` is on, else there is none (practices/service.py
-    # _create_meeting_for_practice).
-    option_meet: OptionFlag
+    # BE-422: practices have meetings, on the services connected by the secret
+    # STREAM_CONNECTIONS -- a file, not a variable (stream/connected.py).
+    option_stream: OptionFlag
     option_telegram: OptionFlag
     option_llm: OptionFlag
     option_login_email: OptionFlag
@@ -619,20 +586,6 @@ class Settings(BaseSettings):
         ],
     }
 
-    # -- Zoom (E21) --
-    # The Server-to-Server app. A channel in transition (protocol 11.2, until
-    # velo-meet), under the option `zoom` (BE-182): required while it is on,
-    # neither checked nor read while it is off (_OPTION_VARS). There is no
-    # Zoom stub on any role (owner ruling, BE-192).
-    zoom_account_id: str
-    zoom_client_id: str
-    zoom_client_secret: str
-    # Meeting-creation retry poller (mirrors practice_autofinalize_* above).
-    # Background worker toggle -- same rationale as
-    # practice_autofinalize_enabled and the other worker toggles: tests
-    # disable it so the loop can't race manual test calls.
-    zoom_retry_enabled: bool = True
-    zoom_retry_poll_interval_seconds: int = 30
     # BE-162 delivery 2: the spam bin. A spam ticket older than
     # SUPPORT_SPAM_RETENTION_DAYS (owner ruling: 30, a constant in
     # support/purge.py) is deleted with its conversation by the purge loop,
@@ -641,151 +594,56 @@ class Settings(BaseSettings):
     # cannot race manual calls.
     support_spam_purge_enabled: bool = True
     support_spam_purge_interval_seconds: int = Field(default=3600, ge=60)
-    zoom_retry_max_backoff_seconds: int = 600
-    # Cap on ZoomMeeting.retry_count for a create_failed row. Past this many
-    # attempts the poller stops retrying that row -- it stays VISIBLY
-    # status=create_failed with last_sync_error stating the cap was hit,
-    # rather than being retried forever (its own silent-failure mode) or
-    # silently given up on with no trace of why.
-    zoom_meeting_create_max_retries: int = 5
-    # Same cap convention, for ZoomRegistrant.retry_count (E21 step E).
-    zoom_registrant_create_max_retries: int = 5
-    # Same cap convention, for ZoomRegistrant.zoom_cancel_attempts (BE-96):
-    # failed Zoom-side cancel calls the retry poller makes before it stops
-    # and leaves the row visibly pending. Its own number -- a cancel is a
-    # different action from a create.
-    zoom_registrant_cancel_max_retries: int = 5
-    # Same cap convention, for ZoomMeeting.zoom_delete_attempts: failed
-    # Zoom-side meeting DELETE calls the retry poller makes before it stops
-    # and leaves the row visibly pending.
-    zoom_meeting_delete_max_retries: int = 5
 
-    # -- Zoom Meeting SDK, Zoom inside the app (Standalone F4) --
-    # Client ID / Client Secret of the account's General App with the Meeting
-    # SDK feature on (Development credentials). NOT the Server-to-Server app
-    # above: an S2S app has no Meeting SDK, so these are a second key pair.
-    # They sign the SDK JWT and nothing else; the secret never leaves the
-    # server and is never logged. A channel in transition like the S2S keys
-    # above: under the option `zoom` (BE-182, _OPTION_VARS).
-    zoom_sdk_client_id: str
-    zoom_sdk_client_secret: str
-    # Per-user fixed window on sdk-join: every call reaches Zoom (meeting
-    # details, plus a ZAK for the host), so a stuck button or a script must
-    # cost a counter, not Zoom API quota. Six a minute leaves a person
-    # retrying after a failure well inside it.
-    zoom_sdk_join_rate_limit_max_requests: int = 6
-    zoom_sdk_join_rate_limit_window_seconds: int = 60
-
-    # -- Zoom report ingestion (E21 step F, PROMPT №521) --
-    # Background worker toggle, same rationale as the other three loops:
-    # tests disable it so the loop can't race manual test calls.
-    zoom_report_enabled: bool = True
-    zoom_report_poll_interval_seconds: int = 60
-    zoom_report_max_backoff_seconds: int = 600
-    # Zoom's participants report ripens roughly 15 minutes after a meeting
-    # ends (E21 research). A practice isn't even attempted before its
-    # scheduled end + this margin has passed -- polling earlier would just
-    # find nothing and waste a call.
-    zoom_report_ripen_margin_minutes: int = 15
-    # THE BOUND (PROMPT №521's trap-closer): once a practice's scheduled end
-    # + this many minutes has passed with ZoomMeeting.report_ingested_at
-    # still NULL, remaining CONFIRMED bookings on it fall back to the
-    # legacy proxy and are decided (tagged legacy_proxy) rather than sitting
-    # undecided forever. 120 minutes = the 15-minute ripen margin plus a
-    # full 105 minutes of retry headroom for a transient Zoom outage to
-    # clear -- generous enough that a normal delay never trips it, bounded
-    # enough that feedback eligibility and hours can never hang indefinitely.
-    zoom_attendance_decision_deadline_minutes: int = 120
-    # Page cap for the participants report (BE-41). Zoom returns at most 300
-    # rows per page and a next_page_token for the rest; the client follows
-    # it up to this many pages. Reaching the cap with a token still pending
-    # is a FAILURE (no ingest, the poller retries, the deadline fallback
-    # bounds it) -- never a truncated report, which would record everyone
-    # past the cap as a no-show. 200 pages = 60 000 rows, about twice the
-    # ~27 000 estimated for 18 000 participants with rejoins; the estimate
-    # may be off, hence a setting rather than a constant.
-    zoom_report_max_pages: int = 200
-
-    # -- meet, the instance's meetings service (BE-308, BE-400, BE-401) --
-    # The passport's three values, under the option `meet` (_OPTION_VARS):
-    # required while it is on, neither checked nor read while it is off.
-    # meet_api_url: the base of meet's API, https://<host> and nothing more
-    # -- the version (/v1) is velo's (meet/client.py). meet_calls_domain:
-    # the host meet's calls live on (meet's domains.meet), lowercase; the
-    # host of every service_url meet hands out is checked against it, and
-    # the frontend's CSP lets the browser talk to it. meet_api_key: the
-    # Bearer key velo calls meet with; never logged.
-    meet_api_url: str
-    meet_calls_domain: str
-    meet_api_key: str
-    # Timeout of one call to meet, the feed's long poll excluded (its own
-    # wait is added to it, meet/client.py).
-    meet_http_timeout_seconds: float = 10.0
-    # The worker of the meetings' life (meet/lifecycle_poller.py): create,
-    # PATCH, close. Background worker toggle, as zoom_retry_enabled: tests
-    # turn it off and drive the worker by hand (conftest.py).
-    meet_lifecycle_enabled: bool = True
-    meet_lifecycle_poll_interval_seconds: int = 30
-    meet_lifecycle_max_backoff_seconds: int = 600
-    # Cap on MeetMeeting.retry_count, the convention of
-    # zoom_meeting_create_max_retries: past it the row stays visibly
-    # create_failed and the worker stops touching it. A 503 of meet counts
-    # like any other failure -- meet promises nothing about tomorrow.
-    meet_meeting_create_max_retries: int = 5
-    # The reader of meet's feed of events (meet/feed_reader.py), one for all
-    # the workers. Toggle as above. The long poll asks meet to hold an empty
-    # answer this many seconds (contract: 0-25); one page holds at most
-    # meet_feed_page_limit events (1-500). A failure pauses the reader,
-    # doubling from the first pause up to the ceiling; a refusal that is
-    # ours (401, 422) waits the ceiling at once.
-    meet_feed_enabled: bool = True
-    meet_feed_wait_seconds: int = Field(default=25, ge=0, le=25)
-    meet_feed_page_limit: int = Field(default=500, ge=1, le=500)
-    meet_feed_first_pause_seconds: int = 5
-    meet_feed_max_pause_seconds: int = 300
-    # The decider of attendance by the feed (meet/attendance_service.py).
-    # Runs WITHOUT the option too: it makes no call to meet, and a session
-    # of meet finalized while the option was on must still be decided --
-    # by the fallback at the deadline (BE-401). Toggle as above.
-    meet_attendance_enabled: bool = True
-    meet_attendance_poll_interval_seconds: int = 60
-    meet_attendance_max_backoff_seconds: int = 600
-    # How long after `closed` the decider waits for the events still on
-    # their way: meet's feed is in commit order, not in the order of `at`,
-    # and the `left` of people a close puts out may commit after it. The
-    # bound is zoom_attendance_decision_deadline_minutes after the end of
-    # the practice, the same as for Zoom: no `closed` by then -- the
-    # fallback.
-    meet_attendance_settle_minutes: int = 5
-    # Per-person fixed window on POST /practices/{id}/meet/entry, the
-    # numbers of sdk-join: every call reaches meet and mints an entry.
-    meet_entry_rate_limit_max_requests: int = 6
-    meet_entry_rate_limit_window_seconds: int = 60
-    # BE-407: a session moved to Zoom by its psychologist -- its meeting of
-    # meet is closed this long after the move, not at once: the link to
-    # Zoom reaches the people first, they leave, then the close (owner).
-    meet_move_close_delay_seconds: int = Field(default=120, ge=0)
+    # -- The meetings of practices (BE-422, app/modules/stream) --
+    # The worker of their life (stream/lifecycle.py): its switch, off in the
+    # suite, which drives it by hand; its clock, for what no commit wakes it.
+    stream_worker_enabled: bool = True
+    stream_poll_interval_seconds: int = 30
+    stream_max_backoff_seconds: int = 600
+    # Attempts of one meeting's creation, of its close, and of one person's
+    # registration or its cancel: past them the row says so and is left alone,
+    # until the master asks for the meeting again.
+    stream_create_max_retries: int = 5
+    stream_close_max_retries: int = 5
+    stream_register_max_retries: int = 5
+    # Per person, a fixed window on entering: every entry is a call to the
+    # service, so a stuck button costs a counter here. Six a minute leave a
+    # person retrying after a failure well inside.
+    stream_entry_rate_limit_max_requests: int = 6
+    stream_entry_rate_limit_window_seconds: int = 60
+    # A practice moved to the next service: its old meeting is closed this
+    # long after -- the word of the new one reaches people first (owner).
+    stream_move_close_delay_seconds: int = Field(default=120, ge=0)
+    # Who was there (stream/attendance.py). The worker runs without the option
+    # `stream` too: a session finished while it was on must still be decided.
+    attendance_worker_enabled: bool = True
+    attendance_poll_interval_seconds: int = 60
+    attendance_max_backoff_seconds: int = 600
+    # THE BOUND: this long after a practice's end its bookings are decided
+    # without the services that have not told of it. Two hours leave a service
+    # that is down time to come back, and no booking hangs undecided.
+    attendance_decision_deadline_minutes: int = 120
 
     # -- Anonymous guest path, /z/{code}/guest (BE-66) --
     # Ceiling on generated guest names per practice. Regenerating keeps the
     # earlier names taken (owner ruling, no release path), so without a
-    # ceiling a loop of GETs grows zoom_guest_names -- and the cost of every
+    # ceiling a loop of GETs grows meeting_guest_names -- and the cost of every
     # next claim -- without bound. A few hundred people with regenerations
     # stay under 1000; a curl loop stops there as it would at 300. Reaching
     # it shows the page without a proposed name. Soft: count and insert are
     # not atomic, so concurrent guests may overshoot by their number. An
     # estimate, hence a setting.
-    zoom_guest_names_max_per_practice: int = 1000
+    guest_names_max_per_practice: int = 1000
     # Per-source limits on the two guest endpoints, fixed window. Over the
     # limit the path DEGRADES instead of refusing -- a public address may be
     # a whole NAT (office, cafe, mobile carrier): GET shows the page without
     # a proposed name and writes nothing, POST sends the guest to the shared
-    # registrant without calling Zoom. GET is generous: row growth is
+    # address without calling the service. GET is generous: row growth is
     # bounded by the ceiling above, so this limit is about load, not
-    # correctness. POST guards the Zoom registrant quota -- against ONE
-    # abusive source only; a legitimate crowd from many addresses can still
-    # exhaust the account-wide quota, and only the shared-registrant
-    # fallback covers that.
+    # correctness. POST guards the service's quota of registrations -- against
+    # ONE abusive source only; a legitimate crowd from many addresses can still
+    # exhaust it, and only the shared address covers that.
     guest_view_rate_limit: int = 300
     guest_enter_rate_limit: int = 20
     guest_rate_limit_window_seconds: int = 600
@@ -926,27 +784,6 @@ class Settings(BaseSettings):
                 )
             setattr(self, name, value.lower())
 
-        # BE-308: meet's values while the option is on. The API's base is
-        # https://<host> with no path -- not even /v1, which is velo's --
-        # no trailing slash, query, fragment, port or userinfo; the calls
-        # domain a bare host, already lowercase (refused, not lowered: it
-        # is compared with the host of every service_url meet hands out);
-        # the key not blank.
-        if self.option_meet:
-            if not _is_meet_api_url(self.meet_api_url):
-                raise ValueError(
-                    f"MEET_API_URL={self.meet_api_url!r} is not https://<host> "
-                    "with nothing after it, e.g. 'https://api.meet.example.com'"
-                )
-            if not _HOST_RE.match(self.meet_calls_domain):
-                raise ValueError(
-                    f"MEET_CALLS_DOMAIN={self.meet_calls_domain!r} is not a "
-                    "lowercase host name: no scheme, port, path or userinfo, "
-                    "e.g. 'meet.example.com'"
-                )
-            if not self.meet_api_key.strip():
-                raise ValueError("MEET_API_KEY is blank")
-
         # BE-193: the storage's URL is http(s)://host:port and nothing more.
         # A bare host:port (compose without its scheme), a path or userinfo
         # would sign every link for an address comms does not open.
@@ -1082,14 +919,9 @@ class Settings(BaseSettings):
 
     # -- Pydantic Settings Config --
     # No env_file (BE-192): values come only from the process environment.
-    model_config = SettingsConfigDict(case_sensitive=False)
-
-    # The Zoom stub (BE-192, owner ruling): on NO role. Every instance,
-    # velo-test included, runs on real Zoom keys. Only the test suite turns
-    # it on (tests/conftest.py), so that no test reaches Zoom and the E21
-    # control flow runs on deterministic fake data (zoom_client.py). A
-    # private attribute, not a field: no environment variable reaches it.
-    _zoom_stub: bool = PrivateAttr(default=False)
+    # A refusal of the start names the variable and the reason, never a value:
+    # pydantic would print the tail of the input, a piece of a secret among it.
+    model_config = SettingsConfigDict(case_sensitive=False, hide_input_in_errors=True)
 
     @property
     def frontend_origin(self) -> str:
@@ -1164,25 +996,6 @@ class Settings(BaseSettings):
     def enabled_options(self) -> list[str]:
         """The options on, sorted -- /health details (BE-182)."""
         return sorted(name for name in OPTIONS if self.option_on(name))
-
-    @property
-    def is_zoom_stub(self) -> bool:
-        """True only when the test suite turned the stub on (_zoom_stub)."""
-        return self._zoom_stub
-
-    @property
-    def is_zoom_sdk_configured(self) -> bool:
-        """True when the app can hand out Meeting SDK entry: Zoom is real.
-
-        The SDK key pair is set whenever the option `zoom` is on (required
-        at start then); with it off sdk-join answers 404 before this is
-        read (BE-182, require_option). Under the stub
-        every meeting number is fabricated, so a correctly signed JWT would
-        still open nothing -- and sdk-join answers 409
-        zoom_sdk_not_configured instead of handing the screen a meeting that
-        does not exist.
-        """
-        return not self.is_zoom_stub
 
 
 # Singleton: one Settings instance for the entire application.

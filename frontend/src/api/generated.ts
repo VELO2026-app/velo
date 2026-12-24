@@ -130,19 +130,17 @@ export interface AddGroupMemberRequest {
   student_user_id: string
 }
 
-/** GET /api/v1/admin/practices/{id}/attendance (BE-401; it was .../zoom-attendance, Zoom's alone). meeting_platform: 'zoom', 'meet', or null (no meeting row at all). zoom_meeting_status: the ZoomMeeting row's status -- null for a practice without one, meet's included. report_ingested: the meeting's own account of the attendance was applied -- Zoom's report ingested, or meet's attendance decided (by the feed or by the fallback). unmatched: Zoom's report rows no registrant matched -- Zoom only; meet's feed carries velo's own ids, nothing to match. last_sync_error: the meeting row's (Zoom's, or meet's current meeting's). */
+/** GET /api/v1/admin/practices/{id}/attendance. meetings: empty -- the practice never asked for one. report_ingested: the attendance was decided by its services or at the deadline (stream/attendance.py). */
 export interface AdminAttendanceResponse {
   practice_id: string
-  meeting_platform: 'zoom' | 'meet' | null
-  zoom_meeting_status: string | null
+  meetings: AdminPracticeMeeting[]
   report_ingested: boolean
   bookings: AdminBookingAttendance[]
-  unmatched: AdminZoomUnmatchedRow[]
+  unmatched: AdminUnmatchedRow[]
   unmatched_count: number
-  last_sync_error: string | null
 }
 
-/** One booking's attendance by the meeting -- Zoom's report or meet's feed -- for reconciliation. */
+/** One booking's attendance by the services that held the practice, for reconciliation. */
 export interface AdminBookingAttendance {
   booking_id: string
   user_id: string
@@ -456,6 +454,15 @@ export interface AdminPracticeListItem {
   currency: string
 }
 
+/** One meeting of the practice, the first to the current one. connection, connector: the service of the passport it is at, null while no place was taken. status: stream/models.py MeetingStatus. last_sync_error: what the service last refused, in words with no secret in them. */
+export interface AdminPracticeMeeting {
+  generation: number
+  connection: string | null
+  connector: string | null
+  status: string
+  last_sync_error: string | null
+}
+
 /** PromoResponse + the owning master's name, for the admin all-promos view. Company promos (master_id=None) leave both name fields None. Raw first_name/last_name parts, not a pre-joined display string -- mirrors AdminMasterListItem, formatted client-side via the same masterDisplayName() helper so name formatting lives in one place. */
 export interface AdminPromoResponse {
   id: string
@@ -576,7 +583,6 @@ export interface AdminSettings {
   education_documents_public: boolean
   late_master_change_requires_reason: boolean
   closed_practice_reveals_master: boolean
-  meeting_platform_start: 'meet' | 'zoom'
 }
 
 /** GET /api/v1/admin/stats/overview?period=week|month. */
@@ -603,6 +609,21 @@ export interface AdminStatsResponse {
   practices_count: number
   pending_verifications: number
   pending_method_changes: number
+}
+
+/** One connected service. limit: practices at once, null -- no limit; now: practices running on it now. */
+export interface AdminStreamService {
+  name: string
+  order: number
+  connector: string
+  limit: number | null
+  now: number
+}
+
+/** GET /api/v1/admin/stream-services: what the passport connected, the main service first. Read only: a service is added, removed and reordered in the passport. problems: the connections that are off, each by its name -- never a value of its settings. */
+export interface AdminStreamServicesResponse {
+  services: AdminStreamService[]
+  problems: string[]
 }
 
 /** A direction as the admin sees it: with its usage, its styles' included (AdminTaxonomyStyleResponse says what is counted). */
@@ -648,6 +669,15 @@ export interface AdminTopic {
 /** GET /api/v1/admin/topics -- every topic, in the list's order. */
 export interface AdminTopicList {
   topics: AdminTopic[]
+}
+
+/** One row of a service's report nobody of ours was recognized in, made visible (E21 plan sec 6). Not masked: this is an authenticated admin surface. */
+export interface AdminUnmatchedRow {
+  presence_id: string
+  contact_email: string | null
+  joined_at: string | null
+  left_at: string | null
+  duration_seconds: number | null
 }
 
 /** PATCH /admin/practices/{id} -- an admin edits any master's practice (BE-398; owner 15.12, ruling 51: what a master may do with his practice, an admin may do with any master's), by the master's rules. The fields every editor sends (practices/schemas.py PracticeEditFields) and nothing else: the status, the price and the service kind are 422 here, not dropped. The price and the service kind have the admin's own routes (PATCH .../price, BE-346; PATCH .../service-kind, BE-318), each with its rule and its word to the master; an admin publishes nobody's draft and deletes one by DELETE /admin/practices/{id}. */
@@ -722,15 +752,6 @@ export interface AdminWithdrawalResponse {
   created_at: string
   updated_at?: string | null
   master_name: string
-}
-
-/** One raw report row Zoom sent us that we could not attribute to any known registrant -- the unmatched bucket, made visible (E21 plan sec 6). Not masked: this is an authenticated admin surface, not the throwaway probe's chat-paste output. */
-export interface AdminZoomUnmatchedRow {
-  segment_id: string
-  user_email: string | null
-  join_time: string | null
-  leave_time: string | null
-  duration_seconds: number | null
 }
 
 /** Admin announcement: pre-rendered title/body + audience pick. */
@@ -878,7 +899,7 @@ export interface BookingDetailResponse {
   practice: PracticeResponse
 }
 
-/** GET /api/v1/bookings/{id}/recording -- REC-1 (PROMPT №618). Three states, deliberately not collapsed (owner-mandate: never conflate "we checked, nothing there" with "we couldn't check"): - available: url is set, ready to open. Passcode already embedded (see zoom/service.py::get_meeting_recording_link) -- the caller never sees a raw Zoom URL or a passcode. - unavailable: Zoom has no recording for this meeting right now. Covers three cases we deliberately do NOT distinguish (we store nothing, so we cannot and the user-facing message is identical either way): never created, still processing, or already deleted by Zoom's own 7-day retention. - error: the Zoom call itself failed (network/auth/5xx). NOT the same as unavailable -- this means we could not check, not that we checked and found nothing. A booking that does not qualify at all (wrong owner, never confirmed, or the practice hasn't ended) is a 404 (P-08), not one of these three -- that is an entitlement question, not a recording-state one. */
+/** GET /api/v1/bookings/{id}/recording -- REC-1 (PROMPT №618). Three states, deliberately not collapsed (owner-mandate: never conflate "we checked, nothing there" with "we couldn't check"): - available: url is set, ready to open. Passcode already embedded -- the caller never sees a passcode. - unavailable: the service has no recording of this meeting right now. Covers three cases we deliberately do NOT distinguish (we store nothing, so we cannot and the user-facing message is identical either way): never created, still processing, or already deleted by its own term. - error: the call to the service itself failed (network/auth/5xx). NOT the same as unavailable -- this means we could not check, not that we checked and found nothing. A booking that does not qualify at all (wrong owner, never confirmed, or the practice hasn't ended) is a 404 (P-08), not one of these three -- that is an entitlement question, not a recording-state one. */
 export interface BookingRecordingResponse {
   status: 'available' | 'unavailable' | 'error'
   url?: string | null
@@ -919,8 +940,7 @@ export interface BookingWithPracticeResponse {
   has_reflection: boolean
   company_school_id: string | null
   practice: PracticeSummary
-  zoom_registrant_ready?: boolean
-  zoom_registrant_link_unavailable?: boolean
+  entry_state: 'ready' | 'pending' | 'failed' | 'unavailable' | 'none'
 }
 
 /** POST /api/v1/auth/telegram/browser/complete -- request body. `code` and `state` are what Telegram put on the return address; `mark` is the browser's own. `language` is the browser's language tag: untrusted, optional, bounded here, and used only through settings.language_of and only when the account is created (auth/service.py, upsert_user_on_login). */
@@ -1347,11 +1367,13 @@ export interface EmailStartResponse {
   expires_at: string
 }
 
-/** GET /api/v1/practices/{id}/entry -- the SERVER's answer to "how does this person enter this practice right now", for both platforms (BE-400; it was GET .../zoom/resolve, T-35). The choice itself lives on the server (meet/entry.py's resolve_entry, and for Zoom zoom/service.py's resolve_zoom_entry beneath it) and this schema only transports it: the client renders `kind` and never decides. That is the point of the endpoint -- the old ladder lived in frontend/src/utils/zoomLink.ts, where it was a rule every entry point had to remember, and a rule cannot be enforced by construction. No URL: nobody is sent to a link. 'personal' and 'host' enter by the platform's own route at the moment of entering -- POST .../zoom/sdk-join (the Meeting SDK) or POST .../meet/entry (meet); 'guest' means "not booked -- book first" inside the app. platform: where the practice's meeting is -- 'zoom', 'meet', or null (it has none). The same value as PracticeResponse.meeting_platform. meeting_fallback (BE-372, BE-407): the same value as PracticeResponse.meeting_fallback. A person in a meeting of meet that closed asks this route again: platform 'zoom' with meeting_fallback true -- the session went on in Zoom; platform 'meet' -- it is over. POST .../meeting/move-to-zoom answers with this schema too. */
+/** GET /api/v1/practices/{id}/entry -- the SERVER's answer to "how does this person enter this practice right now", whatever service holds it (stream/entry.py, resolve_entry). The client renders `kind` and never decides. No URL: 'personal' and 'host' enter by POST .../meeting/entry at the moment of entering; 'guest' means "not booked -- book first" inside the app; 'no_place' only its master hears. connector: whose screen shows the call, for 'host' and 'personal' -- a name the frontend looks up in its registry; one it does not know is a newer server, not an error. meeting_fallback, meeting_generation, meeting_can_move: as in PracticeResponse. A person whose call closed asks this route again: a greater generation -- the session went on elsewhere; the same -- it is over. POST .../meeting/move answers with this schema too. */
 export interface EntryResolveResponse {
-  kind: 'personal' | 'host' | 'guest' | 'pending' | 'failed' | 'cancelled' | 'unavailable'
-  platform: 'zoom' | 'meet' | null
+  kind: 'personal' | 'host' | 'guest' | 'pending' | 'failed' | 'no_place' | 'cancelled' | 'unavailable' | 'none'
+  connector?: string | null
   meeting_fallback?: boolean
+  meeting_generation?: number
+  meeting_can_move?: boolean
 }
 
 /** PUT /admin/finance/events/{practice_id}. */
@@ -1467,22 +1489,17 @@ export interface GroupSearchMemberItem {
   group_name: string
 }
 
-/** POST /api/v1/guest/practices/{code}/meet/entry (BE-410): the name the guest typed (required -- normalize_typed_guest_name, as on Zoom's guest page) and, on a reconnect, the guest_id the first entry gave. */
-export interface GuestMeetEntryRequest {
+/** POST /api/v1/guest/practices/{code}/meeting/entry: the name the guest typed (required) and, on a reconnect, the guest_id the first entry gave. */
+export interface GuestMeetingEntryRequest {
   name: string
   guest_id?: string | null
 }
 
-/** meet's entry for a guest (MeetEntryResponse) and the guest's own id: sent back on every reconnect, so the guest stays one person to meet -- one place, not one per reconnect (contract §4). */
-export interface GuestMeetEntryResponse {
-  token: string
-  expires_at: string
-  room: string
-  service_url: string
-  xmpp_domain: string
-  muc_domain: string
-  stun_urls: string[]
-  guest_id: string
+/** The entry and the guest's own id: sent back on every reconnect, so the guest stays one person to the service. */
+export interface GuestMeetingEntryResponse {
+  connector: string
+  data: Record<string, unknown>
+  guest_id: string | null
 }
 
 /** GET /api/v1/masters/me/income?period=week|month|quarter. income_cents -- gross booked turnover for the current calendar period: signed sum of the tagged movements (finance_service.py, THE TAGGED MOVEMENTS), frozen ones included. Matches the transaction feed, not realized/available earnings. prev_income_cents -- same sum for the previous calendar period. delta_pct -- signed percent change vs the previous period, or null when the previous period had no net-positive turnover. */
@@ -1834,28 +1851,10 @@ export interface McpTokenListResponse {
   scope_labels: McpScopeLabel[]
 }
 
-/** POST /api/v1/practices/{id}/meet/entry (BE-400) -- meet's entry for THIS person, made on this press and never stored (meet/entry.py), as meet gave it (contract MEET API v1, §4): the frontend passes service_url to the frontend's call library (FE-197) as it is and holds none of these values itself. Fields meet adds later pass through (extra allowed). */
-export interface MeetEntryResponse {
-  token: string
-  expires_at: string
-  room: string
-  service_url: string
-  xmpp_domain: string
-  muc_domain: string
-  stun_urls: string[]
-}
-
-/** PUT /admin/settings/meeting-platform: the new start, and whether the scheduled practices on the other platform go too. scope may be left out only when none is scheduled there. */
-export interface MeetingPlatformChange {
-  start: 'meet' | 'zoom'
-  scope?: 'new' | 'new_and_scheduled' | null
-}
-
-/** GET and PUT /admin/settings/meeting-platform (BE-372): the start of the list "meet, then Zoom", the scheduled practices of each platform, and the practices still waiting for an admin's move. */
-export interface MeetingPlatformState {
-  start: 'meet' | 'zoom'
-  scheduled: ScheduledByPlatform
-  transferring: number
+/** POST /api/v1/practices/{id}/meeting/entry -- an entry for THIS person, made on this press and stored nowhere. connector: as in GET .../entry -- another one when the meeting moved between the two. data: what that screen needs, as the connector made it: the core and the generic frontend do not look inside. It holds credentials: Cache-Control: no-store, and no log. */
+export interface MeetingEntryResponse {
+  connector: string
+  data: Record<string, unknown>
 }
 
 export interface MessageCreate {
@@ -1911,6 +1910,11 @@ export interface MonthReport {
   margin_share_pct: number | null
   margin_change_pct: number | null
   series: MonthPoint[]
+}
+
+/** POST /api/v1/practices/{id}/meeting/move: the generation of the meeting the button was pressed on -- a second press moves nothing further. */
+export interface MoveMeetingRequest {
+  meeting_generation: number
 }
 
 /** POST /masters/me/schools/{id}/transfer. to_user_id only: the eligible set is the school's visible masters, and the service checks membership against exactly the roster it shows, so there is nothing else for the caller to state. */
@@ -2400,11 +2404,12 @@ export interface PracticeResponse {
   is_paid?: boolean
   created_at: string
   updated_at: string | null
-  zoom_public_link?: string | null
+  public_link?: string | null
   link_access?: 'guests' | 'booked' | 'own' | null
-  zoom_meeting_status?: string | null
-  meeting_platform?: 'zoom' | 'meet' | null
+  entry_state?: 'ready' | 'pending' | 'failed' | 'no_place' | 'unavailable' | 'none'
   meeting_fallback?: boolean
+  meeting_generation?: number
+  meeting_can_move?: boolean
   deduplicated?: boolean
   currency: string
 }
@@ -2428,8 +2433,6 @@ export interface PracticeSummary {
   direction?: string | null
   is_free: boolean
   price_cents: number
-  zoom_meeting_status?: string | null
-  meeting_platform?: 'zoom' | 'meet' | null
   meeting_fallback?: boolean
   currency: string
 }
@@ -2671,12 +2674,6 @@ export interface ScheduleIn {
   from: string
   to: string
   days: string[]
-}
-
-/** How many scheduled, not started practices each platform holds now -- the ones an admin's move could send to the other (moved to Zoom by their psychologist left out: no way back). */
-export interface ScheduledByPlatform {
-  meet: number
-  zoom: number
 }
 
 /** GET /masters/me/schools/{school_id}/analytics (§6). `engagement` answers the request's ?period; every other school is the school's all-time shape and does not move with the slider. */
@@ -3577,17 +3574,4 @@ export interface WithdrawalResponse {
   rejected_at: string | null
   created_at: string
   updated_at: string | null
-}
-
-/** POST /api/v1/practices/{id}/zoom/sdk-join (Standalone F4) -- what the Meeting SDK's ZoomMtg.join() needs for THIS person, minted per request and never stored (zoom/sdk.py). role 0 joins (tk set: the registrant's token, so attendance keeps matching by registrant_id; user_email: the address that registrant was registered under); role 1 starts as host (zak set). Never both kinds. signature is the Meeting SDK JWT, valid about half an hour; zak lives five minutes. Sent with Cache-Control: no-store. */
-export interface ZoomSdkJoinResponse {
-  sdk_key: string
-  signature: string
-  meeting_number: string
-  password: string
-  user_name: string
-  role: number
-  tk?: string | null
-  user_email?: string | null
-  zak?: string | null
 }

@@ -443,9 +443,12 @@ const ZONE_FOLDERS = {
   // FE-431: the student screens, the master ones (every master route record
   // names the user catalog next to the master one, routes/master.ts) and the
   // admin's own notification settings (its route record asks for it,
-  // routes/console.ts).
+  // routes/console.ts). BE-422: the call screens open only from the practice
+  // screen (views/user/PracticeLiveView.vue), through calls/registry.ts -- by
+  // a glob, which the importer graph does not see.
   user: [
     'src/views/user/',
+    'src/calls/',
     'src/views/master/',
     'src/components/masterWeb/',
     'src/views/console/ConsoleNotificationsView.vue',

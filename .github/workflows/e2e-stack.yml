@@ -30,9 +30,9 @@
 # only.
 # Telegram: a fake bot token and the comms stub; top-up: refused (no payment
 # service until velpay, BE-296);
-# Zoom: no stub since BE-192, so a meeting create at seed time fails against zoom.us
-# with the invented keys of ci.env (the practice is seeded without a link) -- the
-# pollers are off, nothing else calls out.
+# Calls: no service is connected (there is no file of connections here) and the
+# workers are off, so a practice is seeded with a meeting that waits for a place
+# and nothing calls out (BE-422).
 # =============================================================================
 name: e2e sweep
 
@@ -146,10 +146,9 @@ jobs:
       COMMS_API_URL: http://127.0.0.1:8899
       COMMS_SERVICE_TOKEN: e2e-comms
       COMMS_RELAY_ENABLED: 'false'
-      # Zoom has no stub on any role (BE-192) and ci.env carries invented Zoom
-      # keys: keep the two background pollers from calling zoom.us with them.
-      ZOOM_RETRY_ENABLED: 'false'
-      ZOOM_REPORT_ENABLED: 'false'
+      # No call service is connected here: a meeting stays as it was seeded.
+      STREAM_WORKER_ENABLED: 'false'
+      ATTENDANCE_WORKER_ENABLED: 'false'
       E2E_LOG_DIR: ${{ github.workspace }}/stack-logs
       # This job's one project (the plan job splits the list).
       PROJECTS: ${{ matrix.project }}

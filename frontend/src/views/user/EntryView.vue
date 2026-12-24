@@ -554,9 +554,9 @@ function goBack(): void {
   background: transparent;
   resize: none;
   font-family: var(--font-body);
-  /* [VV-PAN 2026-09-07] 16px, not the 15px --text-sm: iOS auto-zooms into
-     any focused field below 16px, and that zoom reads as a viewport shrink
-     (the keyboard detector now guards on scale, but the zoom itself is
+  /* [VV-PAN 2026-09-07] 16px, not the 15px --text-sm: iOS magnifies the page
+     on any focused field below 16px, and that reads as a viewport shrink
+     (the keyboard detector now guards on scale, but the magnifying itself is
      still disorienting). The title field above is already --text-16. */
   font-size: var(--velo-fs-16);
   line-height: 1.5;

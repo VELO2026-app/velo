@@ -3,13 +3,11 @@
 // =============================================================================
 //
 // 194 lines of script, no test. The practices store and the bookings list (useMyBookings)
-// PLUS a platform boundary (@/platform) PLUS a real SECURITY control
-// (AUDIT-0520-02: a Zoom link is only ever opened when it starts with
-// "https://"). This is the highest-value untested surface on the user board.
+// PLUS a platform boundary (@/platform). This is the highest-value untested surface on the user board.
 //
 // PATTERN: both stores are DEPENDENCIES here, not the thing under test --
 // same classification as PracticeDetailView.test.ts, and for the identical
-// reason: this screen's OWN derivation (hasValidZoom / canJoin / the join-409
+// reason: this screen's OWN derivation (canJoin / the join-409
 // no-op / the FE-49 button-hiding rules -- Check-in hidden once done or
 // started, the leave button never rendered at all) is what needs proving,
 // not the stores' internal fetch/refresh plumbing (already covered by
@@ -58,19 +56,19 @@
 // ⚠ FINDING RESOLVED (FE-78.2, 2026-10-03): the gate now keys on the machine
 // status (`result.status !== 409`) instead of matching the word "already" in
 // the human-readable error. The 409 case is suppressed, a real failure toasts.
-// NOTE: a real failure still opens Zoom afterwards -- the ticket scoped the fix
+// NOTE: a real failure still enters the call afterwards -- the ticket scoped the fix
 // to the toast gate only; if that is wrong too, it is a separate decision.
 //
-// STANDALONE F4 SUPERSEDES THE LINK. Zoom now runs INSIDE VELO (Meeting SDK,
-// client view): the join/start buttons (i18n:user.screens.practiceLive.join /
-// i18n:user.screens.practiceLive.start) ask the server for SDK parameters
-// (joinZoomSdk) and hand them to platform/zoom-sdk.ts (enterZoomMeeting). Every
-// assertion that used to read `openLink(<zoom url>)` now reads those two
-// calls, and `openLink` is asserted NEVER called. The guest branch inverted
-// (owner decision 12: no guest entry from the app -- the not-booked state
-// (i18n:user.screens.practiceLive.notBooked) and the
-// way to the practice), and the host branch no longer sends the owner away:
-// he starts right here. One view, two zones: routeName decides.
+// STANDALONE F4 SUPERSEDES THE LINK. The call runs INSIDE VELO: `openLink` is
+// asserted NEVER called. The guest branch inverted (owner decision 12: no
+// guest entry from the app -- the not-booked state
+// (i18n:user.screens.practiceLive.notBooked) and the way to the practice), and
+// the host starts right here. One view, two zones: routeName decides.
+//
+// BE-422: HOW a service is entered is its connector's screen
+// (calls/registry.ts); here it is a double that shows what it was given. What
+// each of them does with it -- calls/<connector>/CallScreen.test.ts. The tests of the entry's refusals, the page
+// taken over and the safe area went there with the code.
 //
 // vue-router: mocked, never built. `platform`: mocked via the
 // `get platform()` trick (stores/auth.test.ts:52-55) -- required because
@@ -81,8 +79,8 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest'
-import { createApp, nextTick, reactive, ref, type App } from 'vue'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { createApp, nextTick, reactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
 import PracticeLiveView from '@/views/user/PracticeLiveView.vue'
 import type { ClosedPractice } from '@/utils/closedPractice'
@@ -93,18 +91,15 @@ import type {
   UserResponse,
 } from '@/api/types'
 import { ApiResponseError } from '@/api/client'
-import { applyInstanceConfig } from '@/platform/instance'
 import { useAuthStore } from '@/stores/auth'
-import { useMeetOutageStore } from '@/stores/meetOutage'
+import { useCallOutageStore } from '@/stores/callOutage'
 import { SKIN_BRAND } from 'virtual:skin-brand'
 
 const push = vi.fn()
 const back = vi.fn()
 const routeParams: { practiceId: string } = { practiceId: 'p1' }
 const routeState: { name: string } = { name: 'practice-live' }
-/** The guard the screen registers with onBeforeRouteLeave (F4). */
-let leaveGuard: (() => boolean) | null = null
-/** What router.resolve() would give for the two leaveUrl targets. */
+/** What router.resolve() would give for what follows a call. */
 function hrefFor(to: { name: string; params?: { practiceId?: string } }): string {
   if (to.name === 'user-feedback') return `/user/feedback/${to.params?.practiceId}`
   if (to.name === 'master-dashboard') return '/master/dashboard'
@@ -117,9 +112,6 @@ vi.mock('vue-router', () => ({
     resolve: (to: { name: string; params?: { practiceId?: string } }) => ({ href: hrefFor(to) }),
   }),
   useRoute: () => ({ params: routeParams, name: routeState.name }),
-  onBeforeRouteLeave: (fn: () => boolean) => {
-    leaveGuard = fn
-  },
 }))
 
 const toastError = vi.fn()
@@ -131,46 +123,48 @@ vi.mock('@/composables/useToast', () => ({
 // T-35: the screen asks the server how THIS user enters. Mocked at the API
 // boundary -- the decision under test on this side is what the screen RENDERS
 // for each kind, not how the ladder is computed (that lives in the backend's
-// resolve_zoom_entry and is proved by its own doubles).
+// resolve_entry and is proved by its own doubles).
 const resolveEntry = vi.fn()
-const joinZoomSdk = vi.fn()
-const moveToZoom = vi.fn()
+const moveMeeting = vi.fn()
 vi.mock('@/api/practices', () => ({
-  moveToZoom: (id: string) => moveToZoom(id),
+  moveMeeting: (id: string, generation: number) => moveMeeting(id, generation),
   resolveEntry: (...args: Parameters<typeof resolveEntry>) => resolveEntry(...args),
-  joinZoomSdk: (...args: Parameters<typeof joinZoomSdk>) => joinZoomSdk(...args),
 }))
 
 /** Whether the call screen's own chunk fails to load. */
 const callChunk = { lost: false }
-/** The call screen of a practice on meet: what it was given, and its exit. */
-const meetCallProps: {
+/** The connectors whose screen was asked for, in order. */
+const loaded: string[] = []
+/** The call screen on the page: what it was given, and its exits. */
+const callProps: {
   current:
     | (Record<string, unknown> & {
         prepare: () => Promise<void>
         onClose: (attended: boolean) => void
-        onZoom: (entry: EntryResolveResponse | null) => void
+        onMoved: (entry: EntryResolveResponse | null) => void
       })
     | null
 } = { current: null }
-vi.mock('@/views/user/meetCall/MeetCall.vue', async () => {
+vi.mock('@/calls/registry', async () => {
   const { h } = await import('vue')
   const stub = (_: unknown, { attrs }: { attrs: Record<string, unknown> }) => {
     const camel = Object.fromEntries(
       Object.entries(attrs).map(([k, v]) => [k.replace(/-(.)/g, (_m, c) => c.toUpperCase()), v]),
     )
-    meetCallProps.current = camel as unknown as typeof meetCallProps.current
+    callProps.current = camel as unknown as typeof callProps.current
     return h('div', { 'data-testid': 'call' })
   }
   const screen = Object.assign(stub, { inheritAttrs: false })
   return {
-    __esModule: true,
-    get default() {
-      if (callChunk.lost) throw new Error('Failed to fetch dynamically imported module')
-      return screen
+    knowsConnector: (connector: string) => connector !== 'unheard-of',
+    loadCallScreen: (connector: string) => {
+      if (callChunk.lost) return Promise.reject(new Error('Failed to fetch the module'))
+      loaded.push(connector)
+      return Promise.resolve(screen)
     },
   }
 })
+const call = (): HTMLElement | null => document.querySelector('[data-testid="call"]')
 
 const openLink = vi.fn()
 const hapticFeedback = vi.fn()
@@ -185,43 +179,6 @@ vi.mock('@/platform', () => ({
     }
   },
 }))
-
-// F4: the SDK boundary. Mocked as a module -- loading the real SDK in
-// happy-dom would be both slow and meaningless; what this screen owns is
-// WHAT it hands over and WHERE leaving goes, not Zoom's own client.
-const enterZoomMeeting = vi.fn()
-const leaveZoomMeeting = vi.fn()
-const setZoomInsetTop = vi.fn()
-const sdkState = { loaded: false }
-vi.mock('@/platform/zoom-sdk', () => ({
-  enterZoomMeeting: (...args: unknown[]) => enterZoomMeeting(...args),
-  leaveZoomMeeting: () => leaveZoomMeeting(),
-  setZoomInsetTop: (v: string) => setZoomInsetTop(v),
-  zoomSdkLoaded: () => sdkState.loaded,
-  appUrl: (path: string) => `https://app.test${path}`,
-}))
-
-// F4 fix: the top safe area comes from useSafeArea() -- the app's single
-// source. A real ref so a change can be observed by the screen's watch.
-const safeTop = ref('59px')
-vi.mock('@/composables/useSafeArea', () => ({
-  useSafeArea: () => ({ contentSafeTopCss: safeTop }),
-}))
-
-/** The server's SDK parameters for an attendee (role 0). */
-const ATTENDEE_JOIN = {
-  sdk_key: 'sdk-key',
-  signature: 'sig',
-  meeting_number: '123456',
-  password: 'pw',
-  user_name: 'Ученик User',
-  role: 0,
-  tk: 'tk-abc',
-  user_email: 'user-1@users.velo.invalid',
-  zak: null,
-}
-/** The server's SDK parameters for the host (role 1). */
-const HOST_JOIN = { ...ATTENDEE_JOIN, role: 1, tk: null, user_email: null, zak: 'zak-xyz' }
 
 // -- practices store (dependency) --
 const practicesState: {
@@ -289,6 +246,15 @@ vi.mock('@/composables/queries/bookings', async () => {
   }
 })
 
+/** The server's answers that lead into the first meeting of the practice. */
+const PERSONAL = {
+  kind: 'personal',
+  connector: 'one',
+  meeting_generation: 1,
+  meeting_can_move: true,
+}
+const HOST = { ...PERSONAL, kind: 'host' }
+
 function practice(overrides: Partial<PracticeResponse> = {}): PracticeResponse {
   return {
     id: 'p1',
@@ -334,6 +300,7 @@ function booking(
     has_feedback: false,
     has_checkin: false,
     has_reflection: false,
+    entry_state: 'ready',
     practice: {
       id: 'p1',
       title: 'Утренняя медитация',
@@ -394,6 +361,11 @@ function backBtn(): HTMLButtonElement | null {
 function emptyState(): HTMLElement | null {
   return host?.querySelector('.v-empty') ?? null
 }
+/** Press the way in and wait for the call screen. */
+async function openCall(label = 'Войти'): Promise<void> {
+  buttonByText(label)?.click()
+  await vi.waitFor(() => expect(call()).not.toBeNull())
+}
 /** A button by its visible text -- the guest state's own button is primary
  * too, so «the entry button» is found by what it says. */
 function buttonByText(label: string): HTMLButtonElement | undefined {
@@ -417,21 +389,15 @@ beforeEach(() => {
   useMyBookings.mockReset()
   joinBooking.mockReset()
   openLink.mockReset()
-  // Default: a booked user with a personal entry -- the ordinary case every
-  // non-Zoom test in this file assumes. F4: the body carries `kind` only.
+  // Default: a booked user with a personal entry -- the ordinary case.
   resolveEntry.mockReset()
-  resolveEntry.mockResolvedValue({ kind: 'personal' })
-  joinZoomSdk.mockReset()
-  joinZoomSdk.mockResolvedValue(ATTENDEE_JOIN)
-  enterZoomMeeting.mockReset()
-  enterZoomMeeting.mockResolvedValue(undefined)
-  leaveZoomMeeting.mockReset()
-  sdkState.loaded = false
+  resolveEntry.mockResolvedValue(PERSONAL)
+  moveMeeting.mockReset()
+  callChunk.lost = false
+  callProps.current = null
+  loaded.length = 0
   platformFlags.cameraBlocked = false
   routeState.name = 'practice-live'
-  leaveGuard = null
-  safeTop.value = '59px'
-  setZoomInsetTop.mockReset()
   toastInfo.mockReset()
   hapticFeedback.mockReset()
   toastError.mockReset()
@@ -546,41 +512,64 @@ describe('PracticeLiveView', () => {
   // ===========================================================================
   // T-35: THE SCREEN NO LONGER CHOOSES A LINK.
   //
-  // What used to live here was the client-side ladder (personal link, else the
-  // manual practice.zoom_link, else "pending") plus the AUDIT-0520-02 https
-  // guard that policed it. Both are gone from this file because both are gone
-  // from the screen: the manual rung was deleted with its column, and the
-  // remaining decision -- personal / guest / host / pending / failed /
-  // cancelled -- is made by the server (GET /practices/{id}/entry).
-  //
-  // The https guard is not "dropped": every URL this screen can now open came
-  // out of our own database via that endpoint, not out of a field a master
-  // typed. There is no longer an untrusted string to guard.
+  // What used to live here was the client-side ladder of links and the guard
+  // that policed them. The remaining decision -- personal / guest / host /
+  // pending / failed / cancelled -- is made by the server
+  // (GET /practices/{id}/entry), and no link is opened at all.
   //
   // What IS asserted here is that each kind renders honestly and that the
   // button cannot open something that does not exist.
   describe('T-35: rendering the server resolution', () => {
-    it('personal: Войти enters THROUGH THE SDK with the server parameters, leaving to feedback -- no link is opened', async () => {
-      // F4: this opened the personal link (openLink) -- right while Zoom was
-      // outside. The same outcome now: the person whose attendance can be
-      // recorded enters with HIS entry, inside VELO.
+    it('personal: «Войти» opens the call screen of the connector, with what follows it -- no link is opened', async () => {
       practicesState.selected = practice()
       bookingsState.bookings = [booking({ joined_at: '2026-07-20T10:00:00Z' })]
-      resolveEntry.mockResolvedValue({ kind: 'personal' })
       mount()
       await flush()
 
       expect(enterBtn()?.disabled).toBe(false)
-      enterBtn()?.click()
-      await flush()
-      expect(joinZoomSdk).toHaveBeenCalledWith('p1')
-      expect(enterZoomMeeting).toHaveBeenCalledWith(
-        ATTENDEE_JOIN,
-        'https://app.test/user/feedback/p1',
-        // F4 fix: + the top safe area for the meeting's root (useSafeArea).
-        { insetTop: '59px' },
-      )
+      await openCall()
+      expect(loaded).toEqual(['one'])
+      expect(callProps.current).toMatchObject({
+        practiceId: 'p1',
+        isHost: false,
+        generation: 1,
+        canMove: true,
+        after: '/user/feedback/p1',
+      })
       expect(openLink).not.toHaveBeenCalled()
+    })
+
+    it('a connector this build has no screen for: «update the app», no button that cannot work', async () => {
+      practicesState.selected = practice()
+      bookingsState.bookings = [booking()]
+      resolveEntry.mockResolvedValue({ ...PERSONAL, connector: 'unheard-of' })
+      mount()
+      await flush()
+
+      expect(emptyState()?.textContent).toContain('user.screens.practiceLive.unknownCall.title')
+      expect(buttonByText('Войти')).toBeUndefined()
+      expect(loaded).toEqual([])
+    })
+
+    it('none: the practice has no call, said plainly', async () => {
+      practicesState.selected = practice()
+      bookingsState.bookings = [booking()]
+      resolveEntry.mockResolvedValue({ kind: 'none' })
+      mount()
+      await flush()
+
+      expect(emptyState()?.textContent).toContain('Онлайн-подключение недоступно')
+      expect(buttonByText('Войти')).toBeUndefined()
+    })
+
+    it('no_place: told to its own master in his words', async () => {
+      practicesState.selected = practice()
+      resolveEntry.mockResolvedValue({ kind: 'no_place' })
+      mount()
+      await flush()
+
+      expect(text()).toContain('masterScreens.masterDashboard.meetingNoPlace')
+      expect(text()).not.toContain('Не удалось создать встречу')
     })
 
     it('guest: «Вы не записаны» and the way to the practice -- NO entry inside the app (owner decision 12)', async () => {
@@ -597,11 +586,11 @@ describe('PracticeLiveView', () => {
       buttonByText('К практике')?.click()
       await flush()
       expect(push).toHaveBeenCalledWith({ name: 'practice-detail', params: { id: 'p1' } })
-      expect(joinZoomSdk).not.toHaveBeenCalled()
+      expect(loaded).toEqual([])
       expect(openLink).not.toHaveBeenCalled()
     })
 
-    it.each(['guest', 'pending', 'failed'] as const)(
+    it.each(['guest', 'pending', 'failed', 'none'] as const)(
       'closed to this viewer (%s, the card is 404): the explanation replaces the card and every action (FE-447)',
       async (kind) => {
         refuseCard()
@@ -653,7 +642,7 @@ describe('PracticeLiveView', () => {
       },
     )
 
-    it.each(['guest', 'pending', 'failed'] as const)(
+    it.each(['guest', 'pending', 'failed', 'none'] as const)(
       'the card has not answered yet (%s): no action a stranger would lose (FE-447)',
       async (kind) => {
         resolveEntry.mockResolvedValue({ kind })
@@ -684,7 +673,7 @@ describe('PracticeLiveView', () => {
 
     it('a 404 card never takes away an entry the server gave', async () => {
       refuseCard()
-      resolveEntry.mockResolvedValue({ kind: 'personal' })
+      resolveEntry.mockResolvedValue(PERSONAL)
       mount()
       await flush()
 
@@ -703,7 +692,7 @@ describe('PracticeLiveView', () => {
       expect(enterBtn()?.disabled).toBe(true)
       enterBtn()?.click()
       await flush()
-      expect(joinZoomSdk).not.toHaveBeenCalled()
+      expect(loaded).toEqual([])
     })
 
     it('failed: distinct from pending -- the permanent-failure copy, not the spinner copy', async () => {
@@ -723,22 +712,13 @@ describe('PracticeLiveView', () => {
       // start-ticket flow lived there). He now starts right here, inside VELO.
       practicesState.selected = practice()
       bookingsState.bookings = []
-      resolveEntry.mockResolvedValue({ kind: 'host' })
-      joinZoomSdk.mockResolvedValue(HOST_JOIN)
+      resolveEntry.mockResolvedValue(HOST)
       mount()
       await flush()
 
       expect(checkinBtn()).toBeNull()
-      buttonByText('Начать')?.click()
-      await flush()
-      // F4 fix: + the top safe area for the meeting's root (useSafeArea).
-      expect(enterZoomMeeting).toHaveBeenCalledWith(
-        HOST_JOIN,
-        'https://app.test/master/dashboard',
-        {
-          insetTop: '59px',
-        },
-      )
+      await openCall('Начать')
+      expect(callProps.current).toMatchObject({ isHost: true, after: '/master/dashboard' })
       expect(openLink).not.toHaveBeenCalled()
     })
 
@@ -762,345 +742,301 @@ describe('PracticeLiveView', () => {
       mount()
       await flush()
 
-      expect(emptyState()?.textContent).toContain('Вход в Zoom недоступен')
+      expect(emptyState()?.textContent).toContain('Вход недоступен')
       expect(emptyState()?.textContent).toContain('поддержку')
       expect(enterBtn()).toBeNull()
     })
 
-    // FE-197: a practice on meet is entered through our own call screen, never
-    // through the Zoom SDK. The screen itself is covered by e2e/meet-call.spec.ts
-    // and its composables' tests; here it is a double.
-    describe('platform meet', () => {
-      const call = (): HTMLElement | null => document.querySelector('[data-testid="call"]')
-      /** Press the way in and wait for the screen's own chunk. */
-      const openCall = async (label: string): Promise<void> => {
-        buttonByText(label)?.click()
-        await vi.waitFor(() => expect(call()).not.toBeNull())
-      }
-      beforeEach(() => (meetCallProps.current = null))
-
-      it('the button opens the call; the booking is marked only on the way in', async () => {
+    describe('the call screen', () => {
+      it('the booking is marked only on the way in', async () => {
         practicesState.selected = practice()
         bookingsState.bookings = [booking()]
-        resolveEntry.mockResolvedValue({ kind: 'personal', platform: 'meet' })
         mount()
         await flush()
-        await openCall('Войти')
-        expect(meetCallProps.current).toMatchObject({ practiceId: 'p1', isHost: false })
-        expect(joinZoomSdk).not.toHaveBeenCalled()
+        await openCall()
         expect(joinBooking).not.toHaveBeenCalled()
-        await meetCallProps.current?.prepare()
+        await callProps.current?.prepare()
         expect(joinBooking).toHaveBeenCalledTimes(1)
       })
 
-      it('the screen did not load: said so, and the button works again', async () => {
+      it('did not load: said so, and the button works again', async () => {
         practicesState.selected = practice()
         bookingsState.bookings = [booking()]
-        resolveEntry.mockResolvedValue({ kind: 'personal', platform: 'meet' })
         mount()
         await flush()
         callChunk.lost = true
         buttonByText('Войти')?.click()
         await vi.waitFor(() =>
-          expect(toastError).toHaveBeenCalledWith('user.screens.meetCall.end.failed.title'),
+          expect(toastError).toHaveBeenCalledWith(
+            'Не удалось войти на встречу. Попробуйте ещё раз',
+          ),
         )
         await flush()
         expect(call()).toBeNull()
         expect(buttonByText('Войти')?.disabled).toBe(false)
         callChunk.lost = false
-        await openCall('Войти')
+        await openCall()
       })
 
-      it('the host opens it as the host, with no booking to mark', async () => {
+      it('the host has no booking to mark', async () => {
         practicesState.selected = practice()
         bookingsState.bookings = []
-        resolveEntry.mockResolvedValue({ kind: 'host', platform: 'meet' })
+        resolveEntry.mockResolvedValue(HOST)
         mount()
         await flush()
         await openCall('Начать')
-
-        expect(meetCallProps.current).toMatchObject({ isHost: true })
-        await meetCallProps.current?.prepare()
+        await callProps.current?.prepare()
         expect(joinBooking).not.toHaveBeenCalled()
       })
 
       it.each([
-        ['personal', { name: 'user-feedback', params: { practiceId: 'p1' } }],
-        ['host', { name: 'master-dashboard' }],
-      ])('after the call %s goes on to %o', async (kind, target) => {
+        [PERSONAL, 'Войти', { name: 'user-feedback', params: { practiceId: 'p1' } }],
+        [HOST, 'Начать', { name: 'master-dashboard' }],
+      ])('after the call %o goes on', async (entry, label, target) => {
         practicesState.selected = practice()
         bookingsState.bookings = [booking()]
-        resolveEntry.mockResolvedValue({ kind, platform: 'meet' })
+        resolveEntry.mockResolvedValue(entry)
         mount()
         await flush()
-        await openCall(kind === 'host' ? 'Начать' : 'Войти')
-        meetCallProps.current?.onClose(true)
+        await openCall(label)
+        callProps.current?.onClose(true)
         expect(push).toHaveBeenCalledWith(target)
       })
 
       it('closed before the call: back here, with the entry asked anew', async () => {
         practicesState.selected = practice()
         bookingsState.bookings = [booking()]
-        resolveEntry.mockResolvedValue({ kind: 'personal', platform: 'meet' })
         mount()
         await flush()
-        await openCall('Войти')
-        meetCallProps.current?.onClose(false)
+        await openCall()
+        resolveEntry.mockResolvedValue({ kind: 'cancelled' })
+        callProps.current?.onClose(false)
         await flush()
         expect(call()).toBeNull()
         expect(push).not.toHaveBeenCalled()
         expect(resolveEntry).toHaveBeenCalledTimes(2)
+        expect(emptyState()?.textContent).toContain('Практика отменена')
       })
 
-      // FE-505: the session goes on in Zoom. Whom the call screen lets do it
-      // is meetCall/MeetCall.test.ts's business.
-      describe('moved to Zoom', () => {
-        const MOVED = 'user.screens.meetCall.end.moved.title'
-        const ACTION = 'user.screens.meetCall.move.action'
-        const inZoom = (kind: string) => ({ kind, platform: 'zoom', meeting_fallback: true })
-        const onMeet = (kind: string) => ({ kind, platform: 'meet' })
+      it('REPEAT: while it is open the button is held, a second press opens nothing', async () => {
+        practicesState.selected = practice()
+        bookingsState.bookings = [booking()]
+        mount()
+        await flush()
+        await openCall()
+        expect(enterBtn()?.classList.contains('v-btn--loading')).toBe(true)
+        expect(enterBtn()?.disabled).toBe(true)
+        enterBtn()?.click()
+        await flush()
+        expect(loaded).toEqual(['one'])
+      })
+    })
 
-        beforeEach(() => {
-          moveToZoom.mockReset()
-          practicesState.selected = practice()
-          bookingsState.bookings = [booking()]
-          useAuthStore().user = { id: 'master_1' } as UserResponse
-        })
+    // FE-505, BE-422: the practice goes on at the next service. When the call
+    // screen lets do it is its own tests' business.
+    describe('moved to the next service', () => {
+      const MOVED = 'user.screens.practiceMove.moved.title'
+      const ACTION = 'user.screens.practiceMove.action'
+      const moved = (kind: string) => ({
+        kind,
+        connector: kind === 'personal' || kind === 'host' ? 'two' : null,
+        meeting_fallback: true,
+        meeting_generation: 2,
+        meeting_can_move: false,
+      })
 
-        it('by the host from the call: straight into Zoom with the way in the move gave', async () => {
-          resolveEntry.mockResolvedValue(onMeet('host'))
-          joinZoomSdk.mockResolvedValue(HOST_JOIN)
+      beforeEach(() => {
+        practicesState.selected = practice()
+        bookingsState.bookings = [booking()]
+        useAuthStore().user = { id: 'master_1' } as UserResponse
+      })
+
+      it('by the host from the call: straight into the new one with the way in the move gave', async () => {
+        resolveEntry.mockResolvedValue(HOST)
+        mount()
+        await flush()
+        await openCall('Начать')
+        callProps.current?.onMoved(moved('host') as EntryResolveResponse)
+        await vi.waitFor(() => expect(callProps.current).toMatchObject({ generation: 2 }))
+
+        expect(resolveEntry).toHaveBeenCalledOnce()
+        expect(loaded).toEqual(['one', 'two'])
+      })
+
+      it('the person booked follows from the call: asked anew, then into the new one', async () => {
+        resolveEntry.mockResolvedValueOnce(PERSONAL)
+        resolveEntry.mockResolvedValue(moved('personal'))
+        mount()
+        await flush()
+        await openCall()
+        callProps.current?.onMoved(null)
+        await vi.waitFor(() => expect(loaded).toEqual(['one', 'two']))
+      })
+
+      describe('while the way in is asked anew', () => {
+        let answer!: (entry: unknown) => void
+        beforeEach(async () => {
+          resolveEntry.mockResolvedValueOnce(PERSONAL)
+          resolveEntry.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
           mount()
           await flush()
-          await openCall('Начать')
-          meetCallProps.current?.onZoom(inZoom('host') as EntryResolveResponse)
+          await openCall()
+          callProps.current?.onMoved(null)
           await flush()
+        })
 
+        it('the button is held: the call that was left does not open again', async () => {
           expect(call()).toBeNull()
-          expect(resolveEntry).toHaveBeenCalledOnce()
-          expect(enterZoomMeeting).toHaveBeenCalledOnce()
+          expect(enterBtn()?.disabled).toBe(true)
+          enterBtn()?.click()
+          await flush()
+          expect(loaded).toEqual(['one'])
+
+          answer(moved('personal'))
+          await vi.waitFor(() => expect(call()).not.toBeNull())
+          expect(loaded).toEqual(['one', 'two'])
         })
 
-        it('the person booked follows from the call: asked anew, then into Zoom', async () => {
-          resolveEntry.mockResolvedValueOnce(onMeet('personal'))
-          resolveEntry.mockResolvedValue(inZoom('personal'))
-          mount()
-          await flush()
-          await openCall('Войти')
-          meetCallProps.current?.onZoom(null)
-          await flush()
-          await flush()
-
-          expect(call()).toBeNull()
-          expect(enterZoomMeeting).toHaveBeenCalledOnce()
-        })
-
-        describe('while the way in is asked anew', () => {
-          let answer!: (entry: unknown) => void
-          beforeEach(async () => {
-            resolveEntry.mockResolvedValueOnce(onMeet('personal'))
-            resolveEntry.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
-            mount()
-            await flush()
-            await openCall('Войти')
-            meetCallProps.current?.onZoom(null)
-            await flush()
-          })
-
-          it('the button is held: the call that was left does not open again', async () => {
-            expect(call()).toBeNull()
-            expect(enterBtn()?.disabled).toBe(true)
-            enterBtn()?.click()
-            await flush()
-            expect(call()).toBeNull()
-
-            answer(inZoom('personal'))
-            await flush()
-            await flush()
-            expect(call()).toBeNull()
-            expect(enterZoomMeeting).toHaveBeenCalledOnce()
-            await vi.waitFor(() => expect(enterBtn()?.disabled).toBe(false))
-          })
-
-          it('the person left the screen: Zoom is not entered, the booking not marked', async () => {
-            app?.unmount()
-            app = null
-            answer(inZoom('personal'))
-            await flush()
-            expect(joinBooking).not.toHaveBeenCalled()
-            expect(joinZoomSdk).not.toHaveBeenCalled()
-          })
-        })
-
-        it('left while Zoom is asked for its parameters: the page is not taken over', async () => {
-          let params!: (join: unknown) => void
-          joinZoomSdk.mockReturnValue(new Promise((resolve) => (params = resolve)))
-          resolveEntry.mockResolvedValue(onMeet('host'))
-          mount()
-          await flush()
-          await openCall('Начать')
-          meetCallProps.current?.onZoom(inZoom('host') as EntryResolveResponse)
-          await flush()
-          expect(joinZoomSdk).toHaveBeenCalledOnce()
+        it('the person left the screen: nothing is entered, the booking not marked', async () => {
           app?.unmount()
           app = null
-          params(HOST_JOIN)
+          answer(moved('personal'))
           await flush()
-          expect(enterZoomMeeting).not.toHaveBeenCalled()
+          expect(joinBooking).not.toHaveBeenCalled()
+          expect(loaded).toEqual(['one'])
         })
+      })
 
-        it('the way in still says meet, or does not answer: stays here, enters nothing', async () => {
-          resolveEntry.mockResolvedValue(onMeet('personal'))
-          mount()
-          await flush()
-          await openCall('Войти')
-          meetCallProps.current?.onZoom(null)
-          await flush()
-          await openCall('Войти')
-          resolveEntry.mockRejectedValue(new Error('offline'))
-          meetCallProps.current?.onZoom(null)
-          await flush()
+      it('the same meeting still, or no answer: stays here, enters nothing', async () => {
+        mount()
+        await flush()
+        await openCall()
+        callProps.current?.onMoved(null)
+        await flush()
+        await flush()
+        expect(call()).toBeNull()
+        await openCall()
+        resolveEntry.mockRejectedValue(new Error('offline'))
+        callProps.current?.onMoved(null)
+        await flush()
+        await flush()
 
-          expect(call()).toBeNull()
-          expect(joinZoomSdk).not.toHaveBeenCalled()
-        })
+        expect(call()).toBeNull()
+        expect(loaded).toEqual(['one', 'one'])
+      })
 
-        it('opened later: says where the session went, and the same button leads there', async () => {
-          resolveEntry.mockResolvedValue(inZoom('personal'))
-          mount()
-          await flush()
-          expect(text()).toContain(MOVED)
-          buttonByText('Войти')?.click()
-          await flush()
-          expect(enterZoomMeeting).toHaveBeenCalledOnce()
-        })
+      it('opened later: says it moved, and the same button leads there', async () => {
+        resolveEntry.mockResolvedValue(moved('personal'))
+        mount()
+        await flush()
+        expect(text()).toContain(MOVED)
+        await openCall()
+        expect(loaded).toEqual(['two'])
+      })
 
-        it.each([
-          ['a session that was always in Zoom', { kind: 'personal', platform: 'zoom' }],
-          ['somebody not booked', inZoom('guest')],
-          ['a cancelled one', inZoom('cancelled')],
-        ])('%s: no word of it', async (_label, entry) => {
-          resolveEntry.mockResolvedValue(entry)
-          mount()
-          await flush()
-          expect(text()).not.toContain(MOVED)
-        })
+      it.each([
+        ['a practice where it began', PERSONAL],
+        ['somebody not booked', moved('guest')],
+        ['a cancelled one', moved('cancelled')],
+      ])('%s: no word of it', async (_label, entry) => {
+        resolveEntry.mockResolvedValue(entry)
+        mount()
+        await flush()
+        expect(text()).not.toContain(MOVED)
+      })
 
-        it('while Zoom registers the person: asked every five seconds until the way in is there', async () => {
-          vi.useFakeTimers()
-          resolveEntry.mockResolvedValueOnce(inZoom('pending'))
-          resolveEntry.mockRejectedValueOnce(new Error('offline'))
-          resolveEntry.mockResolvedValue(inZoom('personal'))
-          mount()
-          await flush()
-          expect(text()).toContain(MOVED)
-          await vi.advanceTimersByTimeAsync(4_999)
-          expect(resolveEntry).toHaveBeenCalledTimes(1)
-          await vi.advanceTimersByTimeAsync(1)
-          expect(resolveEntry).toHaveBeenCalledTimes(2)
-          await vi.advanceTimersByTimeAsync(5_000)
-          expect(buttonByText('Войти')?.disabled).toBe(false)
-          await vi.advanceTimersByTimeAsync(60_000)
-          expect(resolveEntry).toHaveBeenCalledTimes(3)
-        })
+      it('while the new service registers the person: asked every five seconds until the way in is there', async () => {
+        vi.useFakeTimers()
+        resolveEntry.mockResolvedValueOnce(moved('pending'))
+        resolveEntry.mockRejectedValueOnce(new Error('offline'))
+        resolveEntry.mockResolvedValue(moved('personal'))
+        mount()
+        await flush()
+        expect(text()).toContain(MOVED)
+        await vi.advanceTimersByTimeAsync(4_999)
+        expect(resolveEntry).toHaveBeenCalledTimes(1)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(resolveEntry).toHaveBeenCalledTimes(2)
+        await vi.advanceTimersByTimeAsync(5_000)
+        expect(buttonByText('Войти')?.disabled).toBe(false)
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(resolveEntry).toHaveBeenCalledTimes(3)
+      })
 
-        it('left while it registers: asked no more', async () => {
-          vi.useFakeTimers()
-          resolveEntry.mockResolvedValue(inZoom('pending'))
-          mount()
-          await flush()
-          app?.unmount()
-          app = null
-          await vi.advanceTimersByTimeAsync(60_000)
-          expect(resolveEntry).toHaveBeenCalledTimes(1)
-        })
+      it('left while it registers: asked no more', async () => {
+        vi.useFakeTimers()
+        resolveEntry.mockResolvedValue(moved('pending'))
+        mount()
+        await flush()
+        app?.unmount()
+        app = null
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(resolveEntry).toHaveBeenCalledTimes(1)
+      })
 
-        it('left in the middle of the question: a failed answer starts no new one', async () => {
-          vi.useFakeTimers()
-          resolveEntry.mockResolvedValueOnce(inZoom('pending'))
-          let fail!: (e: Error) => void
-          resolveEntry.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)))
-          mount()
-          await flush()
-          await vi.advanceTimersByTimeAsync(5_000)
-          app?.unmount()
-          app = null
-          fail(new Error('offline'))
-          await vi.advanceTimersByTimeAsync(60_000)
-          expect(resolveEntry).toHaveBeenCalledTimes(2)
-        })
+      it('left in the middle of the question: a failed answer starts no new one', async () => {
+        vi.useFakeTimers()
+        resolveEntry.mockResolvedValueOnce(moved('pending'))
+        let fail!: (e: Error) => void
+        resolveEntry.mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)))
+        mount()
+        await flush()
+        await vi.advanceTimersByTimeAsync(5_000)
+        app?.unmount()
+        app = null
+        fail(new Error('offline'))
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(resolveEntry).toHaveBeenCalledTimes(2)
+      })
 
-        it('pending on meet is not asked about over and over', async () => {
-          vi.useFakeTimers()
-          resolveEntry.mockResolvedValue(onMeet('pending'))
-          mount()
-          await flush()
-          await vi.advanceTimersByTimeAsync(60_000)
-          expect(resolveEntry).toHaveBeenCalledTimes(1)
-        })
+      it('pending where it began is not asked about over and over', async () => {
+        vi.useFakeTimers()
+        resolveEntry.mockResolvedValue({ kind: 'pending', meeting_generation: 1 })
+        mount()
+        await flush()
+        await vi.advanceTimersByTimeAsync(60_000)
+        expect(resolveEntry).toHaveBeenCalledTimes(1)
+      })
 
-        it('the call did not open: the master moves it here, the start is then in Zoom', async () => {
-          resolveEntry.mockResolvedValue(onMeet('host'))
-          moveToZoom.mockResolvedValue(inZoom('host'))
-          joinZoomSdk.mockResolvedValue(HOST_JOIN)
-          mount()
-          await flush()
-          expect(buttonByText(ACTION)).toBeUndefined()
+      it('the call did not open: the master moves it here, the start is then in the new one', async () => {
+        resolveEntry.mockResolvedValue(HOST)
+        moveMeeting.mockResolvedValue(moved('host'))
+        mount()
+        await flush()
+        expect(buttonByText(ACTION)).toBeUndefined()
 
-          useMeetOutageStore().remember('p1')
-          await flush()
-          buttonByText(ACTION)?.click()
-          await flush()
-          document
-            .querySelector<HTMLElement>('[data-testid="move-to-zoom"] button:last-of-type')
-            ?.click()
-          await flush()
-          await flush()
+        useCallOutageStore().remember('p1')
+        await flush()
+        buttonByText(ACTION)?.click()
+        await flush()
+        document
+          .querySelector<HTMLElement>('[data-testid="move-meeting"] button:last-of-type')
+          ?.click()
+        await flush()
+        await flush()
 
-          expect(moveToZoom).toHaveBeenCalledExactlyOnceWith('p1')
-          expect(buttonByText(ACTION)).toBeUndefined()
-          expect(enterZoomMeeting).not.toHaveBeenCalled()
-          buttonByText('Начать')?.click()
-          await flush()
-          expect(enterZoomMeeting).toHaveBeenCalledOnce()
-        })
+        expect(moveMeeting).toHaveBeenCalledExactlyOnceWith('p1', 1)
+        expect(buttonByText(ACTION)).toBeUndefined()
+        expect(loaded).toEqual([])
+        await openCall('Начать')
+        expect(loaded).toEqual(['two'])
+      })
 
-        it.each([
-          ['the meeting was never made', 'failed', 'master_1', true],
-          ['the server says it is unavailable', 'unavailable', 'master_1', true],
-          ['the same for a person booked', 'unavailable', 'user_1', false],
-        ])('%s: move offered = %s for %s', async (_label, kind, userId, offered) => {
+      it.each([
+        ['its service is not connected any more', 'unavailable', 'master_1', true, true],
+        ['the same with nowhere to go', 'unavailable', 'master_1', false, false],
+        ['the same for a person booked', 'unavailable', 'user_1', true, false],
+        ['the meeting was never made -- it is asked for again', 'failed', 'master_1', true, false],
+      ])(
+        '%s: %s for %s, a service further: %s -> offered: %s',
+        async (_l, kind, userId, can, offered) => {
           useAuthStore().user = { id: userId } as UserResponse
-          resolveEntry.mockResolvedValue(onMeet(kind))
+          resolveEntry.mockResolvedValue({ kind, meeting_generation: 1, meeting_can_move: can })
           mount()
           await flush()
           expect(buttonByText(ACTION) !== undefined).toBe(offered)
-        })
-
-        it('zoom option off (FE-163): no move', async () => {
-          applyInstanceConfig({ options: { zoom: 'false' } })
-          onTestFinished(() => applyInstanceConfig(null))
-          resolveEntry.mockResolvedValue(onMeet('unavailable'))
-          mount()
-          await flush()
-          expect(buttonByText(ACTION)).toBeUndefined()
-        })
-      })
-
-      // The words of a meet practice live in the brand packages; in a unit
-      // test their keys stand in for them.
-      it.each([
-        ['guest', 'user.screens.meetCall.entry.notBookedHint'],
-        ['unavailable', 'user.screens.meetCall.entry.unavailableText'],
-      ])('%s: explained without a word about Zoom', async (kind, key) => {
-        practicesState.selected = practice()
-        bookingsState.bookings = []
-        resolveEntry.mockResolvedValue({ kind, platform: 'meet' })
-        mount()
-        await flush()
-        expect(emptyState()?.textContent).toContain(key)
-        expect(emptyState()?.textContent).not.toContain('Zoom')
-      })
+        },
+      )
     })
 
     it('the resolve call 404s (a well-formed deep link naming a deleted practice): an honest error, NEVER an empty screen', async () => {
@@ -1124,7 +1060,7 @@ describe('PracticeLiveView', () => {
       expect(emptyState()?.textContent).toContain('Ошибка загрузки')
       expect(emptyState()?.textContent).not.toContain('Практика не найдена')
 
-      resolveEntry.mockResolvedValue({ kind: 'personal' })
+      resolveEntry.mockResolvedValue(PERSONAL)
       buttonByText('Повторить')?.click()
       await flush()
 
@@ -1142,7 +1078,7 @@ describe('PracticeLiveView', () => {
 
   // ===========================================================================
   describe('join flow', () => {
-    it('a fresh booking (never joined): calls joinBooking, then haptic + the SDK entry (F4: was openLink)', async () => {
+    it('a fresh booking (never joined): the way in marks it', async () => {
       practicesState.selected = practice()
       bookingsState.bookings = [booking({ id: 'b1', joined_at: null })]
       joinBooking.mockResolvedValue({ id: 'b1' })
@@ -1150,88 +1086,55 @@ describe('PracticeLiveView', () => {
       // T-35: the button is disabled until the server's resolution arrives --
       // it can no longer be pressed on a screen that has not been told what
       // entry (if any) this person gets.
+      expect(enterBtn()?.disabled ?? true).toBe(true)
       await flush()
 
-      enterBtn()?.click()
-      await flush()
+      await openCall()
+      await callProps.current?.prepare()
 
       expect(joinBooking).toHaveBeenCalledWith('b1')
       expect(toastError).not.toHaveBeenCalled()
-      expect(hapticFeedback).toHaveBeenCalledWith('medium')
-      expect(joinBooking.mock.invocationCallOrder[0]).toBeLessThan(
-        joinZoomSdk.mock.invocationCallOrder[0] ?? 0,
-      )
-      expect(enterZoomMeeting).toHaveBeenCalledTimes(1)
       expect(openLink).not.toHaveBeenCalled()
     })
 
-    it('shows the loading state on Войти while the join call is pending', async () => {
-      practicesState.selected = practice()
-      bookingsState.bookings = [booking({ id: 'b1', joined_at: null })]
-      joinBooking.mockReturnValue(new Promise(() => {})) // never resolves
-      mount()
-      // T-35: the button is disabled until the server's resolution arrives --
-      // it can no longer be pressed on a screen that has not been told what
-      // entry (if any) this person gets.
-      await flush()
-
-      enterBtn()?.click()
-      await flush()
-
-      expect(enterBtn()?.classList.contains('v-btn--loading')).toBe(true)
-      expect(enterBtn()?.disabled).toBe(true)
-    })
-
-    it('an ALREADY-joined booking (joined_at already set): skips calling joinBooking and enters Zoom directly', async () => {
+    it('an ALREADY-joined booking (joined_at already set): nothing is marked twice', async () => {
       practicesState.selected = practice()
       bookingsState.bookings = [booking({ id: 'b1', joined_at: '2026-07-20T09:00:00Z' })]
       mount()
-      // T-35: the button is disabled until the server's resolution arrives --
-      // it can no longer be pressed on a screen that has not been told what
-      // entry (if any) this person gets.
       await flush()
 
-      enterBtn()?.click()
-      await flush()
+      await openCall()
+      await callProps.current?.prepare()
 
       expect(joinBooking).not.toHaveBeenCalled()
-      expect(enterZoomMeeting).toHaveBeenCalledTimes(1)
     })
 
-    it('the documented 409 "already joined" case (keyed on the machine status, FE-78.2): toast is suppressed, Zoom is still entered', async () => {
+    it('the documented 409 "already joined" case (keyed on the machine status, FE-78.2): toast is suppressed, the way in goes on', async () => {
       practicesState.selected = practice()
       bookingsState.bookings = [booking({ id: 'b1', joined_at: null })]
       joinBooking.mockRejectedValue(new ApiResponseError(409, 'Already joined', 'already_joined'))
       mount()
-      // T-35: the button is disabled until the server's resolution arrives --
-      // it can no longer be pressed on a screen that has not been told what
-      // entry (if any) this person gets.
       await flush()
 
-      enterBtn()?.click()
-      await flush()
+      await openCall()
+      await callProps.current?.prepare()
 
       expect(toastError).not.toHaveBeenCalled()
-      expect(enterZoomMeeting).toHaveBeenCalledTimes(1)
     })
 
-    it('a REAL join failure (non-409) still toasts; Zoom is still entered -- FE-78.2 scoped the fix to the toast gate only', async () => {
+    it('a REAL join failure (non-409) still toasts; the way in goes on -- FE-78.2 scoped the fix to the toast gate only', async () => {
       practicesState.selected = practice()
       bookingsState.bookings = [booking({ id: 'b1', joined_at: null })]
       // An unmapped code: the screen words it with its own fallback (ADR:
       // the screen turns the raw error into text).
       joinBooking.mockRejectedValue(new ApiResponseError(400, 'Practice is full', 'join_failed'))
       mount()
-      // T-35: the button is disabled until the server's resolution arrives --
-      // it can no longer be pressed on a screen that has not been told what
-      // entry (if any) this person gets.
       await flush()
 
-      enterBtn()?.click()
-      await flush()
+      await openCall()
+      await callProps.current?.prepare()
 
       expect(toastError).toHaveBeenCalledWith('Не удалось войти в практику')
-      expect(enterZoomMeeting).toHaveBeenCalledTimes(1)
     })
   })
 
@@ -1264,13 +1167,13 @@ describe('PracticeLiveView', () => {
       mount()
       await flush()
 
-      enterBtn()?.click()
+      await openCall()
+      const ready = callProps.current?.prepare()
       await flush()
-      expect(enterZoomMeeting).not.toHaveBeenCalled()
+      expect(joinBooking).not.toHaveBeenCalled()
 
       answer()
-
-      await vi.waitFor(() => expect(enterZoomMeeting).toHaveBeenCalledTimes(1))
+      await ready
       expect(joinBooking).toHaveBeenCalledWith('b_old')
     })
 
@@ -1281,18 +1184,17 @@ describe('PracticeLiveView', () => {
       mount()
       await flush()
 
-      enterBtn()?.click()
-      await flush()
+      await openCall()
+      await callProps.current?.prepare()
 
       expect(joinBooking).not.toHaveBeenCalled()
       expect(toastError).toHaveBeenCalledWith('Не удалось войти в практику')
-      expect(enterZoomMeeting).toHaveBeenCalledTimes(1)
     })
 
     it('the master zone requests no further pages', async () => {
       routeState.name = 'master-practice-live'
       practicesState.selected = practice()
-      resolveEntry.mockResolvedValue({ kind: 'host' })
+      resolveEntry.mockResolvedValue(HOST)
       bookingPages.hasMore = true
       mount()
       await flush()
@@ -1346,96 +1248,12 @@ describe('PracticeLiveView', () => {
     })
   })
   // ===========================================================================
-  // Standalone F4: entering through the Meeting SDK -- the refusals, the SDK
-  // failing, the camera hint, the master zone, leaving while inside.
-  describe('F4: Zoom inside the app', () => {
-    it('zoom_sdk_not_configured: the screen SAYS so instead of a button that cannot work', async () => {
-      practicesState.selected = practice()
-      bookingsState.bookings = [booking({ joined_at: '2026-07-20T10:00:00Z' })]
-      joinZoomSdk.mockRejectedValue(
-        new ApiResponseError(409, 'not configured', 'zoom_sdk_not_configured'),
-      )
-      mount()
-      await flush()
-
-      enterBtn()?.click()
-      await flush()
-      await flush()
-
-      expect(emptyState()?.textContent).toContain('Zoom внутри приложения не настроен')
-      expect(buttonByText('Войти')).toBeUndefined()
-      expect(enterZoomMeeting).not.toHaveBeenCalled()
-    })
-
-    it('zoom_entry_not_joinable: the state changed under us -- re-resolve and show the new one', async () => {
-      practicesState.selected = practice()
-      bookingsState.bookings = [booking({ joined_at: '2026-07-20T10:00:00Z' })]
-      joinZoomSdk.mockRejectedValue(
-        new ApiResponseError(409, 'not joinable', 'zoom_entry_not_joinable'),
-      )
-      mount()
-      await flush()
-      resolveEntry.mockResolvedValue({ kind: 'cancelled' })
-
-      enterBtn()?.click()
-      await flush()
-      await flush()
-
-      expect(resolveEntry).toHaveBeenCalledTimes(2)
-      expect(toastInfo).toHaveBeenCalledWith('Состояние практики изменилось')
-      expect(emptyState()?.textContent).toContain('Практика отменена')
-      expect(enterZoomMeeting).not.toHaveBeenCalled()
-    })
-
-    it('Zoom did not answer (502 zoom_unavailable): its phrase, the button is usable again', async () => {
-      practicesState.selected = practice()
-      bookingsState.bookings = [booking({ joined_at: '2026-07-20T10:00:00Z' })]
-      joinZoomSdk.mockRejectedValue(new ApiResponseError(502, 'zoom down', 'zoom_unavailable'))
-      mount()
-      await flush()
-
-      enterBtn()?.click()
-      await flush()
-      await flush()
-
-      expect(toastError).toHaveBeenCalledWith('Zoom не ответил. Попробуйте ещё раз через минуту')
-      expect(enterBtn()?.disabled).toBe(false)
-      expect(enterZoomMeeting).not.toHaveBeenCalled()
-    })
-
-    it('the SDK itself fails to load or join: an honest toast, never a silent stall', async () => {
-      practicesState.selected = practice()
-      bookingsState.bookings = [booking({ joined_at: '2026-07-20T10:00:00Z' })]
-      enterZoomMeeting.mockRejectedValue(new Error('Zoom SDK load failed'))
-      mount()
-      await flush()
-
-      enterBtn()?.click()
-      await flush()
-      await flush()
-
-      expect(toastError).toHaveBeenCalledWith('Не удалось открыть Zoom. Попробуйте ещё раз')
-      expect(enterBtn()?.disabled).toBe(false)
-    })
-
-    it('REPEAT: a second press while the first is in flight asks the server once', async () => {
-      practicesState.selected = practice()
-      bookingsState.bookings = [booking({ joined_at: '2026-07-20T10:00:00Z' })]
-      joinZoomSdk.mockReturnValue(new Promise(() => {}))
-      mount()
-      await flush()
-
-      enterBtn()?.click()
-      enterBtn()?.click()
-      await flush()
-
-      expect(joinZoomSdk).toHaveBeenCalledTimes(1)
-    })
-
+  // Standalone F4: the call runs inside VELO -- the camera hint, the master zone.
+  describe('F4: the call inside the app', () => {
     it('camera hint: shown where the host app blocks the camera and an entry is on screen', async () => {
       platformFlags.cameraBlocked = true
       practicesState.selected = practice()
-      resolveEntry.mockResolvedValue({ kind: 'personal' })
+      resolveEntry.mockResolvedValue(PERSONAL)
       mount()
       await flush()
 
@@ -1445,7 +1263,7 @@ describe('PracticeLiveView', () => {
     it('camera hint: the host too -- the master needs the camera most', async () => {
       platformFlags.cameraBlocked = true
       practicesState.selected = practice()
-      resolveEntry.mockResolvedValue({ kind: 'host' })
+      resolveEntry.mockResolvedValue(HOST)
       mount()
       await flush()
 
@@ -1454,7 +1272,7 @@ describe('PracticeLiveView', () => {
 
     it('camera hint: NOT shown where the camera works, nor where there is no entry at all', async () => {
       platformFlags.cameraBlocked = false
-      resolveEntry.mockResolvedValue({ kind: 'personal' })
+      resolveEntry.mockResolvedValue(PERSONAL)
       mount()
       await flush()
       expect(text()).not.toContain('Чтобы включить камеру')
@@ -1471,7 +1289,7 @@ describe('PracticeLiveView', () => {
     it('master zone: back goes to the master dashboard, and no student actions are shown', async () => {
       routeState.name = 'master-practice-live'
       practicesState.selected = practice()
-      resolveEntry.mockResolvedValue({ kind: 'host' })
+      resolveEntry.mockResolvedValue(HOST)
       mount()
       await flush()
 
@@ -1484,63 +1302,12 @@ describe('PracticeLiveView', () => {
       routeState.name = 'master-practice-live'
       practicesState.selected = practice()
       bookingsState.bookings = [booking()]
-      resolveEntry.mockResolvedValue({ kind: 'personal' })
+      resolveEntry.mockResolvedValue(PERSONAL)
       mount()
       await flush()
 
       expect(buttonByText('Войти')).toBeDefined()
       expect(checkinBtn()).toBeNull()
-    })
-
-    // F4 fix (iPhone): the meeting's root keeps the SAME top safe area as our
-    // screens (useSafeArea) and follows it while the meeting is on.
-    it('a changed top inset follows into the meeting -- and only while there is one', async () => {
-      practicesState.selected = practice()
-      bookingsState.bookings = [booking({ joined_at: '2026-07-20T10:00:00Z' })]
-      mount()
-      await flush()
-
-      safeTop.value = '61px' // before entering: nothing to follow
-      await flush()
-      expect(setZoomInsetTop).not.toHaveBeenCalled()
-
-      enterBtn()?.click()
-      await flush()
-      await flush()
-      safeTop.value = '70px'
-      await flush()
-
-      expect(setZoomInsetTop).toHaveBeenCalledWith('70px')
-    })
-
-    it('after a failed entry the inset is no longer followed', async () => {
-      practicesState.selected = practice()
-      bookingsState.bookings = [booking({ joined_at: '2026-07-20T10:00:00Z' })]
-      enterZoomMeeting.mockRejectedValue(new Error('Zoom SDK init failed'))
-      mount()
-      await flush()
-
-      enterBtn()?.click()
-      await flush()
-      await flush()
-      safeTop.value = '70px'
-      await flush()
-
-      expect(setZoomInsetTop).not.toHaveBeenCalled()
-    })
-
-    it('leaving the screen while INSIDE the meeting leaves the meeting instead (its leaveUrl reloads the app)', async () => {
-      mount()
-      await flush()
-      expect(leaveGuard).not.toBeNull()
-
-      sdkState.loaded = false
-      expect(leaveGuard?.()).toBe(true)
-      expect(leaveZoomMeeting).not.toHaveBeenCalled()
-
-      sdkState.loaded = true
-      expect(leaveGuard?.()).toBe(false)
-      expect(leaveZoomMeeting).toHaveBeenCalledTimes(1)
     })
   })
 })

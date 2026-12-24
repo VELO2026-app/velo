@@ -6,10 +6,8 @@
     from the feed, when the attendance was decided;
   - `meet_events` -- meet's feed as it came, one row per event_id;
   - `meet_feed_cursor` -- the feed's bookmark, one row;
-  - `bookings.zoom_minutes_present` -> `bookings.minutes_present`: the minutes
-    a person was present, by Zoom's report or by meet's feed
-    (`attendance_decided_via` says which -- 'meet_feed' is new; the column
-    is plain text, no constraint to widen).
+  - `bookings.minutes_present`: the minutes a person was present
+    (`attendance_decided_via` says by what).
 
 The tables start empty: a practice gets its meeting of meet at publication
 from the rollout on, with the option `meet` on -- no data migration.
@@ -130,15 +128,11 @@ def upgrade() -> None:
         sa.CheckConstraint("id = 1", name="ck_meet_feed_cursor_one"),
     )
 
-    op.alter_column(
-        "bookings", "zoom_minutes_present", new_column_name="minutes_present"
-    )
+    op.add_column("bookings", sa.Column("minutes_present", sa.Integer(), nullable=True))
 
 
 def downgrade() -> None:
-    op.alter_column(
-        "bookings", "minutes_present", new_column_name="zoom_minutes_present"
-    )
+    op.drop_column("bookings", "minutes_present")
     op.drop_table("meet_feed_cursor")
     op.drop_index("ix_meet_events_meeting_id", table_name="meet_events")
     op.drop_table("meet_events")

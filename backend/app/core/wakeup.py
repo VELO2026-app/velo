@@ -6,7 +6,7 @@
 # A worker of the lifespan (main.py) sleeps between its cycles, longer and
 # longer while it finds nothing (up to its ceiling, minutes). An act that
 # gives it work -- a published practice whose meeting waits for its
-# creation, a session handed to Zoom whose registrants wait for theirs --
+# creation, a booking whose person is to be registered with the service --
 # would wait that long. So the act marks its session (wake_after_commit),
 # and when the session's transaction COMMITS the sleeping workers of that
 # name in THIS process wake at once; a rollback wakes nobody (the work is
@@ -33,9 +33,8 @@ from sqlalchemy.orm import Session
 
 _WAKE_KEY = "wake_after_commit"
 
-# The worker names: the lifecycle worker of meet, the retry poller of Zoom.
-MEET = "meet_lifecycle"
-ZOOM = "zoom_retry"
+# The worker names: the one of the meetings' life (stream/lifecycle.py).
+STREAM = "meeting_worker"
 
 _alarms: dict[str, set["Alarm"]] = defaultdict(set)
 

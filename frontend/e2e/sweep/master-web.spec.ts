@@ -59,7 +59,7 @@ const NO_EMAIL_LOGIN = {
   options: {
     payments: 'true',
     schools: 'true',
-    zoom: 'true',
+    stream: 'true',
     telegram: 'true',
     llm: 'true',
     login_email: 'false',

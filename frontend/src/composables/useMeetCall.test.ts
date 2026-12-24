@@ -2,7 +2,7 @@
 // VELO Frontend -- useMeetCall: the life of a meet call (FE-197)
 // =============================================================================
 //
-// The server (enterMeet) and one session of the conference (joinMeet) are
+// The server (enterMeeting) and one session of the conference (joinMeet) are
 // doubles; what is proven here is what the call does next after each of their
 // answers, on fake timers: the five-second knock, the ninety seconds of "being
 // created", the spread of reconnections under the server's limit of six
@@ -16,10 +16,10 @@ import type { MeetPerson, MeetSessionEvents } from '@/platform/meet-call'
 import { MeetUnavailableError } from '@/platform/meet-lib'
 import type { MeetCall } from '@/composables/useMeetCall'
 
-const enterMeet = vi.fn()
+const enterMeeting = vi.fn()
 const resolveEntry = vi.fn()
 vi.mock('@/api/practices', () => ({
-  enterMeet: (...args: unknown[]) => enterMeet(...args),
+  enterMeeting: (...args: unknown[]) => enterMeeting(...args),
   resolveEntry: (...args: unknown[]) => resolveEntry(...args),
 }))
 
@@ -68,6 +68,9 @@ function refusal(
   return error
 }
 
+/** The server's answer: the connector and what its screen needs. */
+const ENTRY = { connector: 'meet', data: { token: 'secret' } }
+
 const person = (id: string, over: Partial<MeetPerson> = {}): MeetPerson => ({
   id,
   name: id,
@@ -88,8 +91,8 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.setSystemTime(new Date('2026-12-23T10:00:00Z'))
   sessions.length = 0
-  enterMeet.mockReset().mockResolvedValue({ token: 'secret' })
-  resolveEntry.mockReset().mockResolvedValue({ kind: 'personal', platform: 'meet' })
+  enterMeeting.mockReset().mockResolvedValue(ENTRY)
+  resolveEntry.mockReset().mockResolvedValue({ kind: 'personal', meeting_generation: 1 })
   joinMeet
     .mockReset()
     .mockImplementation(
@@ -112,6 +115,7 @@ beforeEach(() => {
   scope.run(() => {
     call = useMeetCall({
       practiceId: 'p1',
+      generation: 1,
       isHost: false,
       name: () => 'Vera',
       tracks: () => ['mic' as never],
@@ -130,7 +134,7 @@ describe('entering', () => {
     call.enter()
     expect(call.phase.value).toBe('connecting')
     await settle()
-    expect(enterMeet).toHaveBeenCalledWith('p1')
+    expect(enterMeeting).toHaveBeenCalledWith('p1')
     expect(joinMeet.mock.calls[0]?.[0]).toEqual({ token: 'secret' })
     expect(last().tracks).toEqual(['mic'])
     last().events.joined()
@@ -139,11 +143,11 @@ describe('entering', () => {
   })
 
   it.each([
-    ['meet_closed', 'ended'],
-    ['meet_full', 'full'],
+    ['meeting_closed', 'ended'],
+    ['meeting_full', 'full'],
     ['entry_not_joinable', 'changed'],
   ])('the server says %s: %s, and no session is opened', async (code, phase) => {
-    enterMeet.mockImplementation(() => Promise.reject(refusal(code)))
+    enterMeeting.mockImplementation(() => Promise.reject(refusal(code)))
     call.enter()
     await settle()
     expect(call.phase.value).toBe(phase)
@@ -156,21 +160,23 @@ describe('entering', () => {
     [500, 'unknown', 'failed'],
     [404, 'not_found', 'changed'],
   ])('%i %s before the call: %s, and it is not retried by itself', async (status, code, phase) => {
-    enterMeet.mockImplementation(() => Promise.reject(refusal(code, {}, status)))
+    enterMeeting.mockImplementation(() => Promise.reject(refusal(code, {}, status)))
     call.enter()
     await settle()
     expect(call.phase.value).toBe(phase)
     await wait(120_000)
-    expect(enterMeet).toHaveBeenCalledTimes(1)
+    expect(enterMeeting).toHaveBeenCalledTimes(1)
   })
 
   it('too early and left: does not enter behind the person', async () => {
-    enterMeet.mockRejectedValueOnce(refusal('meet_too_early', { opens_at: '2026-12-23T10:01:00Z' }))
+    enterMeeting.mockRejectedValueOnce(
+      refusal('meeting_too_early', { opens_at: '2026-12-23T10:01:00Z' }),
+    )
     call.enter()
     await settle()
     call.leave()
     await wait(120_000)
-    expect(enterMeet).toHaveBeenCalledTimes(1)
+    expect(enterMeeting).toHaveBeenCalledTimes(1)
   })
 
   it('a browser without calls is told so; a chunk that did not load is a failure', async () => {
@@ -198,16 +204,16 @@ describe('entering', () => {
     expect(call.phase.value).toBe('failed')
     call.enter()
     await settle()
-    expect(enterMeet).toHaveBeenCalledTimes(2)
+    expect(enterMeeting).toHaveBeenCalledTimes(2)
     expect(sessions).toHaveLength(2)
   })
 
   it('left while the server was answering: the late session is not opened', async () => {
     let answer: (value: unknown) => void = () => undefined
-    enterMeet.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    enterMeeting.mockReturnValue(new Promise((resolve) => (answer = resolve)))
     call.enter()
     call.leave()
-    answer({ token: 'secret' })
+    answer(ENTRY)
     await settle()
     expect(joinMeet).not.toHaveBeenCalled()
     expect(call.phase.value).toBe('idle')
@@ -229,7 +235,7 @@ describe('waiting for the host', () => {
     expect(call.phase.value).toBe('inCall')
     await wait(60_000)
     expect(last().join).toHaveBeenCalledTimes(3)
-    expect(enterMeet).toHaveBeenCalledTimes(1)
+    expect(enterMeeting).toHaveBeenCalledTimes(1)
   })
 
   it('a connection lost while waiting is restored, not failed', async () => {
@@ -239,7 +245,7 @@ describe('waiting for the host', () => {
     last().events.lost()
     expect(call.phase.value).toBe('reconnecting')
     await wait(0)
-    expect(enterMeet).toHaveBeenCalledTimes(2)
+    expect(enterMeeting).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -252,12 +258,12 @@ describe("a reservation refused with '409'", () => {
   }
 
   it.each([
-    ['meet_closed', 'ended'],
-    ['meet_too_early', 'tooEarly'],
-    ['meet_full', 'full'],
+    ['meeting_closed', 'ended'],
+    ['meeting_too_early', 'tooEarly'],
+    ['meeting_full', 'full'],
   ])('the server, asked once, says %s: %s', async (code, phase) => {
-    enterMeet
-      .mockResolvedValueOnce({ token: 'secret' })
+    enterMeeting
+      .mockResolvedValueOnce(ENTRY)
       .mockRejectedValueOnce(refusal(code, { opens_at: '2026-12-23T11:00:00Z' }))
     await refused()
     expect(call.phase.value).toBe(phase)
@@ -266,13 +272,13 @@ describe("a reservation refused with '409'", () => {
 
   it('the server still gives an entry: knocks every five seconds and asks it no more', async () => {
     await refused()
-    expect(enterMeet).toHaveBeenCalledTimes(2)
+    expect(enterMeeting).toHaveBeenCalledTimes(2)
     await wait(5_000)
     expect(last().join).toHaveBeenCalledTimes(1)
     last().events.refused('409')
     await wait(5_000)
     expect(last().join).toHaveBeenCalledTimes(2)
-    expect(enterMeet).toHaveBeenCalledTimes(2)
+    expect(enterMeeting).toHaveBeenCalledTimes(2)
     last().events.joined()
     expect(call.phase.value).toBe('inCall')
   })
@@ -290,8 +296,8 @@ describe("a reservation refused with '409'", () => {
   })
 
   it('an unreachable server says nothing about the meeting: the knocking goes on', async () => {
-    enterMeet
-      .mockResolvedValueOnce({ token: 'secret' })
+    enterMeeting
+      .mockResolvedValueOnce(ENTRY)
       .mockRejectedValueOnce(refusal('rate_limited', {}, 429))
     await refused()
     expect(call.phase.value).toBe('connecting')
@@ -323,13 +329,13 @@ describe('reconnecting', () => {
 
   it('spends no more than six entries a minute, then tries every half a minute for ten', async () => {
     await entered()
-    enterMeet.mockImplementation(() => Promise.reject(new Error('network')))
+    enterMeeting.mockImplementation(() => Promise.reject(new Error('network')))
     last().events.lost()
     await wait(60_000)
     expect(call.phase.value).toBe('reconnecting')
-    expect(enterMeet).toHaveBeenCalledTimes(6)
+    expect(enterMeeting).toHaveBeenCalledTimes(6)
     await wait(30_000)
-    expect(enterMeet).toHaveBeenCalledTimes(7)
+    expect(enterMeeting).toHaveBeenCalledTimes(7)
     await wait(510_000)
     expect(call.phase.value).toBe('reconnecting')
     await wait(30_000)
@@ -340,7 +346,7 @@ describe('reconnecting', () => {
     call.enter()
     await settle()
     last().events.waitingForHost()
-    enterMeet.mockImplementation(() => Promise.reject(new Error('network')))
+    enterMeeting.mockImplementation(() => Promise.reject(new Error('network')))
     last().events.lost()
     await wait(60_000)
     expect(call.phase.value).toBe('failed')
@@ -351,20 +357,20 @@ describe('reconnecting', () => {
     await entered()
     const limited = refusal('rate_limited', {}, 429)
     limited.retryAfterSeconds = 40
-    enterMeet.mockRejectedValueOnce(limited)
+    enterMeeting.mockRejectedValueOnce(limited)
     last().events.lost()
     await settle()
-    expect(enterMeet).toHaveBeenCalledTimes(2)
+    expect(enterMeeting).toHaveBeenCalledTimes(2)
     await wait(39_000)
-    expect(enterMeet).toHaveBeenCalledTimes(2)
+    expect(enterMeeting).toHaveBeenCalledTimes(2)
     await wait(1_000)
-    expect(enterMeet).toHaveBeenCalledTimes(3)
+    expect(enterMeeting).toHaveBeenCalledTimes(3)
     expect(call.phase.value).toBe('reconnecting')
   })
 
   it('the meeting closed meanwhile: over, not a failure', async () => {
     await entered()
-    enterMeet.mockImplementation(() => Promise.reject(refusal('meet_closed')))
+    enterMeeting.mockImplementation(() => Promise.reject(refusal('meeting_closed')))
     last().events.lost()
     await settle()
     expect(call.phase.value).toBe('ended')
@@ -388,11 +394,11 @@ describe('reconnecting', () => {
     last().events.lost()
     await wait(120_000)
     expect(call.phase.value).toBe('reconnecting')
-    expect(enterMeet).toHaveBeenCalledTimes(1)
+    expect(enterMeeting).toHaveBeenCalledTimes(1)
     online.mockReturnValue(true)
     window.dispatchEvent(new Event('online'))
     await settle()
-    expect(enterMeet).toHaveBeenCalledTimes(2)
+    expect(enterMeeting).toHaveBeenCalledTimes(2)
   })
 
   it('an event of the old session changes nothing', async () => {
@@ -417,7 +423,7 @@ describe('the end', () => {
     last().events.removed()
     expect(call.phase.value).toBe('removed')
     await wait(120_000)
-    expect(enterMeet).toHaveBeenCalledTimes(2)
+    expect(enterMeeting).toHaveBeenCalledTimes(2)
   })
 
   it('ending for everybody succeeds when the meeting is really over', async () => {
@@ -493,6 +499,7 @@ it('a camera opened while the session was being made is brought in after it', as
   scope.run(() => {
     call = useMeetCall({
       practiceId: 'p1',
+      generation: 1,
       isHost: false,
       name: () => 'Vera',
       tracks: () => tracks,
@@ -512,13 +519,13 @@ it('a camera opened while the session was being made is brought in after it', as
 it('calls cannot be made here: said so without spending an entry', () => {
   call.giveUp('unsupported')
   expect(call.phase.value).toBe('unsupported')
-  expect(enterMeet).not.toHaveBeenCalled()
+  expect(enterMeeting).not.toHaveBeenCalled()
 })
 
 describe('too early', () => {
   async function early(opensAt: string): Promise<void> {
     vi.setSystemTime(new Date('2026-12-23T10:00:00Z'))
-    enterMeet.mockRejectedValueOnce(refusal('meet_too_early', { opens_at: opensAt }))
+    enterMeeting.mockRejectedValueOnce(refusal('meeting_too_early', { opens_at: opensAt }))
     call.enter()
     await settle()
     expect(call.phase.value).toBe('tooEarly')
@@ -531,7 +538,7 @@ describe('too early', () => {
     await wait(60_000)
     expect(call.phase.value).toBe('idle')
     await wait(10 * 60_000)
-    expect(enterMeet).toHaveBeenCalledTimes(1)
+    expect(enterMeeting).toHaveBeenCalledTimes(1)
   })
 
   it('a clock that runs ahead: time to read, then the check, never a loop of entries', async () => {
@@ -541,7 +548,7 @@ describe('too early', () => {
     await wait(1_000)
     expect(call.phase.value).toBe('idle')
     await wait(60_000)
-    expect(enterMeet).toHaveBeenCalledTimes(1)
+    expect(enterMeeting).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -554,13 +561,13 @@ it.each([
   last().events[event]()
   expect(call.phase.value).toBe(phase)
   await wait(120_000)
-  expect(enterMeet).toHaveBeenCalledTimes(1)
+  expect(enterMeeting).toHaveBeenCalledTimes(1)
 })
 
 describe('a call that has been gone for long (FE-505)', () => {
   it('is said after thirty seconds, not before, through every attempt', async () => {
     await entered()
-    enterMeet.mockImplementation(() => Promise.reject(new Error('network')))
+    enterMeeting.mockImplementation(() => Promise.reject(new Error('network')))
     last().events.lost()
     await wait(29_999)
     expect(call.lostLong.value).toBe(false)
@@ -620,13 +627,13 @@ describe('a call that has been gone for long (FE-505)', () => {
   })
 })
 
-describe('the session went on in Zoom (FE-505)', () => {
-  const inZoom = { kind: 'personal', platform: 'zoom', meeting_fallback: true }
+describe('the session went on in another meeting (FE-505, BE-422)', () => {
+  const moved = { kind: 'personal', meeting_fallback: true, meeting_generation: 2 }
   const host = person('h', { isHost: true })
 
-  it('the meeting closed: Zoom, not the end of the session', async () => {
+  it('the meeting closed: moved, not the end of the session', async () => {
     await entered()
-    resolveEntry.mockResolvedValue(inZoom)
+    resolveEntry.mockResolvedValue(moved)
     last().events.ended()
     await settle()
     expect(call.phase.value).toBe('moved')
@@ -643,16 +650,33 @@ describe('the session went on in Zoom (FE-505)', () => {
     expect(resolveEntry).toHaveBeenCalledTimes(1)
   })
 
-  it('the entry changed under a reconnection: Zoom', async () => {
+  it('the entry changed under a reconnection: moved', async () => {
     await entered()
-    enterMeet.mockImplementation(() => Promise.reject(refusal('entry_not_joinable')))
+    enterMeeting.mockImplementation(() => Promise.reject(refusal('entry_not_joinable')))
     last().events.lost()
     await settle()
     expect(call.phase.value).toBe('changed')
-    resolveEntry.mockResolvedValue(inZoom)
+    resolveEntry.mockResolvedValue(moved)
     last().events.lost()
     call.enter()
     await settle()
+    expect(call.phase.value).toBe('moved')
+  })
+
+  it('the same meeting, however it began: not moved', async () => {
+    await entered()
+    resolveEntry.mockResolvedValue({ ...moved, meeting_generation: 1 })
+    last().events.ended()
+    await settle()
+    expect(call.phase.value).toBe('ended')
+  })
+
+  it("another connector's entry: no session is opened with it, and the move is heard", async () => {
+    enterMeeting.mockResolvedValue({ connector: 'other', data: { token: 'secret' } })
+    resolveEntry.mockResolvedValue(moved)
+    call.enter()
+    await settle()
+    expect(joinMeet).not.toHaveBeenCalled()
     expect(call.phase.value).toBe('moved')
   })
 
@@ -667,7 +691,7 @@ describe('the session went on in Zoom (FE-505)', () => {
     await settle()
     expect(resolveEntry).toHaveBeenCalledTimes(1)
     expect(call.phase.value).toBe('inCall')
-    resolveEntry.mockResolvedValue(inZoom)
+    resolveEntry.mockResolvedValue(moved)
     await wait(10_000)
     expect(call.phase.value).toBe('moved')
     expect(last().leave).toHaveBeenCalled()
@@ -676,7 +700,7 @@ describe('the session went on in Zoom (FE-505)', () => {
   })
 
   it('an unanswered question is asked again, but not for ever', async () => {
-    enterMeet.mockImplementation(() => Promise.reject(refusal('meeting_unavailable', {}, 503)))
+    enterMeeting.mockImplementation(() => Promise.reject(refusal('meeting_unavailable', {}, 503)))
     resolveEntry.mockImplementation(() => Promise.reject(new Error('network')))
     call.enter()
     await settle()
@@ -697,7 +721,7 @@ describe('the session went on in Zoom (FE-505)', () => {
     await settle()
     call.leave()
     await settle()
-    answer(inZoom)
+    answer(moved)
     await settle()
     expect(call.phase.value).toBe('idle')
   })
@@ -718,7 +742,13 @@ describe('the session went on in Zoom (FE-505)', () => {
     scope.stop()
     scope = effectScope()
     scope.run(() => {
-      call = useMeetCall({ practiceId: 'p1', isHost: true, name: () => 'M', tracks: () => [] })
+      call = useMeetCall({
+        practiceId: 'p1',
+        generation: 1,
+        isHost: true,
+        name: () => 'M',
+        tracks: () => [],
+      })
     })
     await entered()
     last().events.people([person('a')])

@@ -83,7 +83,7 @@
           variant="warning"
           class="roster__unmatched-note"
         >
-          {{ t('masterScreens.attendanceRoster.unmatchedZoom', { n: attendance.unmatched_count }) }}
+          {{ t('masterScreens.attendanceRoster.unmatched', { n: attendance.unmatched_count }) }}
         </VBadge>
 
         <!-- Empty (no bookings at all) -->

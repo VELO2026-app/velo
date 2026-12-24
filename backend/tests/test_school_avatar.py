@@ -12,7 +12,7 @@
 #
 # WHAT THIS FILE IS ABOUT. school.avatar_url is the first field in
 # this backend that takes a URL FROM A USER -- every other avatar_url is
-# copied from Telegram and every zoom link is minted by the Zoom API. The
+# copied from Telegram and every meeting's address is made by its service. The
 # value lands in an <img src> in front of every member of the school, which
 # is why most of what follows is about what the schema refuses.
 #

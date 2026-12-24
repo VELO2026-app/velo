@@ -1117,16 +1117,16 @@ describe('FeedbackView', () => {
   // ===========================================================================
   // ===========================================================================
   // Standalone F4: the Meeting SDK's leaveUrl lands a student here the moment
-  // he leaves -- before Zoom's report has confirmed he was there. The server
+  // he leaves -- before the service's report has confirmed he was there. The server
   // accepts a feedback only for an ATTENDED booking, so the screen says what
   // is true instead of offering a form that would only fail.
   describe('F4: honest states instead of a form the server would refuse', () => {
-    it('confirmed (not yet judged): «Отзыв можно будет оставить, когда Zoom подтвердит участие», no form', async () => {
+    it('confirmed (not yet judged): «Отзыв можно будет оставить, когда участие подтвердится», no form', async () => {
       getMyBookingsMock.mockResolvedValue(bookingsPage([booking({ status: 'confirmed' })]))
       mount()
       await flush()
 
-      expect(text()).toContain('Отзыв можно будет оставить, когда Zoom подтвердит участие')
+      expect(text()).toContain('Отзыв можно будет оставить, когда участие подтвердится')
       expect(text()).not.toContain('Как прошла практика?')
       expect(submitBtn()).toBeUndefined()
     })
@@ -1136,7 +1136,7 @@ describe('FeedbackView', () => {
       mount()
       await flush()
 
-      expect(text()).toContain('когда Zoom подтвердит участие')
+      expect(text()).toContain('когда участие подтвердится')
     })
 
     it('the waiting state has a way back: «На главную»', async () => {
@@ -1149,14 +1149,14 @@ describe('FeedbackView', () => {
       expect(push).toHaveBeenCalledWith({ name: 'user-dashboard' })
     })
 
-    it('no_show: not "wait" (nothing will come) -- Zoom did not confirm, no form', async () => {
+    it('no_show: not "wait" (nothing will come) -- not confirmed, no form', async () => {
       getMyBookingsMock.mockResolvedValue(bookingsPage([booking({ status: 'no_show' })]))
       mount()
       await flush()
 
       expect(text()).toContain('Отзыв недоступен')
-      expect(text()).toContain('Zoom не подтвердил ваше участие')
-      expect(text()).not.toContain('когда Zoom подтвердит участие')
+      expect(text()).toContain('Ваше участие в этой практике не подтвердилось')
+      expect(text()).not.toContain('когда участие подтвердится')
       expect(submitBtn()).toBeUndefined()
     })
 
@@ -1189,7 +1189,7 @@ describe('FeedbackView', () => {
       mount()
       await flush()
 
-      expect(text()).not.toContain('когда Zoom подтвердит участие')
+      expect(text()).not.toContain('когда участие подтвердится')
     })
 
     it('not in the loaded list (it is one page): the form, as before -- the server judges', async () => {
@@ -1207,7 +1207,7 @@ describe('FeedbackView', () => {
       await flush()
 
       expect(text()).not.toContain('Как прошла практика?')
-      expect(text()).not.toContain('когда Zoom подтвердит участие')
+      expect(text()).not.toContain('когда участие подтвердится')
       expect(text()).not.toContain('Отзыв недоступен')
     })
 
@@ -1238,7 +1238,7 @@ describe('FeedbackView', () => {
       await flush()
 
       expect(host?.querySelector('[data-testid="screen-error"]')).toBeNull()
-      expect(text()).toContain('когда Zoom подтвердит участие')
+      expect(text()).toContain('когда участие подтвердится')
     })
   })
 })

@@ -89,7 +89,7 @@ export interface Platform {
 
   /**
    * Open an external URL (e.g. a meeting's recording link). Not used to
-   * enter Zoom: since Standalone F4 Zoom runs inside VELO (Meeting SDK).
+   * enter a call: calls run inside VELO (calls/registry.ts).
    * Telegram: WebApp.openLink(url) -- opens in the external browser.
    * Standalone: window.open(url) in a new tab.
    *

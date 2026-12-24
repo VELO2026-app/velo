@@ -147,7 +147,8 @@ def public_page(
         # from gstatic. `base-uri 'none'` costs nothing and removes a class
         # of injection outright. `form-action` is 'none' on every page but
         # the guest name page (GT-21 step B), which opens it to itself and to
-        # Zoom: its "Войти" form is answered with a 303 to zoom.us, and
+        # the service that holds the meeting: its "Войти" form is answered with
+        # a 303 there, and
         # form-action may be enforced on that redirect too. script-src stays
         # closed there as well -- the page works on plain forms.
         #

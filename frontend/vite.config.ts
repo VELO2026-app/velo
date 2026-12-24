@@ -18,7 +18,15 @@ import vue from '@vitejs/plugin-vue'
 import { VitePWA } from 'vite-plugin-pwa'
 import VueI18nPlugin from '@intlify/unplugin-vue-i18n/vite'
 import { fileURLToPath, URL } from 'node:url'
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { basename, join, resolve } from 'node:path'
 import { pwaManifestFor } from './src/pwa/manifest'
 import { shellOnlyTransform } from './src/pwa/precache-shell'
@@ -46,13 +54,34 @@ import { featureDefineMap, resolveFeatureFlags, type EditionTable } from './src/
 import { checkStartupLayout, startupChunkName } from './src/platform/startup-chunk'
 import type { Plugin } from 'vite'
 
-/** Modules of the Zoom Meeting SDK chunk: the SDK and its peer stack (its
- * package.json peerDependencies, pinned in ours), plus what those pull in. */
-const ZOOM_SDK_MODULE =
-  /[\\/]node_modules[\\/](@zoom[\\/]meetingsdk|react|react-dom|react-redux|redux|redux-thunk|lodash|scheduler|use-sync-external-store|hoist-non-react-statics|react-is)[\\/]/
+/** One connector's call library: src/calls/<name>/library.json names its
+ * packages -- the library and what it alone pulls in (BE-422). */
+interface CallLibrary {
+  /** `call-<name>`: the chunk's name, visible in the browser. */
+  chunk: string
+  modules: RegExp
+}
 
-/** FE-197: the conference library of the meet call, one self-contained file. */
-const MEET_LIBRARY_MODULE = /[\\/]node_modules[\\/]lib-jitsi-meet[\\/]/
+/** The libraries of every connector that has one, read from its folder: this
+ * file names none of them. Each goes into ONE named chunk, loaded by the
+ * connector's own screen and kept out of the precache by its name. */
+function callLibraries(): CallLibrary[] {
+  const calls = fileURLToPath(new URL('./src/calls', import.meta.url))
+  return readdirSync(calls, { withFileTypes: true }).flatMap((folder) => {
+    const list = join(calls, folder.name, 'library.json')
+    if (!folder.isDirectory() || !existsSync(list)) return []
+    const packages = JSON.parse(readFileSync(list, 'utf8')) as string[]
+    const names = packages.map((name) => name.replaceAll('/', '[\\\\/]')).join('|')
+    return [
+      {
+        chunk: `call-${folder.name}`,
+        modules: new RegExp(`[\\\\/]node_modules[\\\\/](${names})[\\\\/]`),
+      },
+    ]
+  })
+}
+
+const CALL_LIBRARIES = callLibraries()
 
 /** FE-167: a core catalog file of en/uk (not master/admin/user/timezones). Plain
  * `.json` ids only: a `?raw`-style import must not drag its importer into the
@@ -130,7 +159,7 @@ function skinAssetSpill(skinDir: string | null, distDir: string, frontendDir: st
  * (and its CSS as a preload) in index.html: the browser fetches them in
  * parallel with the Telegram script, while EVALUATION still waits for
  * main.ts -- the platform pick at app import time is unchanged. Files the
- * entry already preloads are skipped; the Zoom SDK chunk is never static. */
+ * entry already preloads are skipped; a call library's chunk is never static. */
 function preloadAppChunk(): Plugin {
   let base = '/'
   return {
@@ -406,10 +435,10 @@ export default defineConfig(({ mode }) => {
           // The globs are the candidates; shellOnly() below cuts assets/ down
           // to the startup closure. Not listed on purpose: onboarding art,
           // the blue logo variant, logo-white.svg (welcome screen
-          // only) -- lazy screens fetch them on demand. Zoom SDK, admin and
+          // only) -- lazy screens fetch them on demand. Call libraries, admin and
           // master chunks are not in the startup closure, so they stay out
-          // too; the Zoom Meeting SDK (about 5 MB, practice screen only,
-          // Standalone F4) is also named in globIgnores as a belt.
+          // too; the call libraries (one is about 5 MB, practice screen only) are
+          // also named in globIgnores as a belt.
           //
           // index.html is NOT precached, and navigations are not answered
           // from the precache (navigateFallback: null): with the route chunks
@@ -435,30 +464,23 @@ export default defineConfig(({ mode }) => {
             `icons/{${PRECACHED_ICONS.join(',')}}`,
             'assets/*.{js,css}',
           ],
-          // Don't precache source maps -- nor the two meeting chunks (Zoom, meet),
+          // Don't precache source maps -- nor the call libraries (callLibraries),
           // nor pdf.js and its worker (platform/pdf.ts, FE-405).
           // dist/skin/ (FE-131) is pruned to its fonts and license at
           // closeBundle; the patterns above name the fonts only, so nothing
           // else of the package copy can reach the precache.
-          globIgnores: [
-            '**/*.map',
-            '**/zoom-sdk-*.js',
-            '**/meet-call-*.js',
-            '**/meet-start-*.js',
-            '**/pdf-*.js',
-            '**/pdf.worker-*.js',
-          ],
+          globIgnores: ['**/*.map', '**/call-*.js', '**/pdf-*.js', '**/pdf.worker-*.js'],
           manifestTransforms: [shellOnly],
           navigateFallback: null,
           // Runtime caching also gives the service worker a valid strategy
           // when the precache manifest is empty (workbox-build otherwise
           // aborts, reproduced on workbox 7.3.0 and 7.4.0).
           //
-          // SAME ORIGIN ONLY (Standalone F4): the Zoom Meeting SDK pulls its
-          // scripts, styles and images from Zoom's CDN (source.zoom.us).
+          // SAME ORIGIN ONLY (Standalone F4): a call library may pull its
+          // scripts, styles and images from its vendor's CDN.
           // Cross-origin responses would be opaque -- booked against the
-          // storage quota far above their size -- and a stale copy of Zoom's
-          // own files would be served back to Zoom's SDK.
+          // storage quota far above their size -- and a stale copy of its
+          // files would be served back to it.
           runtimeCaching: [
             {
               // Navigations: always the CURRENT deploy's index.html when the
@@ -581,29 +603,29 @@ export default defineConfig(({ mode }) => {
           // emits the dynamic entry of app.ts as a one-line facade that imports
           // it. The facade would be a second assets/app-*.js; the budget and
           // the precache shell read that name as THE app chunk.
-          chunkFileNames: (chunk) =>
-            chunk.facadeModuleId === SRC_APP && chunk.moduleIds.length === 0
-              ? 'assets/start-[hash].js'
-              : // FE-197: the same facade in front of the 'meet-call' group; its
-                // default name is the library's file name.
-                MEET_LIBRARY_MODULE.test(chunk.facadeModuleId ?? '')
-                ? 'assets/meet-start-[hash].js'
-                : 'assets/[name]-[hash].js',
+          chunkFileNames: (chunk) => {
+            if (chunk.facadeModuleId === SRC_APP && chunk.moduleIds.length === 0) {
+              return 'assets/start-[hash].js'
+            }
+            // FE-197: the same facade in front of a call library's group; its
+            // default name is the library's file name.
+            const facade = chunk.facadeModuleId ?? ''
+            const library = CALL_LIBRARIES.find((lib) => lib.modules.test(facade))
+            return library ? `assets/${library.chunk}-start-[hash].js` : 'assets/[name]-[hash].js'
+          },
           // FE-169: Rolldown (Vite 8) groups; `manualChunks` is deprecated
           // there and ignored once codeSplitting is set.
           codeSplitting: {
             groups: [
-              // Standalone F4: the Zoom Meeting SDK and the React/redux stack it
-              // runs on go into ONE named chunk, 'zoom-sdk', loaded only by the
-              // practice screen's dynamic import (platform/zoom-sdk.ts). The fixed
-              // name is what lets the service worker keep it out of the precache
-              // (workbox globIgnores above). Nothing else in this app uses React.
-              { name: 'zoom-sdk', test: ZOOM_SDK_MODULE, priority: 3 },
-              // FE-197: the library behind the meet call, loaded only by the
-              // call screen (platform/meet-lib.ts). Named after what it does:
-              // the name is visible in the browser, and kept out of the
-              // precache the same way.
-              { name: 'meet-call', test: MEET_LIBRARY_MODULE, priority: 3 },
+              // Each connector's call library and what it alone runs on go into
+              // ONE named chunk, loaded only by that connector's screen
+              // (callLibraries above). The fixed name is what lets the service
+              // worker keep it out of the precache (workbox globIgnores above).
+              ...CALL_LIBRARIES.map((lib) => ({
+                name: lib.chunk,
+                test: lib.modules,
+                priority: 3,
+              })),
               // FE-167: the CORE catalog files of en and uk (every domain file
               // except the zone catalogs and timezones.json) go into ONE chunk
               // per locale, 'locale-en' / 'locale-uk': a non-ru start made ~16

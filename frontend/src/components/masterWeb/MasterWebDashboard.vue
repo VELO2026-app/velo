@@ -143,18 +143,11 @@
                 {{ t('masterScreens.masterDashboard.web.columns.checkins') }} {{ row.checkIns }}
               </span>
               <VBadge
-                v-if="zoomFailed(row.practice)"
-                variant="error"
+                v-if="entry.noteFor(row.practice)"
+                :variant="entry.stateFor(row.practice) === 'retry' ? 'error' : 'warning'"
                 class="master-web-dashboard__note"
               >
-                {{ t('masterScreens.masterDashboard.zoomCreateFailed') }}
-              </VBadge>
-              <VBadge
-                v-else-if="zoom.offersMove(row.practice)"
-                variant="warning"
-                class="master-web-dashboard__note"
-              >
-                {{ t('user.screens.meetCall.end.unavailable.title') }}
+                {{ entry.noteFor(row.practice) }}
               </VBadge>
             </span>
           </span>
@@ -181,31 +174,31 @@
             @keydown.space.stop
           >
             <VButton
-              v-if="zoomFailed(row.practice)"
+              v-if="entry.stateFor(row.practice) === 'retry'"
               size="sm"
               variant="primary"
-              :loading="zoom.retryingId === row.practice.id"
-              :disabled="zoom.retryingId === row.practice.id"
-              @click="emit('retry-zoom', row.practice)"
+              :loading="entry.retryingId === row.practice.id"
+              :disabled="entry.retryingId === row.practice.id"
+              @click="emit('retry-meeting', row.practice)"
             >
               {{ t('common.retry') }}
             </VButton>
             <VButton
-              v-else-if="zoom.enabled"
+              v-else-if="entry.stateFor(row.practice) !== 'none'"
               size="sm"
               variant="secondary"
-              :disabled="zoom.stateFor(row.practice) !== 'ready'"
-              @click="emit('zoom', row.practice)"
+              :disabled="entry.stateFor(row.practice) !== 'ready'"
+              @click="emit('enter', row.practice)"
             >
-              {{ zoom.labelFor(row.practice) }}
+              {{ t('user.screens.practiceLive.start') }}
             </VButton>
             <VButton
-              v-if="zoom.offersMove(row.practice)"
+              v-if="entry.offersMove(row.practice)"
               size="sm"
               variant="secondary"
-              @click="emit('move-to-zoom', row.practice)"
+              @click="emit('move-meeting', row.practice)"
             >
-              {{ t('user.screens.meetCall.move.action') }}
+              {{ t('user.screens.practiceMove.action') }}
             </VButton>
             <VButton size="sm" variant="primary" @click="emit('check-ins', row.practice)">
               Check-ins
@@ -232,7 +225,7 @@ import OverviewEmpty from '@/components/console/overview/OverviewEmpty.vue'
 import { formatCardDateTime, formatCount, formatDuration } from '@/utils/format'
 import { practiceIconFor } from '@/utils/displayHelpers'
 import type { MasterStatsResponse, PracticeResponse } from '@/api/types'
-import type { ZoomEntryStateKind } from '@/utils/zoomEntryState'
+import type { MasterEntryState } from '@/composables/useMasterEntry'
 
 /** The periods of the stats the dashboard asks for (GET /masters/me/stats). */
 export type MasterDashboardPeriod = 'week' | 'month' | 'quarter'
@@ -272,17 +265,15 @@ export interface MasterDashboardRow {
   checkIns: string | null
 }
 
-/** The Zoom entry of the master's own practices (composables/useMasterZoomEntry.ts). */
-export interface MasterDashboardZoom {
-  /** The Zoom option (FE-163): off -- no «Zoom» and no retry. */
-  enabled: boolean
+/** The way into the calls of the master's own practices (composables/useMasterEntry.ts). */
+export interface MasterDashboardEntry {
   /** The practice whose meeting retry is in flight. */
   retryingId: string | null
   /** The meeting's state for a row. */
-  stateFor: (practice: PracticeResponse) => ZoomEntryStateKind
-  /** The word on a row's way in. */
-  labelFor: (practice: PracticeResponse) => string
-  /** The row's call did not open: the move (i18n:user.screens.meetCall.move.action) stands beside the way in (FE-505). */
+  stateFor: (practice: PracticeResponse) => MasterEntryState
+  /** Why the row cannot be started; null when it can, or is only being made. */
+  noteFor: (practice: PracticeResponse) => string | null
+  /** The row's call did not open: the move (i18n:user.screens.practiceMove.action) stands beside the way in (FE-505). */
   offersMove: (practice: PracticeResponse) => boolean
 }
 
@@ -301,8 +292,8 @@ const props = defineProps<{
   statsError: string
   /** The nearest-practices card. */
   nearest: MasterDashboardNearest
-  /** The Zoom entry of the practices in the table. */
-  zoom: MasterDashboardZoom
+  /** The way into the calls of the practices in the table. */
+  entry: MasterDashboardEntry
 }>()
 
 const emit = defineEmits<{
@@ -312,9 +303,9 @@ const emit = defineEmits<{
   'retry-past': []
   'open-practice': [practice: PracticeResponse]
   'check-ins': [practice: PracticeResponse]
-  zoom: [practice: PracticeResponse]
-  'retry-zoom': [practice: PracticeResponse]
-  'move-to-zoom': [practice: PracticeResponse]
+  enter: [practice: PracticeResponse]
+  'retry-meeting': [practice: PracticeResponse]
+  'move-meeting': [practice: PracticeResponse]
   'create-practice': []
   'open-groups': []
 }>()
@@ -349,10 +340,6 @@ function figureText(count: number | undefined): string {
 function deltaOf(count: number | undefined, pct: number | null | undefined): number | null {
   if (count === undefined || count === 0 || pct === null || pct === undefined) return null
   return Math.round(pct)
-}
-
-function zoomFailed(practice: PracticeResponse): boolean {
-  return props.zoom.enabled && props.zoom.stateFor(practice) === 'failed'
 }
 
 function retryNearest(source: 'upcoming' | 'past'): void {

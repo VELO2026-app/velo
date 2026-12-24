@@ -51,6 +51,7 @@ import tests as tests_package
 from app.core import report
 from app.core.config import Settings
 from app.core.i18n import SUPPORTED_LANGUAGES
+from app.modules.stream.connections import CONNECTIONS_FILE, _spec, connector_names
 
 ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "docker-compose.yml"
@@ -127,7 +128,8 @@ def test_every_variable_of_app_environment_is_declared() -> None:
         "SECRET_KEY",
         "APP_ENV",
         "ALLOW_STRIPE_STUB",
-        "ALLOW_ZOOM_STUB",
+        "OPTION_MEET",
+        "MEET_API_KEY",
         "CORS_ORIGINS",
         "PUBLIC_LINK_BASE",
         "MCP_OAUTH_ISSUER_URL",
@@ -140,24 +142,46 @@ def test_a_removed_key_is_neither_passed_nor_declared(removed: str) -> None:
     assert removed not in _primer_env()
 
 
-def test_egress_is_zoom_in_transition_and_the_api_of_meet() -> None:
-    """egress holds the channels in transition and meet's API, nothing
-    else. It held the CIMD hosts of velo's OAuth server (claude.ai,
-    chatgpt.com) until BE-325: the AI clients' documents are fetched by
-    comms-auth now, the hosts its own business. BE-284: Telegram's sign-in
-    host left with the sign-in -- comms' login module reaches Telegram, velo
-    does not. "The channels in transition alone" was right until BE-372:
-    velo's backend calls meet's API (meet/client.py), a product on a server
-    of its own, under the option meet -- a row for good (DM-349, machine
-    v0.1.33), not in transition; Zoom's two stay as they were."""
-    entries = yaml.safe_load(PRIMER.read_text(encoding="utf-8"))["egress"]
+def test_egress_is_what_the_connectors_call() -> None:
+    """egress holds the hosts of the stream services, under the option
+    `stream`, nothing else -- and every host a connector names by itself is
+    among them (BE-422). The channels in transition were here, and before
+    BE-325 the CIMD hosts of velo's OAuth server; "in transition" was right
+    until the services became the instance's to choose: a line stays while a
+    connector may call its host. The address of a connection -- a setting -- is
+    held to these lines by the check of the secret (test_be422_connections.py)."""
+    entries = _primer()["egress"]
     when = {e["host"]: tuple(e["when"]) for e in entries}
-    assert when == {
-        "zoom.us": ("zoom",),
-        "api.zoom.us": ("zoom",),
-        "api.zzzz.stream": ("meet",),
-    }
     assert len(entries) == len(when)
+    assert when and set(when.values()) == {("stream",)}
+    own = set()
+    for name in connector_names():
+        spec = _spec(name)
+        api = "https://a-host-of-the-passport.invalid"
+        given = {s: api if s.endswith("_url") else "x.invalid" for s in spec.SETTINGS}
+        own |= set(spec.hosts(given)) - {"a-host-of-the-passport.invalid"}
+    assert own and own <= set(when)
+    # What the machine's list has for velo, line for line (DM-349).
+    assert len(when) == len(own) + 1
+
+
+def test_the_stream_services_are_a_file_and_the_calls_a_param() -> None:
+    """BE-422. The connections are a secret the machine puts into the app as a
+    file at the path the backend reads, with the backend's own check; no
+    variable carries them. Their calls' domains are a param, the frontend's
+    alone: the secret never reaches it."""
+    env = _primer()["env"]
+    secret = env["STREAM_CONNECTIONS"]
+    assert (secret["source"], secret["when"]) == ("asked", "stream")
+    assert secret["file"] == {
+        "path": str(CONNECTIONS_FILE),
+        "check": "python -m app.cli check-stream-connections",
+    }
+    assert env["STREAM_CALLS_DOMAINS"] == {"source": "param", "when": "stream"}
+    services = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
+    for name, body in services.items():
+        assert "STREAM_CONNECTIONS" not in str(body), name
+        assert ("STREAM_CALLS_DOMAINS" in str(body)) is (name == "frontend"), name
 
 
 # -- languages (BE-196, protocol 5.2.2) ----------------------------------------

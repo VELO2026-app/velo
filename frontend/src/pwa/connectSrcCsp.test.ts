@@ -8,14 +8,18 @@
 //   - posthog: the app talks to the instance's PostHog address (POSTHOG_HOST);
 //     the script lets one https origin through (and, for PostHog's cloud, the
 //     assets host of its region) and nothing else;
-//   - meet (BE-308): the meet call of a session talks to meet's calls
-//     domain (MEET_CALLS_DOMAIN), a bare lowercase host -> https://<host>.
+//   - stream (BE-422): a call talks to the service that holds it, on one of
+//     the domains of STREAM_CALLS_DOMAINS -- bare lowercase hosts joined by
+//     commas, `*.` in front allowed -> https://<host> each; they are the
+//     sources of frame-src too.
 // A value from the environment goes into a response header, so anything else
 // is left out with a warning. With an option off its variables are not read:
 // the variables of a switched-off option carry the machine's literal
 // (protocol 5.2.3). Each guard is held by a case that goes red when the guard
 // goes (docs/testing.md, 5). It was nginx/46-posthog.sh, PostHog's alone; its
-// cases are here unchanged, with meet's beside them.
+// cases are here unchanged, with those of the calls beside them. Until BE-422
+// the calls had one domain of one service and no frame, and a wildcard was
+// refused: a service may call from any host of its domain.
 //
 // The script's seam is CONNECT_SRC_CONF, as PAY_FRAME_CONF is 45-pay-frame.sh's.
 // =============================================================================
@@ -40,8 +44,8 @@ interface Run {
 interface Env {
   posthog?: string | undefined
   address?: string | undefined
-  meet?: string | undefined
-  domain?: string | undefined
+  stream?: string | undefined
+  domains?: string | undefined
 }
 
 /** Run the script with the environment `vars`. */
@@ -52,13 +56,13 @@ function runWith(vars: Env): Run {
   const env: Record<string, string> = { PATH: process.env.PATH ?? '', CONNECT_SRC_CONF: conf }
   if (vars.posthog !== undefined) env['OPTION_POSTHOG'] = vars.posthog
   if (vars.address !== undefined) env['POSTHOG_HOST'] = vars.address
-  if (vars.meet !== undefined) env['OPTION_MEET'] = vars.meet
-  if (vars.domain !== undefined) env['MEET_CALLS_DOMAIN'] = vars.domain
+  if (vars.stream !== undefined) env['OPTION_STREAM'] = vars.stream
+  if (vars.domains !== undefined) env['STREAM_CALLS_DOMAINS'] = vars.domains
   const out = execFileSync('sh', ['nginx/46-connect-src.sh'], { env, encoding: 'utf8' })
   return { conf: readFileSync(conf, 'utf8'), out }
 }
 
-/** PostHog's flag and address alone, meet's variables not set (the cases of FE-491). */
+/** PostHog's flag and address alone, those of the calls not set (the cases of FE-491). */
 function run(flag: string | undefined, address: string | undefined): Run {
   return runWith({ posthog: flag, address })
 }
@@ -120,36 +124,42 @@ describe('nginx/46-connect-src.sh', () => {
     })
   })
 
-  describe('meet (BE-308): the calls domain becomes https://<domain>', () => {
+  describe('stream (BE-422): the domains of the calls, in connect-src and frame-src', () => {
+    const LEFT_OUT = 'it is left out'
+
     it.each([
       ['unset', undefined],
       ['false', 'false'],
       ['the literal', 'primer-switched-off'],
       ['a typo', 'True'],
-    ])('meet flag %s -> its domain is not read', (_name, flag) => {
-      const { conf, out } = runWith({ meet: flag, domain: 'meet.example.test' })
+    ])('flag %s -> the domains are not read', (_name, flag) => {
+      const { conf, out } = runWith({ stream: flag, domains: 'calls.example.test' })
 
       expect(conf).toBe(UNTOUCHED)
       expect(out).toBe('')
     })
 
-    it('the option on, a bare lowercase host -> its https origin', () => {
-      const { conf, out } = runWith({ meet: 'true', domain: 'meet.example.test' })
+    it.each([
+      ['calls.example.test', 'https://calls.example.test'],
+      ['*.example.test', 'https://*.example.test'],
+      ['calls.example.test,*.other.test', 'https://calls.example.test https://*.other.test'],
+    ])('%s -> %s in both', (domains, sources) => {
+      const { conf } = runWith({ stream: 'true', domains })
 
-      expect(conf).toContain('map $uri $velo_connect_src {')
-      expect(conf).toContain('default "https://meet.example.test";')
-      expect(out).toContain('https://meet.example.test')
+      expect(conf).toContain(`map $uri $velo_connect_src {\n    default "${sources}";`)
+      expect(conf).toContain(`map $uri $velo_stream_frame_src {\n    default "${sources}";`)
     })
 
     it.each([
-      ['no value', ''],
-      ['a scheme', 'https://meet.example.test'],
-      ['a port', 'meet.example.test:443'],
-      ['a path', 'meet.example.test/x'],
-      ['uppercase', 'Meet.example.test'],
+      ['a scheme', 'https://calls.example.test'],
+      ['a port', 'calls.example.test:443'],
+      ['a path', 'calls.example.test/x'],
+      ['uppercase', 'Calls.example.test'],
       ['a header injection', 'x.com; script-src *'],
       ['a quote', 'a"b'],
-      ['a wildcard', '*.example.test'],
+      ['every host', '*'],
+      ['a wildcard inside', 'a.*.test'],
+      ['a wildcard of nothing', '*.'],
       ['a space', 'a b'],
       ['a variable', 'a$b'],
       ['a newline', 'a\nb'],
@@ -157,45 +167,58 @@ describe('nginx/46-connect-src.sh', () => {
       ['a leading hyphen', '-x'],
       ['an empty label', 'a..b'],
       ['a trailing dot', 'x.'],
-    ])('%s (%j) -> left out, the conf is not touched', (_name, domain) => {
-      const { conf, out } = runWith({ meet: 'true', domain })
+    ])('%s (%j) -> left out alone, the good one beside it stays', (_name, bad) => {
+      const alone = runWith({ stream: 'true', domains: bad })
+      expect(alone.conf).toBe(UNTOUCHED)
+      expect(alone.out).toContain(LEFT_OUT)
+      expect(alone.out).toContain('connect-src is left as it was')
 
-      expect(conf).toBe(UNTOUCHED)
-      expect(out).toContain('meet is left out of connect-src')
-      expect(out).toContain('connect-src is left as it was')
+      const { conf, out } = runWith({ stream: 'true', domains: `${bad},calls.example.test` })
+      expect(conf).toContain('default "https://calls.example.test";')
+      expect(out).toContain(LEFT_OUT)
     })
 
-    it('both options on -> both sources, PostHog first', () => {
+    it('no domain at all -> said, the conf is not touched', () => {
+      const { conf, out } = runWith({ stream: 'true', domains: '' })
+
+      expect(conf).toBe(UNTOUCHED)
+      expect(out).toContain('STREAM_CALLS_DOMAINS has no host')
+    })
+
+    it('both options on -> both sources, PostHog first and never in a frame', () => {
       const { conf } = runWith({
         posthog: 'true',
         address: 'https://eu.i.posthog.com',
-        meet: 'true',
-        domain: 'meet.example.test',
+        stream: 'true',
+        domains: 'calls.example.test',
       })
 
       expect(conf).toContain(
-        'default "https://eu.i.posthog.com https://eu-assets.i.posthog.com https://meet.example.test";',
+        'default "https://eu.i.posthog.com https://eu-assets.i.posthog.com https://calls.example.test";',
+      )
+      expect(conf).toContain(
+        'map $uri $velo_stream_frame_src {\n    default "https://calls.example.test";',
       )
     })
 
-    it('a bad PostHog address does not take meet out, nor the other way round', () => {
-      const meetOnly = runWith({
+    it('a bad PostHog address does not take the calls out, nor the other way round', () => {
+      const callsOnly = runWith({
         posthog: 'true',
         address: 'http://x',
-        meet: 'true',
-        domain: 'meet.example.test',
+        stream: 'true',
+        domains: 'calls.example.test',
       })
       const posthogOnly = runWith({
         posthog: 'true',
         address: 'https://ph.example.test',
-        meet: 'true',
-        domain: 'MEET.example.test',
+        stream: 'true',
+        domains: 'CALLS.example.test',
       })
 
-      expect(meetOnly.conf).toContain('default "https://meet.example.test";')
-      expect(meetOnly.out).toContain('PostHog is left out of connect-src')
+      expect(callsOnly.conf).toContain('default "https://calls.example.test";')
+      expect(callsOnly.out).toContain('PostHog is left out of connect-src')
       expect(posthogOnly.conf).toContain('default "https://ph.example.test";')
-      expect(posthogOnly.out).toContain('meet is left out of connect-src')
+      expect(posthogOnly.out).toContain('the calls are left out')
     })
   })
 
@@ -212,5 +235,9 @@ describe('nginx/46-connect-src.sh', () => {
     const users = csp.split(';').filter((directive) => directive.includes('$velo_connect_src'))
 
     expect(users.map((directive) => directive.trim().split(' ')[0])).toEqual(['connect-src'])
+    const frames = csp
+      .split(';')
+      .filter((directive) => directive.includes('$velo_stream_frame_src'))
+    expect(frames.map((directive) => directive.trim().split(' ')[0])).toEqual(['frame-src'])
   })
 })

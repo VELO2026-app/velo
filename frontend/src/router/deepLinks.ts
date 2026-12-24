@@ -23,7 +23,7 @@
 // The T-44 codec vector for decodePracticeCode stays in
 // composables/useAuth.test.ts: the CI job codec vector
 // (.github/workflows/codec-vector.yml) and the backend's twin
-// (backend/tests/test_zoom_public_link.py) read it from that path.
+// (backend/tests/test_public_link.py) read it from that path.
 // =============================================================================
 
 import { isOptionEnabled } from '@/platform/instance'
@@ -39,7 +39,7 @@ export interface DeepLinkTarget {
 /** T-35: the 22-character public practice code, back into a UUID.
  *
  * SECOND COPY, BY DESIGN. The authoritative implementation is
- * decode_practice_code in backend/app/modules/zoom/service.py. Two copies
+ * decode_practice_code in backend/app/modules/stream/links.py. Two copies
  * exist because the deep-link route takes a UUID path parameter, so the code
  * must be decoded HERE, before a route can be built -- the split follows the
  * language boundary, not forgetfulness. Sending the code to an endpoint just
@@ -57,14 +57,14 @@ export interface DeepLinkTarget {
  * vector -- the same JSON table of inputs and expected outcomes -- is
  * duplicated VERBATIM in both test files:
  *   frontend/src/composables/useAuth.test.ts
- *   backend/tests/test_zoom_public_link.py
+ *   backend/tests/test_public_link.py
  * Each side runs its own decoder against its own copy (catching "I changed
  * the codec and not the table"), and the CI job codec vector
  * (.github/workflows/codec-vector.yml) additionally compares the two copies
  * (catching "I changed one side's codec AND its table, leaving the other
  * side behind" -- which no single-sided test can see).
  * CHANGE THIS DECODER ONLY IN PAIRS: this function, decode_practice_code in
- * backend/app/modules/zoom/service.py, and BOTH copies of the vector. T-44
+ * backend/app/modules/stream/links.py, and BOTH copies of the vector. T-44
  * was opened because the comments were the only thing holding them together,
  * and the two had already drifted: Python accepted "+" and "/" (its decoder
  * translates - and _ into them and then accepts either spelling) where the
@@ -119,7 +119,7 @@ const START_HOME = 'home'
  *
  * Supported formats:
  *   `open_practice__{uuid}       -> practice-detail (master: master-practice-detail)`
- *   `zoom__{code}                -> { name: 'practice-live', params: { practiceId } }` (T-35)
+ *   `meeting__{code}             -> { name: 'practice-live', params: { practiceId } }` (T-35)
  *   `master_onboarding__{token}  -> { name: 'master-invite', params: { token } }`
  *   `group_invite__{token}       -> { name: 'group-join', params: { token } }` (P4, PROMPT №593)
  *   `students__{token}           -> { name: 'student-join', params: { token } }` (FE-443)
@@ -141,12 +141,12 @@ const START_HOME = 'home'
  *   `<action>[__{uuid}]          -> the bell's screen for that notification verb (Links)`;
  *                                  the session `role` picks the zone where bells differ
  *
- * T-35: zoom__ is ADDED, open_practice__ is NOT replaced. They are two
+ * T-35: meeting__ is ADDED, open_practice__ is NOT replaced. They are two
  * different actions, not two formats for one: open_practice__ means "show me
  * the practice card" and is the live contract of seven notification emitters
  * (core/events/reminders.py, bookings/service.py, cancel_service.py,
- * practices/service.py, waitlist/service.py), while zoom__ means "let me into
- * the Zoom meeting" and lands on the screen that can do that. Removing
+ * practices/service.py, waitlist/service.py), while meeting__ means "let me into
+ * the call" and lands on the screen that can do that. Removing
  * open_practice__ would break the button in every notification already sent.
  */
 export function parseStartParam(
@@ -182,12 +182,12 @@ function interpretStartParam(
 
   // T-35: the public practice code, the same 22 characters that appear in
   // {PUBLIC_LINK_BASE}/z/{code}. One code, two places -- the landing page's
-  // open-app button carries it straight through as startapp=zoom__<22>
-  // (28 characters against Telegram's 64 limit), so a person who clicked a
+  // open-app button carries it straight through as startapp=meeting__<22>
+  // (31 characters against Telegram's 64 limit), so a person who clicked a
   // channel link arrives here already pointed at the right practice.
-  const zoomMatch = startParam.match(/^zoom__([A-Za-z0-9_-]{22})$/)
-  if (zoomMatch?.[1]) {
-    const practiceId = decodePracticeCode(zoomMatch[1])
+  const meetingMatch = startParam.match(/^meeting__([A-Za-z0-9_-]{22})$/)
+  if (meetingMatch?.[1]) {
+    const practiceId = decodePracticeCode(meetingMatch[1])
     // A code of the right shape that does not decode is not a route.
     if (practiceId) {
       return { name: 'practice-live', params: { practiceId } }

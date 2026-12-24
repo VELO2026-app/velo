@@ -49,8 +49,7 @@ const ENV = {
   CURRENCY: 'uah',
   OPTION_PAYMENTS: 'false',
   OPTION_SCHOOLS: 'true',
-  OPTION_ZOOM: 'true',
-  OPTION_MEET: 'true',
+  OPTION_STREAM: 'true',
   OPTION_TELEGRAM: 'true',
   OPTION_LLM: 'false',
   OPTION_LOGIN_EMAIL: 'true',
@@ -63,9 +62,9 @@ const ENV = {
   OPTION_POSTHOG: 'true',
   POSTHOG_KEY: 'phc_velo_ci_smoke_not_a_key',
   POSTHOG_HOST: 'https://ph.example.test',
-  // BE-308: the option meet on, so the entrypoint writes meet's calls domain
-  // into the CSP too; an invented host.
-  MEET_CALLS_DOMAIN: 'meet.example.test',
+  // BE-422: the option stream on, so the entrypoint writes the domains of the
+  // calls into the CSP too; invented hosts, one with everything under it.
+  STREAM_CALLS_DOMAINS: 'calls.example.test,*.reserve.example.test',
 }
 // config.json key -> the env var it must carry (nginx/config.json.template).
 // A dotted key is a key inside a block: `options.payments` is
@@ -80,8 +79,7 @@ const CONFIG = {
   posthogHost: 'POSTHOG_HOST',
   'options.payments': 'OPTION_PAYMENTS',
   'options.schools': 'OPTION_SCHOOLS',
-  'options.zoom': 'OPTION_ZOOM',
-  'options.meet': 'OPTION_MEET',
+  'options.stream': 'OPTION_STREAM',
   'options.telegram': 'OPTION_TELEGRAM',
   'options.llm': 'OPTION_LLM',
   'options.login_email': 'OPTION_LOGIN_EMAIL',
@@ -182,7 +180,7 @@ try {
   check(root.status === 200, `/ -> 200 (got ${root.status})`)
   check(root.type.startsWith('text/html') && root.body.includes('id="app"'), '/ serves the SPA index.html')
 
-  // --- CSP: the instance's sources in connect-src (FE-491, BE-308) ----------
+  // --- CSP: the instance's sources in the policy (FE-491, BE-422) -----------
   const csp = (await fetch(`${base}/`, { signal: AbortSignal.timeout(5000) })).headers.get(
     'content-security-policy-report-only',
   ) ?? ''
@@ -191,10 +189,15 @@ try {
     connect.split(' ').includes(ENV.POSTHOG_HOST),
     `CSP connect-src lists $POSTHOG_HOST (got ${JSON.stringify(connect)})`,
   )
-  check(
-    connect.split(' ').includes(`https://${ENV.MEET_CALLS_DOMAIN}`),
-    `CSP connect-src lists https://$MEET_CALLS_DOMAIN (got ${JSON.stringify(connect)})`,
-  )
+  const frame = /frame-src ([^;]*)/.exec(csp)?.[1] ?? ''
+  for (const domain of ENV.STREAM_CALLS_DOMAINS.split(',')) {
+    for (const [name, got] of [['connect-src', connect], ['frame-src', frame]]) {
+      check(
+        got.split(' ').includes(`https://${domain}`),
+        `CSP ${name} lists https://${domain} of $STREAM_CALLS_DOMAINS (got ${JSON.stringify(got)})`,
+      )
+    }
+  }
 
   // --- health endpoints are closed here -------------------------------------
   for (const path of ['/health', '/ready']) {

@@ -30,7 +30,6 @@
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -38,7 +37,6 @@ from httpx import AsyncClient
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-import app.modules.zoom.service as zoom_service
 from app.core.audit import AuditLog
 from app.core.config import settings
 from app.core.database import get_session_factory
@@ -53,6 +51,7 @@ from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.practices.service_kind_models import PracticeServiceKind
 from app.modules.schools import service as school_service
 from app.modules.schools.models import School, SchoolMember, SchoolMemberKind
+from app.modules.stream.models import PracticeMeeting
 from app.modules.users.models import User, UserRole
 from tests.helpers import auth_headers, fresh_execute, full_cleanup_range, login_user
 from tests.school_race_harness import assert_no_deadlock, race
@@ -91,14 +90,6 @@ async def _cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
     await _wipe()
     yield
     await _wipe()
-
-
-@pytest.fixture(autouse=True)
-def _zoom(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
-    """No network: the publication's Zoom meeting is stubbed, and counted."""
-    stub = AsyncMock()
-    monkeypatch.setattr(zoom_service, "create_meeting_for_practice", stub)
-    return stub
 
 
 async def _person(
@@ -292,22 +283,30 @@ def _refused(resp, status: int, code: str) -> None:
 
 
 async def test_the_admin_creates_a_published_practice_of_the_master(
-    client: AsyncClient, w: _W, _zoom: AsyncMock,
+    client: AsyncClient, w: _W,
 ) -> None:
     data = _ok(await _admin_post(client, w.admin, w.target))
     assert (data["master_id"], data["master_name"], data["status"]) == (
         str(w.target["id"]), "Tymur", PracticeStatus.SCHEDULED.value,
     )
     assert data["deduplicated"] is False
-    # Not the owner: no public Zoom link in the admin's answer.
-    assert data.get("zoom_public_link") is None
+    # Not the owner: no public link in the admin's answer.
+    assert data.get("public_link") is None
 
     [practice] = await _practices_of(w.target)
     assert (str(practice.id), practice.status, practice.school_id) == (
         data["id"], PracticeStatus.SCHEDULED.value, None,
     )
-    # The publication's effects ran: the Zoom meeting was asked for.
-    assert _zoom.await_count == 1
+    # The publication's effects ran: the meeting is wanted, once.
+    async with get_session_factory()() as session:
+        meetings = list(
+            await session.scalars(
+                select(PracticeMeeting.status).where(
+                    PracticeMeeting.practice_id == practice.id
+                )
+            )
+        )
+    assert meetings == ["pending_creation"]
 
     [audit] = await _audits(data["id"])
     assert (audit.actor_id, audit.actor_type, audit.target_type) == (

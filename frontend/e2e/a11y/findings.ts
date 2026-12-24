@@ -144,7 +144,7 @@ export interface A11yAllowance {
   /**
    * The task that fixes it, `FE-123`; a design task, `DSGN-12`, when the pair
    * waits for the designer's value; or, for a violation kept on purpose, the
-   * task of the owner decision that keeps it (the zoom lock, FE-343).
+   * task of the owner decision that keeps it (the pinch lock, FE-343).
    */
   task: string
 }

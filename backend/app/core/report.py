@@ -17,7 +17,8 @@
 #     CHECK_TIMEOUT_S, and one that raises or does not answer in time is
 #     `error` while the other is still measured (protocol 9.5);
 #   - `checks` holds what velo cannot work without -- the database and
-#     Redis; comms, Zoom and the rest are not checks (protocol 4.3);
+#     Redis; comms, the stream services and the rest are not checks
+#     (protocol 4.3);
 #   - the database check IS the read of its revision: one query, whose
 #     answer is also `alembic_head`. No revision read -> `db: error`;
 #   - the last revision read is kept between requests: a database that
@@ -25,6 +26,10 @@
 #     before the first read alembic_head is null;
 #   - a check that turns to `error` is logged once (health.check_failed),
 #     and again only after it was `ok` in between;
+#   - `warnings` (BE-422): what is wrong and does not stop velo -- today the
+#     stream connections that are off, each by its name and never by a value
+#     of its settings. At most 10 lines of 300 characters; the machine shows
+#     them in its verdict;
 #   - `details` (BE-182): {"options": [...]} -- the instance options that
 #     are on, sorted, from the flags in memory; `modules` stays the
 #     edition's modules (protocol 9.1).
@@ -34,7 +39,7 @@ import asyncio
 import os
 import time
 from collections.abc import Awaitable, Callable
-from typing import Literal
+from typing import Annotated, Literal
 
 import structlog
 from fastapi import APIRouter
@@ -47,6 +52,7 @@ from app.core.database import get_engine
 from app.core.editions import EDITIONS
 from app.core.logging import SERVICE
 from app.core.redis import get_redis
+from app.modules.stream.connected import problems
 
 logger = structlog.get_logger()
 
@@ -65,6 +71,10 @@ primer.yaml, and compares it with this value in /health (protocol 9.1).
 The two are kept equal by tests/test_report.py. 11 is the largest file velo
 takes, 10 MB (modules/masters/documents_service.py MAX_FILE_BYTES), and the
 form around it."""
+
+WARNINGS = 10
+WARNING_LENGTH = 300
+"""What the machine takes of `warnings` (protocol 9.1)."""
 
 
 class _Closed(BaseModel):
@@ -104,6 +114,9 @@ class Health(_Closed):
     checks: dict[str, CheckState] = Field(min_length=1)
     seams: Seams
     limits: Limits
+    warnings: list[Annotated[str, Field(max_length=WARNING_LENGTH)]] = Field(
+        max_length=WARNINGS
+    )
     details: Details
 
 
@@ -170,6 +183,16 @@ def seams() -> Seams:
         ],
         requires_satisfied=all(v.strip() for v in required),
     )
+
+
+def warnings() -> list[str]:
+    """The problems of the stream connections. More of them than the machine
+    takes: the last line says how many are left out."""
+    lines = [line[:WARNING_LENGTH] for line in problems()]
+    if len(lines) > WARNINGS:
+        left = len(lines) - WARNINGS + 1
+        lines = [*lines[: WARNINGS - 1], f"and {left} more stream connections"]
+    return lines
 
 
 async def read_revision() -> str:
@@ -258,6 +281,7 @@ class Report:
             status="ok" if all(s == "ok" for s in checks.values()) else "degraded",
             checks=checks,
             seams=seams(),
+            warnings=warnings(),
             details=Details(options=settings.enabled_options),
         )
         return JSONResponse(document.model_dump())

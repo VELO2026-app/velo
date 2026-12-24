@@ -143,12 +143,14 @@ _CONNECTION_ERRORS = (RedisConnectionError, RedisTimeoutError, OSError)
 # the admin roster lock since BE-202, users/service.py
 # ADMIN_ROSTER_LOCK_KEY (4_701_202_000_202), the reader of velpay's feed
 # since BE-311, velpay/reader.py _READER_ADVISORY_LOCK_KEY
-# (4_701_311_000_311), and the reader of meet's feed since BE-401,
-# meet/feed_reader.py _MEET_FEED_ADVISORY_LOCK_KEY (4_701_401_000_401);
+# (4_701_311_000_311), and the places at the stream services since BE-422,
+# stream/places.py _PLACES_LOCK_KEY (4_220_422_000_001);
 # none in the comms code (checked at BE-47). In the
 # two-int4 key space, which Postgres keeps apart from this one: the finance
 # lock of a company, finance/locks.py FINANCE_COMPANY_LOCK_CLASS
-# (4_701_248, BE-248). A new one picks another number and says so here.
+# (4_701_248, BE-248), and the readers of a connector's feed,
+# stream/connectors/meet/feed.py _FEED_LOCK_CLASS (4_701_401). A new one picks
+# another number and says so here.
 # Advisory locks are scoped to one database.
 _RELAY_ADVISORY_LOCK_KEY = 4_701_047_000_047
 

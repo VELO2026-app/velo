@@ -138,12 +138,11 @@ from app.modules.users.models import User, UserRole
 #                than by relying on both creators continuing to be explicit.
 #   CANCELLED -- EXCLUDED, unchanged.
 #
-# NOT an alias of practices/service.py's ZOOM_VISIBLE_BOOKING_STATUSES /
-# _ACCESS_GRANTING_STATUSES, and the difference is the point: those two ARE
-# each other (one is literally an alias of the other) because they answer
-# the same PER-PRACTICE question -- "may this viewer see THIS practice's
-# zoom link / read THIS restricted practice" -- where a NO_SHOW must not
-# hand out a live meeting link. This set answers a PER-MASTER question:
+# NOT an alias of practices/service.py's _ACCESS_GRANTING_STATUSES or
+# stream/entry.py's ENTERING_BOOKINGS, and the difference is the point: those
+# answer PER-PRACTICE questions -- "may this viewer read THIS restricted
+# practice", "may he enter its meeting" -- where a NO_SHOW must not
+# open a live meeting. This set answers a PER-MASTER question:
 # "is this person one of that master's students at all". Same reasoning
 # about PENDING, different membership, different question; aliasing them
 # would let a change to either silently move the other.

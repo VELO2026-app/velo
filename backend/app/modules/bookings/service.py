@@ -64,7 +64,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.comms import comms_request
-from app.core.config import settings
 from app.core.exceptions import (
     BadRequestError,
     ConflictError,
@@ -90,6 +89,9 @@ from app.modules.practices.audience_service import (
 )
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.promos.models import Promo
+from app.modules.stream.entry import recording_of
+from app.modules.stream.models import MeetingPresence, PracticeMeeting
+from app.modules.stream.people import person_comes, person_leaves
 from app.modules.users.models import User
 
 if TYPE_CHECKING:
@@ -357,14 +359,10 @@ async def create_booking(
         purchase=purchase,
     )
 
-    # E21 step E: create the Zoom registrant for this booking. Best-effort,
-    # never raises, never blocks -- if the meeting isn't active yet or the
-    # Zoom call fails, the booking above has ALREADY succeeded; the
-    # registrant is queued for the retry poller (PROMPT №520 amendment,
-    # restated explicitly: not softened into "usually"). Lazy import, same
-    # one-way-dependency pattern as diary above.
-    from app.modules.zoom.service import create_registrant_for_booking
-    await create_registrant_for_booking(booking, user, session)
+    # E21 step E, BE-422: where the practice's service registers people, this
+    # one is queued; the worker registers him after the commit
+    # (stream/people.py). The booking succeeds whatever the service answers.
+    await person_comes(booking, user, session)
 
     return booking
 
@@ -504,15 +502,14 @@ async def cancel_booking(
 
     T-13 (PROMPT №727): locks Practice BEFORE Booking -- NOT the reverse.
     This used to lock Booking first and Practice only later (inside
-    recalculate_participants), the exact mirror image of the order the Zoom
-    report poller uses on the SAME two tables (report_poller.py's
-    _process_one locks Practice, then ingest_report_for_meeting/
-    apply_legacy_proxy_fallback lock Booking rows). That inversion was a
+    recalculate_participants), the exact mirror image of the order the
+    decider of attendance uses on the SAME two tables (stream/attendance.py's
+    decide_one locks Practice, then the Booking rows). That inversion was a
     genuine deadlock precondition, not a theoretical one: a CONFIRMED
     booking on a COMPLETED practice is a normal, non-transient state
-    whenever a real Zoom meeting is involved -- _finalize_practice_core
-    defers exactly these bookings, left unflipped, for the poller to decide
-    later (see its zoom_tracked branch) -- so cancel_booking and the poller
+    whenever a meeting is involved -- _finalize_practice_core defers
+    exactly these bookings, left unflipped, for the decider -- so
+    cancel_booking and the decider
     could genuinely race the same Practice + Booking rows in opposite lock
     order. Now matches the order already established by create_booking
     (above, in this file) and confirm_waitlist (waitlist/service.py's own
@@ -558,15 +555,15 @@ async def cancel_booking(
             f"{booking.status}"
         )
 
-    # T-13 (PROMPT №727): reachable, not hypothetical -- a Zoom-tracked
-    # practice's still-CONFIRMED bookings are left exactly as CONFIRMED at
-    # practice completion (bookings/service.py's zoom_tracked branch,
-    # _finalize_practice_core), awaiting the report poller's decision.
+    # T-13 (PROMPT №727): reachable, not hypothetical -- the still-
+    # CONFIRMED bookings of a practice that had a meeting are left exactly as
+    # CONFIRMED at its completion (_finalize_practice_core), awaiting the
+    # decision by its service's report (stream/attendance.py).
     # _finalize_practice_core ALSO unconditionally finalizes every purchase
     # for the practice at that same moment (money settlement was never
     # gated on the attendance verdict). So without this guard, cancelling
     # here would flip booking.status to CANCELLED -- silently pre-empting
-    # whatever the poller was about to decide -- while refund_booking/
+    # whatever that decision was about to be -- while refund_booking/
     # early_finalize_booking's own idempotency guard (purchase.status !=
     # PENDING) would silently no-op the money side, since the purchase is
     # already COMPLETED. The booking would end up CANCELLED with no refund
@@ -701,13 +698,9 @@ async def cancel_booking(
         user_id=str(booking.user_id),
     )
 
-    # E21 step E: registrant cancel. Our own row's status is the authority
-    # regardless of Zoom's outcome; since BE-96 no Zoom HTTP happens here --
-    # the Zoom-side cancel is queued and made by the retry poller after
-    # commit (see cancel_registrant_for_booking, and its KNOWN CEILING for
-    # the one race in which this transaction still waits on a Zoom call).
-    from app.modules.zoom.service import cancel_registrant_for_booking
-    await cancel_registrant_for_booking(booking, session)
+    # E21 step E, BE-422: his registration with the service, if there is one, is
+    # over from this commit on; the service is told after it.
+    await person_leaves(booking, session)
 
     return booking
 
@@ -839,14 +832,13 @@ async def resolve_bookings_via_legacy_proxy(
     """Decide a batch of CONFIRMED bookings via the join_at/PRE-checkin
     proxy, tagged attendance_decided_via='legacy_proxy'. THE ONE PLACE that
     knows how the proxy decides -- used both by _finalize_practice_core
-    (practices with no active Zoom meeting, decided immediately) and by
-    zoom/attendance_service.py's deadline fallback (Zoom-tracked practices
-    whose report never arrived in time). Returns (user_id, booking_id,
+    (practices that never had a meeting, decided immediately) and by
+    stream/attendance.py (those no service can tell of). Returns (user_id, booking_id,
     status) outcomes for the caller's own diary projection -- this function
     does not project anything itself, since the two callers project at
     different moments (immediately vs. later).
 
-    W-1: presence is proven by a Zoom join OR a PRE check-in. Callers pass
+    W-1: presence is proven by joined_at OR a PRE check-in. Callers pass
     already FOR-UPDATE-locked, already-CONFIRMED bookings; this does not
     re-check either.
     """
@@ -900,26 +892,15 @@ async def _finalize_practice_core(
     the same way.
 
     Transitions:
-    - NO active Zoom meeting, OR an active meeting created in Zoom STUB mode
-      (PROMPT №530, settings.is_zoom_stub -- the test suite's, BE-192):
-      confirmed + (joined_at IS NOT NULL OR PRE check-in) -> attended, else
-      -> no_show. Decided HERE, immediately, tagged legacy_proxy (unchanged
-      from before E21 step F -- covers practices published before Zoom
-      shipped, and every stub meeting, since a stub meeting can never
-      produce a real report).
-    - HAS an active meeting AND real credentials are configured (E21 step
-      F): confirmed bookings are DEFERRED -- left exactly as CONFIRMED, NOT
-      flipped here, NOT included in this call's diary projection or
-      feedback push. They are decided later by zoom/report_poller.py
-      (Zoom's report ripens ~15 min after a meeting ends, so deciding at
-      THIS moment would almost always just be "not ready yet"), or by that
-      module's deadline fallback if Zoom's report never arrives within
-      settings.zoom_attendance_decision_deadline_minutes. See
-      zoom/attendance_service.py's module docstring for the full mechanism
-      this defers to.
-    - HAS a meeting of meet that was created (BE-401): DEFERRED the same
-      way, decided later by meet's feed (meet/attendance_service.py) after
-      the meeting's `closed`, or by the same fallback at the same deadline.
+    - NO meeting was ever made: confirmed + (joined_at IS NOT NULL OR PRE
+      check-in) -> attended, else -> no_show. Decided HERE, immediately,
+      tagged legacy_proxy.
+    - HAD a meeting made, of any generation (people may have been in one lost
+      since): confirmed bookings are DEFERRED -- left exactly as CONFIRMED,
+      NOT flipped here, NOT included in this call's diary projection or
+      feedback push. Its service tells who was there only some time after the
+      end; stream/attendance.py decides them then, or at its deadline by the
+      same proxy. With the option `stream` off too.
     - Practice status -> completed (UNCONDITIONALLY, regardless of the above)
     - All pending purchases -> completed (unfreeze + commission) --
       UNCONDITIONALLY. Money settlement was never gated on attended/no_show
@@ -943,44 +924,10 @@ async def _finalize_practice_core(
     bookings_result = await session.execute(bookings_stmt)
     bookings = bookings_result.scalars().all()
 
-    # E21 step F: an active Zoom meeting means these bookings' attendance is
-    # decided by zoom/report_poller.py, not here. Local import (zoom is a
-    # separate bounded context -- one-way dependency, same pattern as the
-    # diary/notifications imports elsewhere in this function).
-    from app.modules.zoom.models import ZoomMeeting, ZoomMeetingStatus
+    # Local import: stream/attendance.py reaches back into this module.
+    from app.modules.stream.attendance import was_held
 
-    zoom_meeting = (
-        await session.execute(
-            select(ZoomMeeting).where(
-                ZoomMeeting.practice_id == practice_id,
-                ZoomMeeting.status == ZoomMeetingStatus.ACTIVE.value,
-            )
-        )
-    ).scalar_one_or_none()
-    # PROMPT №530: an active meeting created in Zoom STUB mode (the test
-    # suite's -- no instance runs the stub, BE-192) can never
-    # produce a real attendance report; zoom/report_poller.py would poll
-    # forever and the deadline fallback (settings.
-    # zoom_attendance_decision_deadline_minutes, 120) would be the ONLY
-    # thing that ever decided it -- a two-hour delay on the diary card,
-    # accrued hours, practice counts, and feedback eligibility for every
-    # single practice, a live regression the deploy battery's green run
-    # would not have caught (see test_diary_feed.py's finalize test). A
-    # stub meeting still gets created and exercised normally everywhere
-    # else (reschedule, retry, registrant creation, report ingestion all
-    # stay fully covered by stub mode, per zoom_client.py's own docstring --
-    # only THIS decision treats it as untracked). Outside the stub
-    # settings.is_zoom_stub is False and the deferral is on.
-    zoom_tracked = zoom_meeting is not None and not settings.is_zoom_stub
-    # BE-401: a practice on meet whose meeting was created (of any
-    # generation -- people may have entered one meet lost since) is decided
-    # by meet's feed, or by the fallback at the deadline
-    # (meet/attendance_service.py) -- with the option on or off: the decider
-    # runs without it. A meeting never created had nobody in it: decided
-    # here, as a practice without a meeting.
-    from app.modules.meet.service import has_created_meet_meeting
-
-    meet_tracked = await has_created_meet_meeting(practice_id, session)
+    held = await was_held(practice_id, session)
 
     attended_count = 0
     no_show_count = 0
@@ -991,12 +938,11 @@ async def _finalize_practice_core(
     # are NOT added here -- their card is projected later, when decided.
     outcomes: list[tuple[UUID, UUID, str]] = []
 
-    if zoom_tracked or meet_tracked:
+    if held:
         deferred_count = len(bookings)
         logger.info(
             "practice_finalize_attendance_deferred",
             practice_id=str(practice_id),
-            platform="meet" if meet_tracked else "zoom",
             deferred_bookings=deferred_count,
         )
     else:
@@ -1016,7 +962,7 @@ async def _finalize_practice_core(
     # after the master's profile, that KEY SHARE closed a cycle with a
     # purchase by a participant of another practice of the master (the
     # buyer's row FOR UPDATE, then the profile: purchase.py LOCKS): 40P01.
-    # Exactly the outcomes: a booking deferred to Zoom's report is not
+    # Exactly the outcomes: a booking deferred to the service's report is not
     # written here. They are the buyers of the purchases completed below.
     # BE-368: the person of a «Личная»'s request still open -- the worker
     # skipped its start step -- is in the same sorted set: the request
@@ -1055,7 +1001,7 @@ async def _finalize_practice_core(
         actor=actor,
         attended=attended_count,
         no_show=no_show_count,
-        deferred_to_zoom=deferred_count,
+        deferred=deferred_count,
         purchases_finalized=len(finalized),
     )
 
@@ -1078,7 +1024,7 @@ async def _finalize_practice_core(
     # (a notification_request with a future scheduled_at), one per
     # just-resolved ATTENDED booking -- velo expands the audience
     # (ID-4; the old engine's target=practice resolver is gone with
-    # the module). Deferred (zoom-tracked) bookings never got a nudge
+    # the module). Deferred bookings never got a nudge
     # on this path before and still do not -- parity kept, noted in
     # the T1 report. prompt.leave_review is deliberately NOT scheduled
     # in v1 (Master-chat 2026-07-28) -- enabling it is one more
@@ -1200,13 +1146,13 @@ async def get_attendance(
                   instead of a bare user_id.
       - checkins: booking_id -> PRE Checkin, the participant's pre-practice
                   check-in (mood + comment), when they left one.
-    ...and unmatched_count: the size of the Zoom unmatched bucket for this
-    practice (E21 plan sec 6) -- COUNT only: the bucket's rows are not
+    ...and unmatched_count: the rows of the services' reports nobody of ours
+    was recognized in (E21 plan sec 6) -- COUNT only: the bucket's rows are not
     shown to the master, they can be anyone who joined by the link, not a
     participant of his. What he sees of his own participants -- their
     email and companies under the instance's setting -- is BE-397's
-    (bookings/client_contacts.py, called by the router). 0 if there's no
-    Zoom meeting for this practice at all.
+    (bookings/client_contacts.py, called by the router). 0 for a
+    practice without a meeting, or one whose service names our people itself.
 
     Both maps are built with one batch query each (id IN (...)), so the
     endpoint stays N+1-free no matter how many participants there are.
@@ -1259,27 +1205,17 @@ async def get_attendance(
         booking_ids, session,
     )
 
-    # E21 step G: unmatched-bucket count for the master's roster (count
-    # only, no raw rows -- they can be strangers who joined by the link; see
-    # the docstring). Local import keeps
-    # the bookings -> zoom dependency one-way, same pattern as diary above.
-    from app.modules.zoom.models import ZoomAttendanceSegment, ZoomMeeting
-
-    zoom_meeting = (
-        await session.execute(
-            select(ZoomMeeting.id).where(ZoomMeeting.practice_id == practice_id)
+    # E21 step G: how many rows of the services' reports nobody of ours was
+    # recognized in (count only, no raw rows -- they can be strangers who
+    # joined by the link; see the docstring).
+    unmatched_count = await session.scalar(
+        select(func.count(MeetingPresence.id))
+        .join(PracticeMeeting, PracticeMeeting.id == MeetingPresence.meeting_id)
+        .where(
+            PracticeMeeting.practice_id == practice_id,
+            MeetingPresence.participant_id.is_(None),
         )
-    ).scalar_one_or_none()
-    unmatched_count = 0
-    if zoom_meeting is not None:
-        unmatched_count = (
-            await session.execute(
-                select(func.count(ZoomAttendanceSegment.id)).where(
-                    ZoomAttendanceSegment.zoom_meeting_id == zoom_meeting,
-                    ZoomAttendanceSegment.matched_registrant_row_id.is_(None),
-                )
-            )
-        ).scalar_one()
+    )
 
     return practice, bookings, users, checkins, unmatched_count
 
@@ -1317,70 +1253,6 @@ async def companies_of_bookings(
     return companies
 
 
-async def _registrant_link_states(
-    booking_ids: list[UUID],
-    session: AsyncSession,
-) -> dict[UUID, tuple[bool, bool]]:
-    """Per booking: (its own registrant has an entry token, True when none
-    will come). One query for the page -- the no-N+1 pattern of the diary
-    flags in list_user_bookings. Shared by list_user_bookings and
-    list_upcoming_bookings so the two dashboard lists cannot disagree.
-
-    Standalone F4: no URL leaves this function any more. The person enters
-    through the practice screen's Meeting SDK, and all a list needs is
-    whether he CAN -- zoom/service.py's registrant_entry_token, the same
-    predicate the resolver's PERSONAL rung and the attendance verdict use.
-
-    role='student' is implicit -- booking_id is NULL for the master's own
-    host row (see ZoomRegistrant model docstring).
-
-    PROMPT №563: joined to ZoomMeeting.status == ACTIVE. Without this, a
-    registrant row whose token was set while the meeting was active keeps
-    reading "ready" after the meeting is deleted outside the normal cancel
-    flow (the registrant row is not touched on delete, only the meeting --
-    status must be checked here). A booking whose meeting is not active is
-    absent from the result and reads (False, False): the meeting's own state
-    is on PracticeSummary.zoom_meeting_status, and that is what tells the
-    participant why.
-
-    BE-72: the flag is zoom/service.py's link_unavailable_reason, the same
-    predicate resolve_zoom_entry answers UNAVAILABLE from, so a list row and
-    the practice screen say the same thing about the same registrant.
-    """
-    # Runtime-local imports keep the bookings -> zoom dependency one-way.
-    from app.modules.zoom.models import (
-        ZoomMeeting,
-        ZoomMeetingStatus,
-        ZoomRegistrant,
-        ZoomRegistrantStatus,
-    )
-    from app.modules.zoom.service import (
-        link_unavailable_reason,
-        registrant_entry_token,
-    )
-
-    if not booking_ids:
-        return {}
-    registrants = (
-        await session.execute(
-            select(ZoomRegistrant)
-            .join(ZoomMeeting, ZoomRegistrant.zoom_meeting_id == ZoomMeeting.id)
-            .where(
-                ZoomRegistrant.booking_id.in_(booking_ids),
-                ZoomRegistrant.status != ZoomRegistrantStatus.CANCELLED.value,
-                ZoomMeeting.status == ZoomMeetingStatus.ACTIVE.value,
-            )
-        )
-    ).scalars().all()
-    return {
-        r.booking_id: (
-            registrant_entry_token(r) is not None,
-            link_unavailable_reason(r) is not None,
-        )
-        for r in registrants
-    }
-
-
 async def list_user_bookings(
     user: User,
     session: AsyncSession,
@@ -1390,7 +1262,7 @@ async def list_user_bookings(
     offset: int = 0,
     scheduled_from: datetime | None = None,
     scheduled_to: datetime | None = None,
-) -> tuple[list[tuple[Booking, Practice, bool, bool, bool, bool, bool]], int]:
+) -> tuple[list[tuple[Booking, Practice, bool, bool, bool]], int]:
     """List bookings for a user with practice details (paginated).
 
     WINDOW (BE-139, the MCP calendar): scheduled_from / scheduled_to bound
@@ -1416,7 +1288,6 @@ async def list_user_bookings(
 
     Returns:
         Tuple of (list of (Booking, Practice, has_feedback, has_checkin,
-        zoom_registrant_ready, zoom_registrant_link_unavailable,
         has_reflection) tuples, total count).
     """
     # Local import keeps the bookings -> diary dependency one-way and avoids
@@ -1510,19 +1381,12 @@ async def list_user_bookings(
             ).scalars().all()
         )
 
-    # T21-1: this user's own registrant entry state per booking (set
-    # membership, same no-N+1 pattern as the diary flags above). See
-    # _registrant_link_states for the meeting-state join (PROMPT №563) and
-    # the BE-72 "nothing to enter with will come" flag.
-    link_states = await _registrant_link_states(booking_ids, session)
-
     items = [
         (
             booking,
             practice,
             booking.practice_id in feedback_practice_ids,
             booking.id in checkin_booking_ids,
-            *link_states.get(booking.id, (False, False)),
             booking.id in reflection_booking_ids,
         )
         for booking, practice in page
@@ -1536,7 +1400,7 @@ async def list_upcoming_bookings(
     session: AsyncSession,
     *,
     limit: int = 10,
-) -> list[tuple[Booking, Practice, bool, bool, bool, bool, bool]]:
+) -> list[tuple[Booking, Practice, bool, bool, bool]]:
     """Confirmed bookings that are live-or-upcoming, soonest first.
 
     Feeds the dashboard «Ближайшая практика» widget. Unlike list_user_bookings
@@ -1553,7 +1417,6 @@ async def list_upcoming_bookings(
     old bound would then drop out of the widget while it is still on.
 
     Returns the same (Booking, Practice, has_feedback, has_checkin,
-    zoom_registrant_ready, zoom_registrant_link_unavailable,
     has_reflection) row shape as list_user_bookings so the router reuses one
     response builder.
     """
@@ -1610,15 +1473,12 @@ async def list_upcoming_bookings(
             ).scalars().all()
         )
 
-    link_states = await _registrant_link_states(booking_ids, session)
-
     return [
         (
             booking,
             practice,
             booking.practice_id in feedback_practice_ids,
             booking.id in checkin_booking_ids,
-            *link_states.get(booking.id, (False, False)),
             # has_reflection: this list is CONFIRMED only, and a reflection
             # needs a no_show booking, which never returns to CONFIRMED.
             False,
@@ -1664,8 +1524,8 @@ async def get_booking_by_id(
 # REC-1 (PROMPT №618): watch-recording, own booking only
 # ===================================================================
 
-# Deliberately NOT practices/service.py's ZOOM_VISIBLE_BOOKING_STATUSES --
-# that constant gates the PRE-practice join link and excludes no_show on
+# Deliberately NOT stream/entry.py's ENTERING_BOOKINGS -- that set gates
+# entering the meeting and excludes no_show on
 # purpose (a no_show never needed to join). This is the opposite side of
 # the practice's lifecycle: owner ruling (REC-1) is that entitlement is the
 # BOOKING, never attendance, so no_show gets the SAME access as attended.
@@ -1707,8 +1567,7 @@ async def get_booking_recording(
     owner-or-master check does not apply). This is a student-facing "my
     bookings" feature; whether the master needs their own path to the same
     recording is a separate, undecided product question -- the master has
-    no independent way to reach it either, since the meeting runs under the
-    S2S app's own Zoom user, not the master's own account.
+    no independent way to reach it either.
     """
     stmt = (
         select(Booking, Practice)
@@ -1726,32 +1585,7 @@ async def get_booking_recording(
     if not is_booking_recording_eligible(booking, practice):
         raise NotFoundError("Booking not found")
 
-    from app.modules.zoom.models import ZoomMeeting
-
-    zoom_meeting = (
-        await session.execute(
-            select(ZoomMeeting).where(ZoomMeeting.practice_id == practice.id)
-        )
-    ).scalar_one_or_none()
-    if zoom_meeting is None or not zoom_meeting.zoom_meeting_id:
-        return "unavailable", None
-
-    from app.modules.zoom.service import get_meeting_recording_link
-    from app.modules.zoom.zoom_client import ZoomAPIError
-
-    try:
-        url = await get_meeting_recording_link(zoom_meeting.zoom_meeting_id)
-    except ZoomAPIError as exc:
-        logger.warning(
-            "booking_recording_zoom_error",
-            booking_id=str(booking_id),
-            status_code=exc.status_code,
-        )
-        return "error", None
-
-    if url is None:
-        return "unavailable", None
-    return "available", url
+    return await recording_of(practice.id, session)
 
 
 # ===================================================================

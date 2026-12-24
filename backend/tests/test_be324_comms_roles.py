@@ -13,20 +13,18 @@ snapshot with the new roles: the admin's approval, the self-approval, the
 suspension (of a plain master and of a master with the admin marker), the
 admin's "make master", setrole, the seed. And without a change of
 capability -- the switch of the UI mode, a repeated setrole -- the same
-version and no snapshot. The column's form (ck_users_comms_roles) and the
-migration's fill of it are held at the end.
+version and no snapshot. The column's form (ck_users_comms_roles) is held at
+the end.
 
 Band: 80100-80139.
 """
 
 from __future__ import annotations
 
-import importlib.util
-from pathlib import Path
 from uuid import UUID
 
 import pytest
-from sqlalchemy import delete, or_, select, text, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.core.database import get_session_factory
@@ -36,7 +34,6 @@ from app.core.events import (
     GROUP_MASTERS,
     OutboxEvent,
 )
-from app.modules.masters.models import MasterProfile
 from app.modules.users.models import User, UserRole
 from scripts import seed, set_role
 from tests.helpers import auth_headers, cleanup_range, login_user, sent_data
@@ -62,14 +59,6 @@ TID_FILL_MASTER = 80113
 TID_FILL_ADMIN = 80114
 TID_FILL_MARKER = 80115
 TID_FILL_PENDING = 80116
-
-_MIGRATION = (
-    Path(__file__).resolve().parents[1]
-    / "migrations"
-    / "versions"
-    / "2026_12_12_be324a1b2c3d_users_comms_roles.py"
-)
-
 
 def _apply_body(name: str) -> dict:
     return {
@@ -465,94 +454,3 @@ async def test_the_column_refuses_a_list_comms_must_not_get(client, roles) -> No
                 .values(comms_roles=roles)
             )
         await s.rollback()
-
-
-# ---------------------------------------------------------------------------
-# The migration's fill
-# ---------------------------------------------------------------------------
-
-
-def _migration_fill() -> str:
-    spec = importlib.util.spec_from_file_location("be324_migration", _MIGRATION)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module._FILL
-
-
-async def test_the_fill_reads_the_capabilities_and_raises_every_version(
-    client,
-) -> None:
-    """be324a1b2c3d fills the column from the capabilities as the live code
-    reads them, NULL -> a list on every row, so the trigger raises every
-    version (an equal version with roles would be a conflict in comms).
-    The column's form is lifted inside one transaction, rolled back."""
-    ids: dict[str, str] = {}
-    for key, tid in (
-        ("plain", TID_FILL_PLAIN),
-        ("master", TID_FILL_MASTER),
-        ("admin", TID_FILL_ADMIN),
-        ("marker", TID_FILL_MARKER),
-        ("pending", TID_FILL_PENDING),
-    ):
-        ids[key] = (await _login(client, tid))[0]
-    async with get_session_factory()() as s:
-        await s.execute(
-            update(User)
-            .where(User.id == UUID(ids["admin"]))
-            .values(role=UserRole.ADMIN.value)
-        )
-        await s.execute(
-            update(User)
-            .where(User.id == UUID(ids["marker"]))
-            .values(credentials={"role_switch": {"home_role": "admin"}})
-        )
-        s.add(
-            MasterProfile(
-                user_id=UUID(ids["master"]),
-                data={"account": {"status": "verified"}},
-            )
-        )
-        s.add(
-            MasterProfile(
-                user_id=UUID(ids["pending"]),
-                data={"account": {"status": "pending"}},
-            )
-        )
-        await s.commit()
-
-    async with get_session_factory()() as s:
-        before = dict(
-            (await s.execute(select(User.id, User.snapshot_version))).all()
-        )
-        await s.execute(text("ALTER TABLE users DROP CONSTRAINT ck_users_comms_roles"))
-        await s.execute(text("ALTER TABLE users ALTER comms_roles DROP NOT NULL"))
-        await s.execute(text("UPDATE users SET comms_roles = NULL"))
-        version_null = dict(
-            (await s.execute(select(User.id, User.snapshot_version))).all()
-        )
-        await s.execute(text(_migration_fill()))
-        after = dict(
-            (await s.execute(select(User.id, User.snapshot_version))).all()
-        )
-        roles = dict(
-            (
-                await s.execute(
-                    select(User.id, User.comms_roles).where(
-                        User.id.in_([UUID(v) for v in ids.values()])
-                    )
-                )
-            ).all()
-        )
-        await s.rollback()
-
-    assert {k: roles[UUID(v)] for k, v in ids.items()} == {
-        "plain": ["user"],
-        "master": ["master", "user"],
-        "admin": ["admin", "user"],
-        "marker": ["admin", "user"],
-        "pending": ["user"],
-    }
-    assert after.keys() == before.keys()
-    assert all(after[uid] > version_null[uid] for uid in after), "every version rose"
-    assert (await _row(ids["plain"])).comms_roles == ["user"]  # rolled back

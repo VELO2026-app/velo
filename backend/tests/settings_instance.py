@@ -21,9 +21,7 @@ INSTANCE: dict[str, object] = {
     # prod went with velpay's connection).
     "option_payments": True,
     "option_schools": True,
-    "option_zoom": True,
-    # BE-308: meet, with its three values below.
-    "option_meet": True,
+    "option_stream": True,
     "option_telegram": True,
     "option_llm": True,
     "option_login_email": True,
@@ -48,14 +46,6 @@ INSTANCE: dict[str, object] = {
     "timezone": "Europe/Kyiv",
     "database_url": "postgresql+asyncpg://u:p@h/db",
     "telegram_bot_token": "123456:bot-token",
-    "zoom_account_id": "zoom-account",
-    "zoom_client_id": "zoom-client",
-    "zoom_client_secret": "zoom-secret",
-    "zoom_sdk_client_id": "zoom-sdk-client",
-    "zoom_sdk_client_secret": "zoom-sdk-secret",
-    "meet_api_url": "https://api.meet.example.com",
-    "meet_calls_domain": "meet.example.com",
-    "meet_api_key": "minted-meet-key",
     # BE-193: the storage's point as compose puts its URL together, and the
     # backend's minted secret.
     "storage_endpoint": "http://velo-storage-velo-storage:9000",

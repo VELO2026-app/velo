@@ -3,17 +3,17 @@
 // =============================================================================
 //
 // Pinned here: the masking of a recording (every field, every text, the
-// blocks, media and frames, Zoom's root), no code from elsewhere, no network
+// blocks, media and frames, a call library's root), no code from elsewhere, no network
 // or console capture; every URL that leaves loses its query and fragment;
 // nothing leaves while an admin is in the app; PostHog learns the account's id
 // and role and nothing else, and forgets them on sign-out; the recording
-// stops while a Zoom meeting holds the page. And the census of the blocks
+// stops while a call holds the page. And the census of the blocks
 // marked ph-no-capture in the templates: the diary, the chats, the check-in
 // texts, the payment window. Also: the keys of the heatmap's points are cut
 // like any URL (a screen may carry a name in its query), an invite's token in
 // the path becomes `:token`, a recording masks every attribute but the
 // layout's (maskAttribute), no /flags request leaves (it would carry the
-// start address past before_send), and nothing leaves during a Zoom meeting
+// start address past before_send), and nothing leaves during a call
 // -- not even the taps.
 //
 // posthog-js itself is mocked: these are our settings and our seams. The
@@ -26,6 +26,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { CaptureResult } from 'posthog-js'
 import type { AnalyticsPerson } from './analytics'
+import { CALL_CLASS } from './dom'
 import {
   BLOCK_CLASS,
   BLOCK_SELECTOR,
@@ -62,7 +63,6 @@ vi.mock('./host', () => ({
     },
   },
 }))
-vi.mock('./zoom-sdk', () => ({ MEETING_CLASS: 'velo-zoom-meeting' }))
 
 const TARGET = { key: 'phc_test_not_a_key', host: 'https://ph.example.test' }
 const open = { blocked: () => false }
@@ -280,7 +280,7 @@ describe('posthogConfig', () => {
     expect(options.maskAttributeFn).toBe(maskAttribute)
   })
 
-  it('blocks the marked blocks, Zoom, frames and media', () => {
+  it('blocks the marked blocks, the root of a call library, frames and media', () => {
     expect(recording.blockClass).toBe(BLOCK_CLASS)
     expect(BLOCK_CLASS).toBe('ph-no-capture')
     for (const selector of ['#zmmtg-root', 'iframe', 'img', 'video', 'canvas']) {
@@ -401,7 +401,7 @@ describe('follow', () => {
     expect(driver.startSessionRecording).not.toHaveBeenCalled()
   })
 
-  it('a Zoom meeting stops the recording; leaving it starts it again', () => {
+  it('a call stops the recording; leaving it starts it again', () => {
     const { driver, setMeeting } = harness({ id: 'u-1', role: 'user' })
 
     setMeeting(true)
@@ -480,7 +480,7 @@ describe('startPosthog', () => {
     vi.unstubAllGlobals()
   })
 
-  it.each(['velo-zoom-meeting', 'velo-meet-call'])(
+  it.each([CALL_CLASS])(
     '%s on <html> shuts before_send; its end discards the pending heatmap points',
     (mark) => {
       let changed: () => void = () => {}

@@ -54,8 +54,8 @@ SchoolMasterOfferStateLiteral = Literal[
 # The school's avatar url (GT-17)
 #
 # THE FIRST FIELD IN THIS BACKEND THAT TAKES A URL FROM A USER. Every other
-# avatar_url in the tree is an OUTPUT copied from Telegram, and every zoom
-# link is minted by the Zoom API -- checked by grep before this was
+# avatar_url in the tree is an OUTPUT copied from Telegram, and every
+# meeting's address is made by its service -- checked by grep before this was
 # written, and it is why there is no precedent to copy and why this block
 # is as long as it is. The value ends up in an <img src> in front of every
 # member of the school.

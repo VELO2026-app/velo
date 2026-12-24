@@ -73,7 +73,7 @@
         },
         "title": "The practice is booked!",
         "practiceLine": "Practice: {title}, {when}\n\n{body}",
-        "zoomNote": "You will be able to join Zoom right in @:brand — on the practice screen.",
+        "callNote": "You will be able to join the meeting right in @:brand — on the practice screen.",
         "sendRequest": "Send a request"
       },
       "calendar": {
@@ -344,11 +344,11 @@
       "feedback": {
         "waiting": {
           "title": "Waiting for attendance confirmation",
-          "text": "Feedback can be left once Zoom confirms your attendance"
+          "text": "Feedback can be left once your attendance is confirmed"
         },
         "unavailable": "Feedback is unavailable",
         "gate": {
-          "notAttended": "Zoom did not confirm your attendance at this practice",
+          "notAttended": "Your attendance at this practice was not confirmed",
           "cancelled": "The booking for this practice has been cancelled"
         },
         "question": {
@@ -560,16 +560,14 @@
           "title": "Practice not found",
           "text": "It may have been deleted, or the link was copied incompletely"
         },
-        "zoomNotConfigured": "Zoom inside the app is not configured",
-        "zoomServerBroken": "Zoom sign-in does not work on this server yet. Contact support.",
         "cancelled": {
           "title": "The practice has been cancelled",
           "text": "Its entry will no longer open"
         },
-        "entryUnavailable": "Zoom entry is unavailable",
-        "registrationFailed": "Your personal meeting registration could not be created, and there will be no retry. Contact support.",
+        "entryUnavailable": "Entry is unavailable",
+        "entryUnavailableText": "You will not be able to join this meeting. Contact support.",
         "notBooked": "You are not booked",
-        "notBookedHint": "Book the practice — after booking, the Zoom entry will open here",
+        "notBookedHint": "Book the practice — after booking, the entry will open here",
         "toPractice": "To the practice",
         "entryPreparing": "Entry is unavailable",
         "entryPreparing2": "The entry is being prepared",
@@ -577,12 +575,12 @@
         "desktopCameraHint": "To turn the camera on, open @:brand from a desktop",
         "toast": {
           "stateChanged": "The practice state has changed",
-          "zoomOpenFailed": "Failed to open Zoom. Try again"
+          "entryFailed": "Failed to join the meeting. Try again"
         },
         "liveBadge": "Live",
         "titleFallback": "Practice",
         "start": "Start",
-        "zoomFailed": "Failed to create the meeting — contact the master"
+        "meetingFailed": "Failed to create the meeting — contact the master"
       },
       "reflection": {
         "practiceFallback": "Practice",
@@ -963,12 +961,12 @@
         },
         "liveNow": "Now",
         "liveBadge": "Live",
-        "zoomPreparing": "The Zoom entry is still being prepared",
+        "entryPreparing": "The entry is still being prepared",
         "inMinutes": "in {n} min",
         "inHours": "in {n} h",
         "findPractice": "Find a practice",
-        "zoomFailed": "Failed to create the meeting — contact the master",
-        "zoomUnavailable": "Zoom is unavailable"
+        "meetingFailed": "Failed to create the meeting — contact the master",
+        "entryUnavailable": "Entry is unavailable"
       },
       "userInbox": {
         "empty": {

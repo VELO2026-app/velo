@@ -131,18 +131,7 @@ from app.modules.diary.models import (  # noqa: F401  # Phase 8.1-8.4 + redesign
     DiaryEvent,
     Reflection,
 )
-from app.modules.zoom.models import (  # noqa: F401  # E21 + GT-21
-    ZoomMeeting,
-    ZoomRegistrant,
-    ZoomAttendanceSegment,
-    ZoomGuestName,
-)
-from app.modules.meet.models import (  # noqa: F401  # BE-308
-    MeetEvent,
-    MeetFeedCursor,
-    MeetMeeting,
-    MeetingTransfer,  # BE-372
-)
+from app.modules.stream import tables as _stream_tables  # noqa: F401  # BE-422
 # Library module has no active models yet (Phase 9.2 stub).
 
 # Comms outbox relay (Phase 6 / T0; since T1 the ONLY notification
@@ -151,19 +140,17 @@ from app.core.comms_listener import run_listener  # BE-134
 from app.core.events.relay import run_relay  # Phase 6 / T0
 from app.core.events.resync import run_resyncs  # BE-325
 from app.modules.velpay.reader import reader_wanted, run_reader  # BE-311
-from app.modules.meet import attendance_service as meet_attendance  # BE-401
-from app.modules.meet import feed_reader as meet_feed  # BE-401
-from app.modules.meet import lifecycle_poller as meet_lifecycle  # BE-400
 from app.core.events.models import OutboxEvent  # noqa: F401  # Phase 6 / T0
 
 # Practice auto-finalizer (Batch 1).
 from app.modules.bookings.autofinalize import run_autofinalizer  # Batch 1
 
-# Zoom meeting-creation retry poller (E21 step D).
-from app.modules.zoom.retry_poller import run_zoom_retry_poller  # E21
-
-# Zoom report poller -- the attendance decision (E21 step F).
-from app.modules.zoom.report_poller import run_zoom_report_poller  # E21
+# The meetings of practices on the connected stream services (BE-422).
+from app.modules.stream import connected
+from app.modules.stream.attendance import run_attendance_worker
+from app.modules.stream.connections import CONNECTIONS_FILE
+from app.modules.stream.contract import connector_of
+from app.modules.stream.lifecycle import run_meeting_worker
 
 # Support spam bin -- deletes spam tickets past the retention (BE-162 (2)).
 from app.modules.support.purge import run_support_spam_purge  # BE-162 (2)
@@ -190,11 +177,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     relay_task: asyncio.Task | None = None
     listener_task: asyncio.Task | None = None
     autofinalizer_task: asyncio.Task | None = None
-    zoom_retry_task: asyncio.Task | None = None
-    zoom_report_task: asyncio.Task | None = None
     spam_purge_task: asyncio.Task | None = None
     velpay_reader_task: asyncio.Task | None = None
-    meet_tasks: list[asyncio.Task] = []
+    stream_tasks: list[asyncio.Task] = []
     resync_task: asyncio.Task | None = None
     try:
         await init_redis()
@@ -257,27 +242,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         else:
             logger.info("practice_autofinalizer_disabled")
 
-        # Start Zoom meeting-creation retry poller as background task (E21).
-        # Gated by settings for the same reason as the two workers above:
-        # tests disable it so the loop can't race manual test calls via
-        # FOR UPDATE SKIP LOCKED.
-        # BE-182: the Zoom pollers run only with the option `zoom` on.
-        if settings.zoom_retry_enabled and settings.option_zoom:
-            zoom_retry_task = asyncio.create_task(
-                run_zoom_retry_poller(), name="zoom_retry_poller",
-            )
-        else:
-            logger.info("zoom_retry_poller_disabled")
-
-        # Start Zoom report poller -- the attendance decision (E21 step F).
-        # Gated for the same reason as every worker above: tests disable it
-        # so the loop can't race manual test calls via FOR UPDATE SKIP LOCKED.
-        if settings.zoom_report_enabled and settings.option_zoom:
-            zoom_report_task = asyncio.create_task(
-                run_zoom_report_poller(), name="zoom_report_poller",
-            )
-        else:
-            logger.info("zoom_report_poller_disabled")
         # BE-162 delivery 2: the support spam bin (support/purge.py). Gated
         # like every worker here: tests disable it so the loop cannot purge
         # a test's spam ticket out from under an assertion.
@@ -297,34 +261,28 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             )
         else:
             logger.info("velpay_feed_reader_disabled")
-        # BE-400, BE-401: meet's three workers, gated like every worker here.
-        # The worker of the meetings' life and the reader of the feed run
-        # with the option `meet` on alone -- they call meet; the reader is
-        # one per worker, one active (meet/feed_reader.py). The decider of
-        # attendance runs without the option too: it calls nothing, and a
-        # session of meet finalized while the option was on still waits for
-        # its decision (meet/attendance_service.py).
-        for wanted, run, name in (
-            (
-                meet_lifecycle.worker_wanted(),
-                meet_lifecycle.run_meet_lifecycle_poller,
-                "meet_lifecycle",
-            ),
-            (
-                meet_feed.reader_wanted(),
-                meet_feed.run_meet_feed_reader,
-                "meet_feed_reader",
-            ),
-            (
-                meet_attendance.worker_wanted(),
-                meet_attendance.run_meet_attendance,
-                "meet_attendance",
-            ),
-        ):
-            if wanted:
-                meet_tasks.append(asyncio.create_task(run(), name=name))
-            else:
-                logger.info(f"{name}_disabled")
+        # BE-422: the stream services. What is wrong with a connection never
+        # stops the start: it is a line of `warnings` in /health. The worker
+        # of the meetings' life and what a connector runs all the time (one
+        # reader per process, one active) -- with the option on; the
+        # decider of attendance -- always: a session finished while the option
+        # was on still waits for its decision. Gated like every worker here.
+        connected.connect(CONNECTIONS_FILE if settings.option_stream else None)
+        workers = [(settings.attendance_worker_enabled, run_attendance_worker)]
+        services = connected.connections()
+        on = settings.stream_worker_enabled and settings.option_stream
+        workers.append((on, run_meeting_worker))
+        workers += [
+            (on, run)
+            for service in services
+            for run in connector_of(service.connector).background(service)
+        ]
+        stream_tasks += [asyncio.create_task(run()) for on, run in workers if on]
+        logger.info(
+            "stream_services_connected",
+            connections=[service.name for service in services],
+            workers=len(stream_tasks),
+        )
 
         logger.info(
             "app_started",
@@ -362,22 +320,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             except asyncio.CancelledError:
                 pass
 
-        # Stop Zoom retry poller (E21).
-        if zoom_retry_task is not None and not zoom_retry_task.done():
-            zoom_retry_task.cancel()
-            try:
-                await zoom_retry_task
-            except asyncio.CancelledError:
-                pass
-
-        # Stop Zoom report poller (E21 step F).
-        if zoom_report_task is not None and not zoom_report_task.done():
-            zoom_report_task.cancel()
-            try:
-                await zoom_report_task
-            except asyncio.CancelledError:
-                pass
-
         # Stop the support spam bin (BE-162 delivery 2).
         if spam_purge_task is not None and not spam_purge_task.done():
             spam_purge_task.cancel()
@@ -389,7 +331,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             velpay_reader_task.cancel()
             with suppress(asyncio.CancelledError):
                 await velpay_reader_task
-        for task in meet_tasks:
+        for task in stream_tasks:
             if not task.done():
                 task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -456,7 +398,7 @@ app.include_router(practices_router)
 # mounted the same way) are the ONLY routers here serving HTML to an
 # anonymous browser rather than JSON to our client.
 app.include_router(practices_public_router)       # T-35
-app.include_router(practices_guest_router)        # BE-410: a guest of meet
+app.include_router(practices_guest_router)        # BE-410: a guest's entry in the app
 app.include_router(one_on_one_router)             # BE-368 (the format «Личная»)
 app.include_router(invite_links_router)           # BE-267: /i/{startapp}
 app.include_router(taxonomy_router)               # R5 stage 3a

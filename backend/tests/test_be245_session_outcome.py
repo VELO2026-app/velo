@@ -3,7 +3,7 @@
 # =============================================================================
 #
 # bookings/outcome_service.py: one outcome per booking, written where its
-# fate becomes final -- attendance (the proxy at finalize, Zoom's report),
+# fate becomes final -- attendance (the proxy at finalize, a service's report),
 # cancellation (the user's, in the same branch of the deadline as the
 # money; the master's cancel of the practice; blocks) -- once, ON CONFLICT DO
 # NOTHING; with the snapshots of that moment (B2B by the company that pays
@@ -38,14 +38,6 @@ from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.practices.taxonomy_models import TaxonomyDirection
 from app.modules.schools.models import School, SchoolMember, SchoolMemberKind
 from app.modules.users.models import User, UserRole
-from app.modules.zoom.attendance_service import ingest_report_for_meeting
-from app.modules.zoom.models import (
-    ZoomMeeting,
-    ZoomMeetingStatus,
-    ZoomRegistrant,
-    ZoomRegistrantRole,
-    ZoomRegistrantStatus,
-)
 from tests.helpers import auth_headers, full_cleanup_range, instance_value, login_user
 
 BAND_MIN, BAND_MAX = 88940, 88959
@@ -224,7 +216,7 @@ async def test_the_masters_cancel_of_the_practice_is_not_billable(
 
 
 # ---------------------------------------------------------------------------
-# Attendance: the proxy at finalize, Zoom's report
+# Attendance: the proxy at finalize, a service's report
 # ---------------------------------------------------------------------------
 
 
@@ -250,39 +242,8 @@ async def test_the_proxy_writes_attended_and_no_show_for_a_free_practice(
     assert SessionOutcome(no_show.outcome) in BILLABLE_OUTCOMES
 
 
-async def test_zooms_report_writes_the_outcome(
-    client: AsyncClient,
-    db_session: AsyncSession,
-) -> None:
-    master, _ = await _user(client, db_session, 10, UserRole.MASTER)
-    student, _ = await _user(client, db_session, 11)
-    practice = await _practice(db_session, master, hours_ahead=-2)
-    practice.status = PracticeStatus.COMPLETED.value
-    meeting = ZoomMeeting(
-        practice_id=practice.id,
-        zoom_meeting_id=f"m{uuid4().hex[:8]}",
-        zoom_meeting_uuid=f"u{uuid4().hex[:8]}",
-        status=ZoomMeetingStatus.ACTIVE.value,
-    )
-    db_session.add(meeting)
-    await db_session.flush()
-    booking = await _booking(db_session, practice, student)
-    db_session.add(
-        ZoomRegistrant(
-            zoom_meeting_id=meeting.id,
-            user_id=student,
-            booking_id=booking.id,
-            role=ZoomRegistrantRole.STUDENT.value,
-            registration_email=f"user-{student}@users.velo.invalid",
-            zoom_registrant_id="zoom-reg-245",
-            join_url="https://zoom.us/w/1?tk=r",
-            status=ZoomRegistrantStatus.REGISTERED.value,
-        )
-    )
-    await db_session.flush()
-    assert await ingest_report_for_meeting(meeting, practice, db_session) is True
-    row = await _outcome(db_session, booking.id)
-    assert row is not None and row.outcome == "no_show"
+# By a service's report: tests/test_be422_attendance.py
+# (test_two_services_are_never_added reads the outcome of both answers).
 
 
 # ---------------------------------------------------------------------------

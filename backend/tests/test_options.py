@@ -12,8 +12,9 @@
 #     answers as before;
 #   - payments off: no practice BECOMES paid (created paid, edited from free
 #     to paid); an already paid practice is left alone;
-#   - zoom off: a published practice gets no meeting row, and the client
-#     refuses as a backstop;
+#   - stream off: a published practice and a series' children get no meeting;
+#     no route is closed by it -- entering asks the meeting
+#     (test_be422_entry.py);
 #   - llm off: nothing is queued for translation, the sweep does nothing;
 #   - /health details names the options on.
 #
@@ -49,11 +50,10 @@ from app.modules.practices.service import PAYMENTS_UNAVAILABLE
 from app.modules.promos.router import router as promos_router
 from app.modules.schools.router import member_router as schools_member_router
 from app.modules.schools.router import router as schools_router
+from app.modules.stream.models import PracticeMeeting
 from app.modules.support import translation
 from app.modules.velpay.held_router import router as velpay_held_router
 from app.modules.withdrawals.router import router as withdrawals_router
-from app.modules.zoom import zoom_client
-from app.modules.zoom.models import ZoomMeeting
 from tests.helpers import (
     auth_headers,
     full_cleanup_range,
@@ -115,27 +115,28 @@ def test_every_role_may_turn_payments_on_or_off(
 def test_the_variables_of_an_off_option_are_not_checked(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
-    """zoom off: its variables may be empty or the machine's literal --
+    """payments off: its variables may be empty or the machine's literal --
     neither is checked. On, an empty one is refused (test_config.py)."""
     s = build_settings(
         monkeypatch,
-        option_zoom="false",
-        zoom_account_id=value,
-        zoom_sdk_client_secret=value,
+        option_payments="false",
+        velpay_url=value,
+        velpay_api_key=value,
     )
-    assert not s.option_on("zoom")
+    assert not s.option_on("payments")
 
 
 def test_an_unknown_option_is_a_programming_error() -> None:
-    """The name asked must not be an option. It was "meet" -- unknown until
-    BE-308 declared it; an option velo does not declare stands in now, and
-    "meet" is asked the other way round."""
-    with pytest.raises(KeyError):
-        settings.option_on("diary")
-    with pytest.raises(KeyError):
-        require_option("diary")
-    assert "meet" in OPTIONS
-    assert require_option("meet").option == "meet"
+    """The name asked must not be an option. A service's own name is none
+    (BE-422): `meet` was one from BE-308 on, and is asked here again as it was
+    before; `stream` the other way round."""
+    for name in ("diary", "meet"):
+        with pytest.raises(KeyError):
+            settings.option_on(name)
+        with pytest.raises(KeyError):
+            require_option(name)
+    assert "stream" in OPTIONS
+    assert require_option("stream").option == "stream"
 
 
 def test_the_options_on_are_listed_sorted(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -144,11 +145,10 @@ def test_the_options_on_are_listed_sorted(monkeypatch: pytest.MonkeyPatch) -> No
     # login, comms' sign-in module; BE-312: payments, on in the test
     # instance since prod no longer refuses it. BE-325: oauth took mcp's
     # place (the option switched off here was mcp; it is schools now).
-    # BE-308: meet, on in the test instance with its three values -- the
-    # list was right without it until the option existed.
+    # BE-422: stream took the places of the two services' own options.
     assert s.enabled_options == [
-        "email", "email_open", "login", "login_email", "meet", "oauth",
-        "payments", "telegram", "zoom",
+        "email", "email_open", "login", "login_email", "oauth",
+        "payments", "stream", "telegram",
     ]
 
 
@@ -166,7 +166,8 @@ def _routes(*routers) -> set[tuple[str, str]]:
 
 
 # What each option closes, from the routers themselves; single endpoints by
-# path. telegram, login and oauth close nothing (options_required). mcp
+# path. telegram, login and oauth close nothing (options_required); nor does
+# stream: a practice with a meeting is entered whatever the option says. mcp
 # closed the token router and /mcp until BE-325: they are on everywhere.
 CLOSED: dict[str, set[tuple[str, str]]] = {
     "payments": _routes(
@@ -190,15 +191,6 @@ CLOSED: dict[str, set[tuple[str, str]]] = {
             "/translation/retry",
             "POST",
         )
-    },
-    "zoom": {
-        ("/api/v1/practices/{practice_id}/zoom/retry", "POST"),
-        ("/api/v1/practices/{practice_id}/zoom/sdk-join", "POST"),
-    },
-    # BE-400: the entry into a meeting of meet; BE-410: a guest's.
-    "meet": {
-        ("/api/v1/practices/{practice_id}/meet/entry", "POST"),
-        ("/api/v1/guest/practices/{code}/meet/entry", "POST"),
     },
     # BE-271: the sign-up, sign-in and reset by email.
     "login_email": _routes(
@@ -243,6 +235,7 @@ def test_every_endpoint_of_an_option_is_closed_by_it_and_nothing_else() -> None:
         assert seen[option] == closed, option
     assert seen["telegram"] == set()
     assert seen["login"] == set()
+    assert seen["stream"] == set()
     assert all(seen[o] == set() for o in OPTIONS if o not in CLOSED)
 
 
@@ -366,15 +359,15 @@ async def test_payments_off_refuses_a_practice_becoming_paid(
     ).status_code == 201
 
 
-# -- zoom off: no meeting --------------------------------------------------------------
+# -- stream off: no meeting --------------------------------------------------------------
 
 
-async def test_zoom_off_publishes_without_a_meeting(
+async def test_stream_off_publishes_without_a_meeting(
     client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     token = await _verified_master(client, db_session)
     headers = auth_headers(token)
-    monkeypatch.setattr(settings, "option_zoom", False)
+    monkeypatch.setattr(settings, "option_stream", False)
 
     created = await client.post(PRACTICES_URL, json=_body(), headers=headers)
     assert created.status_code == 201, created.text
@@ -384,16 +377,17 @@ async def test_zoom_off_publishes_without_a_meeting(
     )
     assert published.status_code == 200, published.text
     assert published.json()["status"] == "scheduled"
+    assert published.json()["entry_state"] == "none"
 
     rows = (
         await db_session.execute(
-            select(ZoomMeeting).where(ZoomMeeting.practice_id == practice_id)
+            select(PracticeMeeting).where(PracticeMeeting.practice_id == practice_id)
         )
     ).all()
     assert rows == []
 
 
-async def test_zoom_off_a_series_gets_children_without_meetings(
+async def test_stream_off_a_series_gets_children_without_meetings(
     client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Series children are made apart from the publish branch
@@ -401,7 +395,7 @@ async def test_zoom_off_a_series_gets_children_without_meetings(
     are still made."""
     token = await _verified_master(client, db_session)
     headers = auth_headers(token)
-    monkeypatch.setattr(settings, "option_zoom", False)
+    monkeypatch.setattr(settings, "option_stream", False)
 
     created = await client.post(
         PRACTICES_URL,
@@ -430,21 +424,12 @@ async def test_zoom_off_a_series_gets_children_without_meetings(
     assert children  # the series was materialized
     meetings = (
         await db_session.execute(
-            select(ZoomMeeting).where(
-                ZoomMeeting.practice_id.in_([*children, UUID(root_id)])
+            select(PracticeMeeting).where(
+                PracticeMeeting.practice_id.in_([*children, UUID(root_id)])
             )
         )
     ).all()
     assert meetings == []
-
-
-async def test_zoom_off_the_client_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(settings, "option_zoom", False)
-    token = AsyncMock(side_effect=AssertionError("keys must not be read"))
-    monkeypatch.setattr(zoom_client, "_get_access_token", token)
-    with pytest.raises(zoom_client.ZoomAPIError, match="option zoom"):
-        await zoom_client._request("GET", "/users/me")
-    assert token.await_count == 0
 
 
 # -- llm off: nothing queued ------------------------------------------------------------

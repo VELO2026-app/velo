@@ -57,7 +57,7 @@ editions:
 # two params (POSTHOG_KEY, POSTHOG_HOST) reach the frontend's container only
 # (/config.json, the CSP's connect-src); the backend neither gets nor reads
 # them. Off -> the app loads nothing of PostHog and sends nothing.
-options: [payments, schools, zoom, meet, telegram, llm, login_email, email, email_open, login, oauth, posthog]
+options: [payments, schools, stream, telegram, llm, login_email, email, email_open, login, oauth, posthog]
 options_required: [telegram, login, oauth]
 
 # The product's languages (protocol 5.2.2): every language velo can do --
@@ -154,8 +154,7 @@ env:
   API_BASE_URL:         { source: passport, key: domains.api }
   OPTION_PAYMENTS:      { source: passport, key: options.payments }
   OPTION_SCHOOLS:       { source: passport, key: options.schools }
-  OPTION_ZOOM:          { source: passport, key: options.zoom }
-  OPTION_MEET:          { source: passport, key: options.meet }
+  OPTION_STREAM:        { source: passport, key: options.stream }
   OPTION_TELEGRAM:      { source: passport, key: options.telegram }
   OPTION_LLM:           { source: passport, key: options.llm }
   OPTION_LOGIN_EMAIL:   { source: passport, key: options.login_email }
@@ -179,15 +178,11 @@ env:
   # default. The day of a session for its price and rate, and the day
   # periods of the money reports start. The backend alone takes it.
   TIMEZONE:                 { source: param }
-  ZOOM_ACCOUNT_ID:          { source: param, when: zoom }
-  ZOOM_CLIENT_ID:           { source: param, when: zoom }
-  ZOOM_SDK_CLIENT_ID:       { source: param, when: zoom }
-  # BE-308: the instance's meet (contract MEET API v1) -- the base of its
-  # API, https://<host> with no path (the version is velo's), and the host
-  # its calls live on, meet's domains.meet, lowercase. The backend takes
-  # both; the frontend takes the calls domain alone, for its CSP.
-  MEET_API_URL:             { source: param, when: meet }
-  MEET_CALLS_DOMAIN:        { source: param, when: meet }
+  # BE-422: the domains the calls of the connected stream services live on,
+  # joined by commas: lowercase hosts, `*.` in front for a host and all under
+  # it. The browser talks to them: the frontend alone takes them, for its CSP
+  # -- the secret with the connections (below) never reaches it.
+  STREAM_CALLS_DOMAINS:     { source: param, when: stream }
   # FE-491: the instance's PostHog project -- its project key (`phc_...`,
   # public: it only lets a browser send events into the project) and its
   # address, https (PostHog's EU cloud: https://eu.i.posthog.com). The
@@ -195,10 +190,19 @@ env:
   POSTHOG_KEY:              { source: param, when: posthog }
   POSTHOG_HOST:             { source: param, when: posthog }
   # asked: secrets of the passport
-  ZOOM_CLIENT_SECRET:           { source: asked, when: zoom }
-  ZOOM_SDK_CLIENT_SECRET:       { source: asked, when: zoom }
-  # BE-308: the Bearer key velo calls meet with.
-  MEET_API_KEY:                 { source: asked, when: meet }
+  # BE-422: the stream services the sessions are held on, one JSON object --
+  # a member is one connection:
+  #   {"<name>": {"order": 1, "connector": "<package>", "limit": 1 | null,
+  #               "settings": {...}}}
+  # `order` -- the first is the main service, the rest the reserve, one after
+  # another; `connector` -- a package of backend/app/modules/stream/connectors;
+  # `limit` -- meetings at once, null for none; `settings` -- the names of that
+  # package's spec.py. In the container a file, never a variable. `check` runs
+  # on a new value before anything is migrated or stopped: every connection
+  # good, every host it calls in `egress` below. A connection gone bad since
+  # (its line of egress removed) is off at the start and a line of `warnings`
+  # in /health; the others work.
+  STREAM_CONNECTIONS:           { source: asked, when: stream, file: { path: /run/primer/stream-connections.json, check: python -m app.cli check-stream-connections } }
   # The bot's token is one copy, comms' (it provides it, comms v4.0.0); the
   # passport of velo holds none.
   TELEGRAM_BOT_TOKEN:           { source: seam, from: comms, when: telegram }
@@ -330,16 +334,15 @@ packages:
     mount:
       - { service: app, path: /srv/seeds }
 
-# In transition (protocol 4.2, 11.2): each host leaves with its channel.
-# A host opens only while one of its options is on (protocol 4.2).
-# meet is a product on a server of its own and velo its consumer, as of
-# Zoom: velo's backend calls meet's API (meet/client.py) under the option
-# meet -- a row of the machine's list for good, not in transition (BE-372;
-# DM-349, machine v0.1.33).
+# The hosts the backend calls out to, open while the option is on (protocol
+# 4.2): those of the stream services an instance may connect (BE-422). The
+# machine opens these lines and nothing a passport names; a new service on a
+# new host is a line here and one in the machine's list. backend/Dockerfile
+# puts this file into the image: STREAM_CONNECTIONS is held to these lines.
 egress:
-  - { host: zoom.us, when: [zoom] }                  # Zoom, until velo-meet
-  - { host: api.zoom.us, when: [zoom] }              # Zoom, until velo-meet
-  - { host: api.zzzz.stream, when: [meet] }          # meet's API (BE-372, DM-349)
+  - { host: zoom.us, when: [stream] }
+  - { host: api.zoom.us, when: [stream] }
+  - { host: api.zzzz.stream, when: [stream] }
 
 # The domain pay (BE-310; contract for products 1.6, DM-264): velpay's
 # payment page on an origin of its own -- not a path of the frontend, whose

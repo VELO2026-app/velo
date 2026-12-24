@@ -124,15 +124,15 @@
         :stats-failed="statsFailed"
         :stats-error="statsErrorText"
         :nearest="webNearest"
-        :zoom="webZoom"
+        :entry="webEntry"
         @retry-stats="loadStats"
         @retry-upcoming="retryUpcoming"
         @retry-past="retryPast"
         @open-practice="openPractice"
         @check-ins="onCheckIns"
-        @zoom="onZoom"
-        @retry-zoom="onRetryZoom"
-        @move-to-zoom="(p) => move.ask(p.id, 'choice')"
+        @enter="onEnter"
+        @retry-meeting="onRetryMeeting"
+        @move-meeting="askToMove"
         @create-practice="onCreatePractice"
         @open-groups="onGroups"
       />
@@ -268,57 +268,54 @@
                 </span>
               </div>
             </article>
-            <!-- Like the user dashboard: left = Zoom, right = Check-ins.
+            <!-- Like the user dashboard: left = the call, right = Check-ins.
                  Edit/delete moved to the practice screen, reached by tapping
                  the card (openPractice).
-                 PROMPT №565 (T23-1), owner decision: ONE «Zoom» button, and
-                 for the master's own practice it STARTS the meeting as host.
-                 Standalone F4: it does so inside VELO -- it opens the master's
-                 practice screen, which starts the Meeting SDK as host (a ZAK
-                 from the server, sdk-join). No Zoom link is opened anywhere. -->
+                 PROMPT №565 (T23-1), owner decision: ONE button, and for the
+                 master's own practice it STARTS the meeting as host, inside
+                 VELO: it opens the master's practice screen. -->
             <div class="master-dashboard__practice-actions">
-              <!-- A4 V2 (PROMPT №572): create_failed replaces "Zoom" with
-                   the retry label (i18n:common.retry) -- before this, a
-                   permanently-failed meeting
-                   showed the SAME disabled "Zoom" button as one still being
-                   created, with no way for the master to act on it. -->
+              <!-- A4 V2 (PROMPT №572): a meeting that was not made turns the
+                   button into the retry (i18n:common.retry): disabled, it
+                   would read as one still being made, with nothing for the
+                   master to do. -->
               <VButton
-                v-if="zoomEnabled && zoomStateFor(practice) === 'failed'"
+                v-if="entryStateFor(practice) === 'retry'"
                 variant="primary"
                 block
                 :loading="retryingId === practice.id"
                 :disabled="retryingId === practice.id"
-                @click="onRetryZoom(practice)"
+                @click="onRetryMeeting(practice)"
               >
                 {{ t('common.retry') }}
               </VButton>
               <VButton
-                v-else-if="zoomEnabled"
+                v-else-if="entryStateFor(practice) !== 'none'"
                 variant="secondary"
                 block
-                :disabled="zoomStateFor(practice) !== 'ready'"
-                @click="onZoom(practice)"
+                :disabled="entryStateFor(practice) !== 'ready'"
+                @click="onEnter(practice)"
               >
-                {{ zoomLabelFor(practice) }}
+                {{ t('user.screens.practiceLive.start') }}
               </VButton>
               <VButton variant="primary" block @click="onCheckIns(practice)"> Check-ins </VButton>
             </div>
             <VBadge
-              v-if="zoomEnabled && zoomStateFor(practice) === 'failed'"
-              variant="error"
-              class="master-dashboard__zoom-note"
+              v-if="entryNoteFor(practice)"
+              :variant="entryStateFor(practice) === 'retry' ? 'error' : 'warning'"
+              class="master-dashboard__entry-note"
             >
-              {{ t('masterScreens.masterDashboard.zoomCreateFailed') }}
+              {{ entryNoteFor(practice) }}
             </VBadge>
             <!-- FE-505: the call did not open -- the master need not wait for it. -->
-            <template v-if="offersMove(practice)">
-              <VBadge variant="warning" class="master-dashboard__zoom-note">
-                {{ t('user.screens.meetCall.end.unavailable.title') }}
-              </VBadge>
-              <VButton variant="secondary" block @click="move.ask(practice.id, 'choice')">
-                {{ t('user.screens.meetCall.move.action') }}
-              </VButton>
-            </template>
+            <VButton
+              v-if="offersMove(practice)"
+              variant="secondary"
+              block
+              @click="askToMove(practice)"
+            >
+              {{ t('user.screens.practiceMove.action') }}
+            </VButton>
           </div>
         </div>
 
@@ -349,7 +346,7 @@
     </template>
   </div>
 
-  <MoveToZoomDialog :move="move" />
+  <MoveMeetingDialog :move="move" />
 
   <!-- Post-approval onboarding carousel — full-screen overlay above the shell
        (tab bar + header). Teleported to body to escape any ancestor transform
@@ -395,8 +392,8 @@ import {
 } from '@/components/icons'
 import { useMasterStore } from '@/stores/master'
 import { useMasterProfile, useMyPractices } from '@/composables/queries/master'
-import { useMasterZoomEntry } from '@/composables/useMasterZoomEntry'
-import MoveToZoomDialog from '@/components/shared/MoveToZoomDialog.vue'
+import { useMasterEntry } from '@/composables/useMasterEntry'
+import MoveMeetingDialog from '@/components/shared/MoveMeetingDialog.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useSafeArea } from '@/composables/useSafeArea'
 import MasterOnboardingView from '@/views/master/MasterOnboardingView.vue'
@@ -641,19 +638,19 @@ function onCheckIns(p: PracticeResponse): void {
 function onCreatePractice(): void {
   void router.push({ name: 'master-practice-new' })
 }
-// «Zoom» on a card (FE-413: shared with the practice screen). Every card here is
+// The way into the call on a card (FE-413: shared with the practice screen). Every card here is
 // the current master's OWN practice (the upcoming list is scoped server-side),
-// which useMasterZoomEntry requires.
+// which useMasterEntry requires.
 const {
-  enabled: zoomEnabled,
   retryingId,
-  stateFor: zoomStateFor,
-  enter: onZoom,
-  labelFor: zoomLabelFor,
-  retry: onRetryZoom,
+  stateFor: entryStateFor,
+  noteFor: entryNoteFor,
+  enter: onEnter,
+  retry: onRetryMeeting,
   offersMove,
+  askToMove,
   move,
-} = useMasterZoomEntry()
+} = useMasterEntry()
 
 // A row of the workplace's table: the practice and its two lines, written by the same helpers
 // the phone's card reads (the component takes them finished, see MasterDashboardRow).
@@ -684,11 +681,10 @@ const webNearest = computed((): MasterDashboardNearest => {
   }
   return { kind: 'empty', newMaster: isNewMaster.value }
 })
-const webZoom = computed(() => ({
-  enabled: zoomEnabled,
+const webEntry = computed(() => ({
   retryingId: retryingId.value,
-  stateFor: zoomStateFor,
-  labelFor: zoomLabelFor,
+  stateFor: entryStateFor,
+  noteFor: entryNoteFor,
   offersMove,
 }))
 
@@ -1006,7 +1002,7 @@ onMounted(() => {
   white-space: nowrap;
 }
 
-/* Practice block (card + actions row + the failed-Zoom note): .velo-items
+/* Practice block (card + actions row + the note on the call): .velo-items
    .velo-items--column in the template, 10 px between its items. */
 .master-dashboard__practice-actions {
   display: grid;
@@ -1018,7 +1014,7 @@ onMounted(() => {
      design's final dashboard); the side inset of the old design is gone. */
 }
 
-.master-dashboard__zoom-note {
+.master-dashboard__entry-note {
   display: block;
   width: fit-content;
   align-self: center;
@@ -1027,7 +1023,7 @@ onMounted(() => {
 
 /* Card action buttons: their label size is the skin's (FE-376: core 14, the golden
    design 20, Goodo 15, its Button role); secondary action is a light glass fill
-   (blue-200 @ .15) — far more transparent than the default secondary. The Zoom fill
+   (blue-200 @ .15) — far more transparent than the default secondary. The fill of the call's button
    stays as it is (FE-300). */
 .master-dashboard__practice-actions :deep(.v-btn) {
   font-size: var(--velo-dashboard-action-fs);

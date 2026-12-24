@@ -431,10 +431,6 @@
             "title": "MCP",
             "hint": "AI assistants connected to an account"
           },
-          "zoom": {
-            "title": "Zoom",
-            "hint": "Practice meetings in Zoom"
-          },
           "telegram": {
             "title": "Telegram",
             "hint": "The bot and the Telegram sign-in"
@@ -709,7 +705,7 @@
         "tabsLabel": "Practice sections",
         "tabs": {
           "participants": "Participants",
-          "zoom": "Zoom attendance",
+          "meeting": "Attendance",
           "reviews": "Reviews"
         },
         "state": {
@@ -751,24 +747,24 @@
           "price": "Price",
           "serviceKind": "Service type"
         },
-        "zoom": {
-          "title": "Zoom meeting",
+        "meeting": {
+          "title": "Meeting",
           "meetingStatus": "Meeting status",
           "report": "Attendance report",
           "reportReady": "Received",
           "reportWaiting": "Not received yet",
           "unmatched": "Unrecognized participants",
           "lastError": "Error reason",
-          "loadFailed": "Failed to load the Zoom attendance",
+          "loadFailed": "Failed to load the attendance",
           "status": {
             "active": "Active",
             "pending_creation": "Awaiting creation",
             "create_failed": "Creation error",
-            "deleted": "Deleted",
+            "cancelled": "Cancelled",
             "none": "Not created"
           },
           "bookingsTitle": "Attendance by booking",
-          "bookingsLabel": "Zoom attendance of the participants",
+          "bookingsLabel": "Attendance of the participants",
           "bookingsEmpty": "No bookings to match",
           "columns": {
             "name": "Participant",
@@ -777,11 +773,11 @@
             "via": "Decided by"
           },
           "via": {
-            "zoom_report": "Zoom report",
+            "service_report": "Call service report",
             "legacy_proxy": "Join and check-in"
           },
           "unmatchedTitle": "Not matched to a participant",
-          "unmatchedLabel": "Zoom rows without a participant",
+          "unmatchedLabel": "Report rows without a participant",
           "unmatchedColumns": {
             "email": "Email",
             "joined": "Joined",

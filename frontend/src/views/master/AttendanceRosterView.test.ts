@@ -548,7 +548,7 @@ describe('AttendanceRosterView', () => {
       expect(text()).not.toContain('не удалось сопоставить')
     })
 
-    it('shows a plain count when Zoom left unmatched participants, the whole point of the design', async () => {
+    it('shows a plain count when the report left unmatched participants, the whole point of the design', async () => {
       vi.mocked(practicesApi.getAttendance).mockResolvedValue(
         attendanceResponse({ unmatched_count: 3 }),
       )

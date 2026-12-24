@@ -43,7 +43,7 @@
       "loadFailed": "Не удалось загрузить посещаемость",
       "attendedStat": "Присутствовало",
       "noShowStat": "Не пришли",
-      "unmatchedZoom": "{n} участник(а) Zoom не удалось сопоставить с записью"
+      "unmatched": "{n} участник(а) встречи не удалось сопоставить с записью"
     },
     "attendance": {
       "empty": {
@@ -443,20 +443,19 @@
       "period": {
         "quarter": "Квартал"
       },
-      "zoom": {
-        "preparing": "Встреча Zoom ещё готовится"
+      "meeting": {
+        "preparing": "Встреча ещё готовится"
       },
       "toast": {
-        "zoomCreated": "Встреча Zoom создана",
-        "zoomStillFailed": "Всё ещё не удалось создать встречу. Попробуйте позже",
-        "zoomAlreadyUpdated": "Статус встречи уже обновился",
+        "meetingAsked": "Создаём встречу",
+        "meetingAlreadyUpdated": "Статус встречи уже обновился",
         "retryFailed": "Не удалось повторить попытку"
       },
       "myGroups": "Мои группы",
       "createPractice": "Создать практику",
       "nearest": "Ближайшие практики",
       "nearestOne": "Ближайшая практика",
-      "zoomCreateFailed": "Не удалось создать встречу Zoom",
+      "meetingCreateFailed": "Не удалось создать встречу",
       "emptyNewMaster": "Данных пока нет — создайте первую практику",
       "emptyUpcoming": "Нет предстоящих практик",
       "web": {

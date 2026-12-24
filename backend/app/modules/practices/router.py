@@ -6,15 +6,13 @@
 # ENDPOINTS:
 #   GET    /api/v1/practices                     -- public feed (4.3)
 #   POST   /api/v1/practices                     -- create (master only)
-#   POST   /api/v1/practices/{id}/zoom/retry      -- retry a failed Zoom meeting
+#   POST   /api/v1/practices/{id}/meeting/retry   -- ask for a meeting again
 #                                                    (A4 V2, 572)
-#   GET    /api/v1/practices/{id}/entry           -- how THIS user enters, on
-#                                                    which platform (T-35, BE-400)
-#   POST   /api/v1/practices/{id}/zoom/sdk-join   -- Meeting SDK join parameters
-#                                                    (Standalone F4)
-#   POST   /api/v1/practices/{id}/meet/entry      -- an entry of meet (BE-400)
-#   POST   /api/v1/practices/{id}/meeting/move-to-zoom -- the psychologist moves
-#                                                    his session to Zoom (BE-407)
+#   GET    /api/v1/practices/{id}/entry           -- how THIS user enters (T-35)
+#   POST   /api/v1/practices/{id}/meeting/entry   -- an entry for THIS user
+#   POST   /api/v1/practices/{id}/meeting/move    -- the psychologist moves his
+#                                                    session to the next stream
+#                                                    service (BE-407, BE-422)
 #   GET    /api/v1/practices/{id}                 -- get by id (any auth user)
 #   PATCH  /api/v1/practices/{id}                 -- update (master or school curator)
 #   DELETE /api/v1/practices/{id}                 -- soft delete draft (master|curator)
@@ -30,7 +28,7 @@
 #   GET list uses get_current_user (any authenticated user).
 #   POST/PATCH/DELETE/CANCEL use get_current_master (verified master).
 #   GET by id uses get_current_user (any authenticated user).
-#   GET /{id}/entry, POST /{id}/zoom/sdk-join and POST /{id}/meet/entry use
+#   GET /{id}/entry and POST /{id}/meeting/entry use
 #     get_current_user: they are the AUTHENTICATED half of the T-35 wrapper,
 #     and knowing who is asking is the entire reason they can answer with a
 #     personal entry at all.
@@ -46,18 +44,17 @@
 #   be declared before any PARAMETERISED route it shares a path prefix with,
 #   even when the two don't actually collide -- a reader should never have
 #   to reason about Starlette's per-segment match order to know a literal
-#   path is reachable. Since Standalone F4 removed GET "/zoom/start" no
-#   literal multi-segment route is left: GET ""/POST "" (0 segments) vs
+#   path is reachable. No literal multi-segment route is left:
+#   GET ""/POST "" (0 segments) vs
 #   GET/PATCH/DELETE "/{practice_id}" (1 segment) differ in segment count,
-#   and every "/{practice_id}/..." route (cancel, zoom/retry, entry,
-#   zoom/sdk-join, meet/entry, meeting/move-to-zoom) starts with the same
-#   parameter, so their literal tails
-#   alone tell them apart.
+#   and every "/{practice_id}/..." route (cancel, entry,
+#   meeting/retry, meeting/entry, meeting/move) starts with the same
+#   parameter, so their literal tails alone tell them apart.
 # =============================================================================
 
 import html
 from datetime import datetime
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -70,16 +67,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_links import (
     LABEL_TELEGRAM,
-    PRACTICE_ZOOM,
+    PRACTICE_MEETING,
     invitation_page,
     start_param,
     telegram_url,
 )
 from app.core.config import settings
 from app.core.database import get_db_reader, get_db_session, get_session_factory
-from app.core.exceptions import BadRequestError, NotFoundError
+from app.core.exceptions import (
+    BadRequestError,
+    NotFoundError,
+    TooManyRequestsError,
+    VeloError,
+)
 from app.core.middleware import client_ip
-from app.core.options import option_dependency
 from app.core.public_page import not_a_link_page, public_page
 from app.modules.auth.dependencies import (
     get_current_master,
@@ -94,20 +95,20 @@ from app.modules.practices.audience_service import (
 )
 from app.modules.practices.cancel_service import cancel_practice
 from app.modules.practices.listing_service import list_public_practices
-from app.modules.practices.models import Practice, PracticeType
+from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.practices.schemas import (
     AudiencePreviewRequest,
     AudiencePreviewResponse,
     MasterCancelPracticeRequest,
     CreatePracticeRequest,
     EntryResolveResponse,
-    GuestMeetEntryRequest,
-    GuestMeetEntryResponse,
-    MeetEntryResponse,
+    GuestMeetingEntryRequest,
+    GuestMeetingEntryResponse,
+    MeetingEntryResponse,
+    MoveMeetingRequest,
     PaginatedPracticesResponse,
     PracticeResponse,
     UpdatePracticeRequest,
-    ZoomSdkJoinResponse,
 )
 from app.modules.practices.service import (
     addressee_name_of,
@@ -121,12 +122,18 @@ from app.modules.practices.service import (
     school_name_for_practice,
     update_practice,
 )
+from app.modules.stream import entry as meeting_entry
+from app.modules.stream import guests
+from app.modules.stream.links import (
+    LinkAccess,
+    decode_practice_code,
+    is_publicly_resolvable,
+    link_access,
+)
+from app.modules.stream.meetings import ask_again
+from app.modules.stream.models import MeetingGuestName, PracticeMeeting
+from app.modules.stream.move import master_moves
 from app.modules.users.models import User
-from app.modules.zoom.models import ZoomGuestName, ZoomMeeting, ZoomMeetingStatus
-
-if TYPE_CHECKING:
-    # Annotation only: the zoom service is imported lazily in this router.
-    from app.modules.zoom.service import GuestEntry
 
 logger = structlog.get_logger()
 
@@ -305,102 +312,87 @@ async def create_practice_endpoint(
     # function's own docstring.
     practice, deduplicated = await create_practice(user, body, session)
     # The answer -- one body with the admin's create (BE-373): who sees the
-    # Zoom link, whose name, created_practice_response says.
+    # public link, whose name, created_practice_response says.
     return await created_practice_response(
         practice, user, deduplicated, session,
     )
 
 
 # ------------------------------------------------------------------
-# A4 V2 (PROMPT №572): master-triggered retry for a permanently-failed
-# meeting creation. RECON (before this endpoint existed): the background
-# retry poller (zoom/retry_poller.py) already re-attempts create_failed
-# rows automatically, so re-enqueueing was cheap -- attempt_zoom_meeting_
-# create (renamed from the poller's own private _attempt_create) is
-# reused DIRECTLY here, called synchronously instead of waiting for the
-# poller's next cycle (which can be zoom_retry_max_backoff_seconds -- up
-# to 10 minutes -- away if the poller has backed off from idling). No new
-# locking was needed: this endpoint takes the SAME row-level FOR UPDATE
-# the poller's own claim query relies on, so the two can never double-
-# process the same row (Postgres serializes them; the poller's SKIP
-# LOCKED just skips a row this endpoint is mid-handling that cycle).
+# A4 V2 (PROMPT №572), BE-422: the master asks for the meeting again, past
+# the worker's own cap of attempts. The service is not called here: the row
+# waits and the worker is woken by this commit.
 # ------------------------------------------------------------------
 @router.post(
-    "/{practice_id}/zoom/retry",
+    "/{practice_id}/meeting/retry",
     response_model=PracticeResponse,
-    # BE-182: with the option `zoom` off no meeting is made or asked for.
-    dependencies=[option_dependency("zoom")],
 )
-async def retry_zoom_meeting_endpoint(
+async def retry_meeting_endpoint(
     practice_id: UUID,
     master_tuple: tuple[User, MasterProfile] = Depends(
         get_current_master,
     ),
     session: AsyncSession = Depends(get_db_session),
 ) -> PracticeResponse:
-    """The "Повторить" button on a create_failed Zoom meeting.
+    """The "Повторить" button: no service had a place, the meeting could not
+    be made, or the practice was published while no service was connected.
 
-    Ownership check is the SAME P-08 pattern (404, not 403) as
-    update/delete/cancel_practice above.
+    The meeting waits anew, from the first service of the list on and with
+    its attempts forgotten; the worker takes it right after this commit, and
+    the answer says `pending`.
 
-    404 if there is no ZoomMeeting row at all for this practice (nothing to
-    retry -- publish never ran, or this is pre-E21 data). 400
-    zoom_meeting_not_failed if a row exists but is not currently
-    create_failed: pending_creation is already queued for the poller
-    (nothing for a manual retry to add), and active has nothing to retry.
-
-    retry_count is still incremented by attempt_zoom_meeting_create (so
-    last_sync_error keeps an honest attempt count), but this action is NOT
-    gated by settings.zoom_meeting_create_max_retries -- that cap only
-    stops the POLLER's own automatic re-claiming
-    (_claim_retryable_ids), not this explicit, one-at-a-time action a
-    master chose to take. A master can therefore retry again even after
-    the poller has visibly given up.
+    404 for a practice that is not the caller's (P-08, as update / delete /
+    cancel). 400 meeting_not_failed when there is nothing to retry: the
+    meeting is made or on its way, the practice does not run, or no service
+    is connected.
     """
     user, _profile = master_tuple
-    practice = (
-        await session.execute(select(Practice).where(Practice.id == practice_id))
-    ).scalar_one_or_none()
+    practice = await session.scalar(
+        select(Practice).where(Practice.id == practice_id).with_for_update()
+    )
     if not practice or practice.master_id != user.id:
         raise NotFoundError("Practice not found")
-
-    meeting = (
-        await session.execute(
-            select(ZoomMeeting)
-            .where(ZoomMeeting.practice_id == practice_id)
-            .with_for_update()
-        )
-    ).scalar_one_or_none()
-    if meeting is None:
-        raise NotFoundError("No Zoom meeting for this practice")
-    if meeting.status != ZoomMeetingStatus.CREATE_FAILED.value:
+    if (
+        practice.status
+        not in (PracticeStatus.SCHEDULED.value, PracticeStatus.LIVE.value)
+        or await ask_again(practice, session) is None
+    ):
         raise BadRequestError(
-            "Zoom meeting is not in a failed state",
-            code="zoom_meeting_not_failed",
+            "The practice has no failed meeting", code="meeting_not_failed"
         )
-
-    from app.modules.zoom.retry_poller import attempt_zoom_meeting_create
-
-    await attempt_zoom_meeting_create(meeting, practice, session)
     await session.flush()
-    await session.refresh(meeting)
-    # BE-372: a practice born on Zoom and moved to meet by an admin keeps
-    # its row of Zoom -- its platform is read from the rows, not assumed.
-    from app.modules.practices.meeting_platform import (
-        meeting_fallback,
-        meeting_platform,
-    )
-
-    from app.modules.zoom.service import link_access
     return practice_to_response(
         practice, user.first_name,
-        zoom_public_link_visible=True,
+        public_link_visible=True,
         link_access=await link_access(practice, session),
-        zoom_meeting_status=meeting.status,
-        meeting_platform=await meeting_platform(practice.id, session),
-        meeting_fallback=await meeting_fallback(practice.id, session),
+        meeting=await meeting_entry.meeting_facts_of(practice.id, session),
         # BE-404: whoever runs the practice sees who a «Личная» is for.
         addressee_name=await addressee_name_of(practice, session),
+    )
+
+
+async def _practice_to_enter(
+    practice_id: UUID, user: User, session: AsyncSession,
+) -> Practice:
+    """The practice for the three routes below: 404 for one that does not
+    exist or is draft / deleted, and for a «Личная» of others (BE-368)."""
+    practice = await session.get(Practice, practice_id)
+    if practice is None or not is_publicly_resolvable(practice):
+        raise NotFoundError("Practice not found")
+    await one_on_one_service.assert_one_on_one_reader(practice, user.id, session)
+    return practice
+
+
+async def _entry_response(
+    practice: Practice, user: User, session: AsyncSession,
+) -> EntryResolveResponse:
+    entry = await meeting_entry.resolve_entry(practice, user, session)
+    return EntryResolveResponse(
+        kind=entry.kind.value,
+        connector=entry.facts.row.connector if entry.enters else None,
+        meeting_fallback=entry.facts.moved,
+        meeting_generation=entry.facts.generation,
+        meeting_can_move=entry.facts.can_move,
     )
 
 
@@ -411,15 +403,10 @@ async def retry_zoom_meeting_endpoint(
 # practice-live is opened both by the deep link (which carries a code) and by
 # an ordinary tap from a dashboard (which does not). Keying this by the code
 # would force that screen to ENCODE a uuid it already holds, just so this
-# endpoint could immediately decode it back -- a third home for the codec, and
-# the first one with no reason to exist.
+# endpoint could immediately decode it back.
 #
-# The LADDER lives in meet/entry.py's resolve_entry (Zoom's own beneath it,
-# zoom/service.py resolve_zoom_entry), not here and not on the client. It
-# used to live in frontend/src/utils/zoomLink.ts, where it was a rule each of
-# four entry points had to remember -- and a rule cannot be enforced by
-# construction, which is the second defect this feature closes. BE-400: one
-# route for both platforms (it was GET .../zoom/resolve).
+# The LADDER lives in stream/entry.py's resolve_entry, not here and not on
+# the client.
 # ------------------------------------------------------------------
 @router.get(
     "/{practice_id}/entry",
@@ -430,217 +417,95 @@ async def resolve_entry_endpoint(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_reader),
 ) -> EntryResolveResponse:
-    """How does THIS caller enter THIS practice right now, and on which
-    platform.
+    """How does THIS caller enter THIS practice right now.
 
     404 (not a `kind`) for a practice that does not exist or is draft/
-    deleted -- the same P-08 shape every other endpoint in this router uses,
-    so a client that mistypes a code gets the module's normal answer rather
-    than a special one. A deep link built from a well-formed code naming a
-    deleted practice lands here: the client cannot tell that case apart
-    locally (it has no database), so this 404 is what it renders an honest
-    error from.
+    deleted -- the same P-08 shape every other endpoint in this router uses.
+    A deep link built from a well-formed code naming a deleted practice lands
+    here: the client cannot tell that case apart locally.
     """
-    from app.modules.meet.entry import resolve_entry
-    from app.modules.zoom.service import is_publicly_resolvable
-
-    practice = (
-        await session.execute(select(Practice).where(Practice.id == practice_id))
-    ).scalar_one_or_none()
-    if practice is None or not is_publicly_resolvable(practice):
-        raise NotFoundError("Practice not found")
-    # BE-368: a «Личная» does not exist for whoever is not among its few.
-    await one_on_one_service.assert_one_on_one_reader(practice, user.id, session)
-
-    resolution = await resolve_entry(practice, user, session)
-    return EntryResolveResponse(
-        kind=resolution.kind.value,
-        platform=resolution.platform,
-        meeting_fallback=resolution.fallback,
-    )
+    practice = await _practice_to_enter(practice_id, user, session)
+    return await _entry_response(practice, user, session)
 
 
 # ------------------------------------------------------------------
-# BE-407: the psychologist moves his session from meet to Zoom -- before it
-# or during it, for good (no way back, a repeat makes no second meeting).
-# The whole act is practices/meeting_handover.py move_to_zoom: the licence
-# checked at Zoom first, Zoom's meeting made with no lock held, then one
-# short transaction; the people are told, the meeting of meet is closed
-# meet_move_close_delay_seconds later. The answer is the caller's own
-# entry, as GET /entry gives it: the psychologist goes straight to Zoom.
+# BE-407, BE-422: the psychologist moves his session to the next stream
+# service -- before it or during it, forward only. The act is
+# stream/move.py's, through its socket master_moves; the people are told, the
+# old meeting is closed a little later. The answer is the caller's own entry:
+# the psychologist goes straight in.
 # ------------------------------------------------------------------
 @router.post(
-    "/{practice_id}/meeting/move-to-zoom",
+    "/{practice_id}/meeting/move",
     response_model=EntryResolveResponse,
 )
-async def move_to_zoom_endpoint(
+async def move_meeting_endpoint(
     practice_id: UUID,
+    body: MoveMeetingRequest,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_reader),
 ) -> EntryResolveResponse:
-    """Move THIS practice of the caller's to Zoom.
+    """Move THIS practice of the caller's to the next service of the list.
 
-    404 for a practice that does not exist or is draft/deleted; 403 when
-    the caller is not its master; 409 practice_cancelled / practice_over /
-    zoom_unavailable (the option `zoom` off) / move_in_progress / zoom_busy
-    (the licence is taken by another session -- the admins are told); 503
-    zoom_unreachable (Zoom did not answer: nothing moved, try again). A
-    practice on Zoom already answers 200 and moves nothing."""
-    from app.modules.meet.entry import resolve_entry
-    from app.modules.practices.meeting_handover import move_to_zoom
-    from app.modules.zoom.service import is_publicly_resolvable
-
-    practice = (
-        await session.execute(select(Practice).where(Practice.id == practice_id))
-    ).scalar_one_or_none()
-    if practice is None or not is_publicly_resolvable(practice):
-        raise NotFoundError("Practice not found")
-    await move_to_zoom(practice_id, user, session)
+    404 for a practice that does not exist or is deleted; 403 when the caller
+    is not its master; 409 practice_cancelled / practice_over / no_meeting /
+    no_next_service / move_in_progress / service_busy (the next service holds
+    another session -- the admins are told); 503 service_unreachable (it did
+    not answer: nothing moved, try again). A practice moved since the button
+    was shown answers 200 and moves nothing."""
+    await _practice_to_enter(practice_id, user, session)
+    await master_moves(practice_id, user, session, seen=body.meeting_generation)
     # The reader's snapshot predates the move's commits: a fresh one.
     async with get_session_factory()() as fresh:
-        practice = await fresh.get(Practice, practice_id)
-        resolution = await resolve_entry(practice, user, fresh)
-        await fresh.rollback()
-    return EntryResolveResponse(
-        kind=resolution.kind.value,
-        platform=resolution.platform,
-        meeting_fallback=resolution.fallback,
-    )
+        practice = await _practice_to_enter(practice_id, user, fresh)
+        return await _entry_response(practice, user, fresh)
 
 
 # ------------------------------------------------------------------
-# BE-400: entering a meeting of meet. The practice screen asks this at the
-# moment somebody presses «Войти» / «Начать» and on every reconnect -- a
-# new entry each time, never stored (owner decision 8) -- and hands meet's
-# answer to the frontend's call library (FE-197) whole. Who may enter is
-# resolve_entry's ladder;
-# meet/entry.py's enter_meet refuses everything but HOST and PERSONAL. The
-# entry carries meet's token: Cache-Control: no-store, a per-person limit
-# checked first, the token never logged.
-# ------------------------------------------------------------------
-@router.post(
-    "/{practice_id}/meet/entry",
-    response_model=MeetEntryResponse,
-    dependencies=[option_dependency("meet")],
-)
-async def meet_entry_endpoint(
-    practice_id: UUID,
-    response: Response,
-    user: User = Depends(get_current_user),
-    session: AsyncSession = Depends(get_db_reader),
-) -> MeetEntryResponse:
-    """meet's entry for THIS caller into THIS practice.
-
-    429 over the per-person limit (checked first: it bounds the calls to
-    meet). 404 for a practice that does not exist or is draft/deleted.
-    409 entry_not_joinable when the ladder gives anything but host/personal
-    on meet; 409 meet_closed / meet_too_early / meet_full -- meet's refusal
-    with its facts (closed_at, closed_by / opens_at / max_participants);
-    503 meeting_unavailable when meet does not give an entry the frontend
-    can use.
-
-    The session is a reader and the ladder reads only; a meeting gone from
-    meet is made again in short transactions of its own (meet/entry.py), no
-    lock held across a call to meet.
-    """
-    from app.modules.meet.entry import check_entry_rate_limit, enter_meet
-    from app.modules.zoom.service import is_publicly_resolvable
-
-    await check_entry_rate_limit(user)
-    practice = (
-        await session.execute(select(Practice).where(Practice.id == practice_id))
-    ).scalar_one_or_none()
-    if practice is None or not is_publicly_resolvable(practice):
-        raise NotFoundError("Practice not found")
-    # BE-368: as resolve above.
-    await one_on_one_service.assert_one_on_one_reader(practice, user.id, session)
-
-    entry = await enter_meet(practice, user, session)
-    # A credential-bearing body: no cache anywhere between here and the
-    # frontend -- not the browser's, not the service worker's, not a proxy's.
-    response.headers["Cache-Control"] = "no-store"
-    return MeetEntryResponse(**entry)
-
-
-# ------------------------------------------------------------------
-# Standalone F4: Zoom inside the app. The practice screen asks this at the
-# moment somebody presses «Войти» / «Начать» and hands the answer to the
-# Meeting SDK's join(). Who may enter is still resolve_zoom_entry's ladder;
-# zoom/sdk.py turns its two entering answers into SDK parameters and
-# refuses everything else.
+# BE-400, BE-422: entering. The practice screen asks this at the moment
+# somebody presses «Войти» / «Начать» and on every reconnect -- a new entry
+# each time, never stored -- and hands the answer to the connector's own
+# screen whole.
 #
-# OWNER RULING №556 IS LIFTED HERE, out loud. It said: start_url is a bearer
-# credential that makes its holder the host, so it is never stored and never
-# put in a JSON body -- only in a 302 Location header. The Meeting SDK takes
-# the host's credential (a ZAK) as an argument of join() in the page's own
-# JavaScript; there is no redirect path into an SDK, so owner decision 9
-# ("the master leads the practice inside the app") cannot be met without
-# the ZAK reaching the browser. What stands in place of the redirect:
-#   - only the practice's owner ever gets a ZAK (the ladder's HOST rung);
-#   - the ZAK is fetched from Zoom on every press and never stored;
-#   - it lives ZAK_TTL_SECONDS (zoom/sdk.py), the least the SDK needs;
-#   - the response is Cache-Control: no-store;
-#   - neither the ZAK nor the SDK secret is written to any log;
-#   - a per-user rate limit bounds how often anyone can ask.
-# What it does NOT narrow (said plainly, not hidden): every meeting is
-# created under ONE Zoom user (zoom_client.create_meeting -> /users/me), so a
-# ZAK is that user's key, and while it lives it makes its holder host of ALL
-# of that user's meetings -- not only this practice's. That was equally true
-# of the ZAK inside start_url before; the fix is a Zoom user per master, and
-# it is out of this delivery.
+# IT CARRIES CREDENTIALS, the host's among them where a service has such: a
+# call runs in the page's own JavaScript, so there is no redirect to hide
+# them in. What stands in its place: only the practice's owner gets the
+# host's (the ladder's HOST rung); they are made on every press and never
+# stored; Cache-Control: no-store; never in a log; a per-person limit bounds
+# how often anyone can ask.
 # ------------------------------------------------------------------
 @router.post(
-    "/{practice_id}/zoom/sdk-join",
-    response_model=ZoomSdkJoinResponse,
-    # BE-182: with the option `zoom` off there is no Zoom to enter.
-    dependencies=[option_dependency("zoom")],
+    "/{practice_id}/meeting/entry",
+    response_model=MeetingEntryResponse,
 )
-async def zoom_sdk_join_endpoint(
+async def enter_meeting_endpoint(
     practice_id: UUID,
     response: Response,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_reader),
-) -> ZoomSdkJoinResponse:
-    """Meeting SDK join parameters for THIS caller entering THIS practice.
+) -> MeetingEntryResponse:
+    """An entry for THIS caller into THIS practice.
 
-    429 over the per-user limit (checked first: it is what bounds the Zoom
-    calls below). 404 for a practice that does not exist or is draft/
-    deleted -- the same P-08 shape as resolve. 409 zoom_entry_not_joinable
-    when the ladder gives anything but personal/host (the screen re-resolves
-    and shows the new state); 409 zoom_sdk_not_configured on a server
-    without SDK keys or on the Zoom stub; 502 zoom_unavailable /
-    zoom_host_token_unavailable when Zoom does not give what entering needs.
+    429 over the per-person limit (checked first: it bounds the calls to the
+    services). 404 for a practice that does not exist or is draft/deleted.
+    409 entry_not_joinable when the ladder gives anything but host/personal;
+    409 meeting_closed / meeting_too_early / meeting_full -- the service's
+    refusal with its facts (closed_at, closed_by / opens_at /
+    max_participants); 502 meeting_host_unavailable -- it did not give the
+    host's key; 503 meeting_unavailable -- it gave no entry the frontend can
+    use.
 
-    Reader session, no locks, no writes: the Zoom calls inside are therefore
-    not "HTTP inside a locking transaction" (par0 sec 8).
+    The session is a reader and the ladder reads only; a meeting its service
+    lost is made again in short transactions of its own (stream/entry.py), no
+    lock held across a call.
     """
-    from app.modules.zoom.sdk import build_sdk_join, check_sdk_join_rate_limit
-    from app.modules.zoom.service import is_publicly_resolvable
-
-    await check_sdk_join_rate_limit(user)
-    practice = (
-        await session.execute(select(Practice).where(Practice.id == practice_id))
-    ).scalar_one_or_none()
-    if practice is None or not is_publicly_resolvable(practice):
-        raise NotFoundError("Practice not found")
-    # BE-368: as GET .../entry above.
-    await one_on_one_service.assert_one_on_one_reader(practice, user.id, session)
-
-    join = await build_sdk_join(practice, user, session)
+    await meeting_entry.check_entry_rate_limit(user)
+    practice = await _practice_to_enter(practice_id, user, session)
+    connector, data = await meeting_entry.enter(practice, user, session)
     # A credential-bearing body: no cache anywhere between here and the
-    # SDK -- not the browser's, not the service worker's, not a proxy's.
+    # screen -- not the browser's, not the service worker's, not a proxy's.
     response.headers["Cache-Control"] = "no-store"
-    return ZoomSdkJoinResponse(
-        sdk_key=join.sdk_key,
-        signature=join.signature,
-        meeting_number=join.meeting_number,
-        password=join.password,
-        user_name=join.user_name,
-        role=int(join.role),
-        tk=join.tk,
-        user_email=join.user_email,
-        zak=join.zak,
-    )
+    return MeetingEntryResponse(connector=connector, data=data)
 
 
 # ------------------------------------------------------------------
@@ -668,7 +533,7 @@ async def _owner_view(
     """(is_owner, master_first_name) for a response (BE-63).
 
     PATCH and DELETE stopped being owner-only: the curator of the
-    practice's school may call them. The owner-only Zoom field (the public
+    practice's school may call them. The owner-only field (the public
     link) is the MASTER's, so a curator gets what a non-owner gets (as on
     cancel, BE-21), and master_name names the practice's master, not the
     caller. The master's row exists: practices.master_id is a FK.
@@ -707,19 +572,9 @@ async def update_practice_endpoint(
     )
     await session.flush()
     await session.refresh(practice)
-    # F1 (№263) / BE-63: the owner-only Zoom field goes to the practice's
-    # master only (_owner_view).
-    from app.modules.zoom.service import get_zoom_meeting_status, link_access
+    # F1 (№263) / BE-63: the owner-only field goes to the practice's master
+    # only (_owner_view).
     is_owner, master_first_name = await _owner_view(practice, user, session)
-    # A4 V2 (PROMPT №572): so a master publishing a draft (creating the Zoom
-    # meeting) sees "готовится" immediately instead of a stale None.
-    zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
-    from app.modules.practices.meeting_platform import (
-        meeting_fallback,
-        meeting_platform,
-    )
-    platform = await meeting_platform(practice.id, session)
-    fallback = await meeting_fallback(practice.id, session)
     audience_group_names = await group_names_for_practice(practice, session)
     school_name = await school_name_for_practice(
         practice, session,
@@ -729,11 +584,9 @@ async def update_practice_endpoint(
     )
     return practice_to_response(
         practice, master_first_name,
-        zoom_public_link_visible=is_owner,
+        public_link_visible=is_owner,
         link_access=await link_access(practice, session),
-        zoom_meeting_status=zoom_meeting_status,
-        meeting_platform=platform,
-        meeting_fallback=fallback,
+        meeting=await meeting_entry.meeting_facts_of(practice.id, session),
         audience_group_names=audience_group_names,
         school_name=school_name,
         audience_unavailable=audience_unavailable,
@@ -798,27 +651,13 @@ async def delete_practice_endpoint(
     practice = await delete_practice(practice_id, user, session)
     await session.flush()
     await session.refresh(practice)
-    # F1 (№263) / BE-63: the owner-only Zoom field to the master only
-    # (_owner_view).
-    from app.modules.zoom.service import get_zoom_meeting_status, link_access
+    # F1 (№263) / BE-63: the owner-only field to the master only (_owner_view).
     is_owner, master_first_name = await _owner_view(practice, user, session)
-    # T24-38 (PROMPT №642): soft-deleted drafts never had a meeting created
-    # (E21 fires on publish only) -- always None here, fetched anyway for
-    # consistency.
-    zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
-    from app.modules.practices.meeting_platform import (
-        meeting_fallback,
-        meeting_platform,
-    )
-    platform = await meeting_platform(practice.id, session)
-    fallback = await meeting_fallback(practice.id, session)
     return practice_to_response(
         practice, master_first_name,
-        zoom_public_link_visible=is_owner,
+        public_link_visible=is_owner,
         link_access=await link_access(practice, session),
-        zoom_meeting_status=zoom_meeting_status,
-        meeting_platform=platform,
-        meeting_fallback=fallback,
+        meeting=await meeting_entry.meeting_facts_of(practice.id, session),
         # BE-404: the master or the curator runs it.
         addressee_name=await addressee_name_of(practice, session),
     )
@@ -867,28 +706,17 @@ async def cancel_practice_endpoint(
     )
     await session.flush()
     await session.refresh(practice)
-    # BE-21: this endpoint STOPPED being owner-only, and the owner-only Zoom
+    # BE-21: this endpoint STOPPED being owner-only, and the owner-only
     # fields below have to stop being unconditional with it. Before BE-21 the
     # master guard plus the ownership check made "the caller" and "the owner"
     # the same person, so F1 (№263) could hand the response the caller's OWN
     # fields. A curator is now a legitimate caller who is NOT the owner, and
     # these are the master's:
-    #   zoom_public_link (zoom_public_link_visible) -- owner-only, see the
-    #     schema field.
+    #   public_link (public_link_visible) -- owner-only, see the schema field.
     #   master_name is the practice's OWNER's name. Passing the caller's
     #     first_name was correct while they were the same person; for a
     #     curator it would name the wrong human as the practice's master.
     is_owner = practice.master_id == user.id
-    from app.modules.zoom.service import get_zoom_meeting_status, link_access
-    # A4 V2 (PROMPT №572): will read 'deleted' after the cancel above --
-    # correctly distinct from create_failed/pending_creation.
-    zoom_meeting_status = await get_zoom_meeting_status(practice.id, session)
-    from app.modules.practices.meeting_platform import (
-        meeting_fallback,
-        meeting_platform,
-    )
-    platform = await meeting_platform(practice.id, session)
-    fallback = await meeting_fallback(practice.id, session)
     if is_owner:
         master_first_name = user.first_name
     else:
@@ -896,18 +724,16 @@ async def cancel_practice_endpoint(
         master_first_name = master_user.first_name if master_user else None
     return practice_to_response(
         practice, master_first_name,
-        zoom_public_link_visible=is_owner,
+        public_link_visible=is_owner,
         link_access=await link_access(practice, session),
-        zoom_meeting_status=zoom_meeting_status,
-        meeting_platform=platform,
-        meeting_fallback=fallback,
+        meeting=await meeting_entry.meeting_facts_of(practice.id, session),
         # BE-404: the master or the curator runs it.
         addressee_name=await addressee_name_of(practice, session),
     )
 
 
 # ==================================================================
-# T-35: PUBLIC ROUTER -- the wrapper every Zoom link now goes through.
+# T-35: PUBLIC ROUTER -- the one link a practice is given out by.
 # ==================================================================
 #
 # Mounted at the ROOT, outside /api/v1 (main.py). That is not a style choice:
@@ -936,8 +762,8 @@ _NOT_A_LINK = (
 
 def _app_buttons(code: str) -> list[tuple[str, str]]:
     """BE-267: the practice in the app -- through Telegram (startapp
-    zoom__<code>, the Mini App). No browser button (FE-412, app_links)."""
-    return [(telegram_url(start_param(PRACTICE_ZOOM, code)), LABEL_TELEGRAM)]
+    meeting__<code>, the Mini App). No browser button (FE-412, app_links)."""
+    return [(telegram_url(start_param(PRACTICE_MEETING, code)), LABEL_TELEGRAM)]
 
 
 async def _own_people_page(
@@ -951,12 +777,10 @@ async def _own_people_page(
     the page, not in the messenger's preview. The link is forwarded, and the
     topic of a closed group is its people's. Asked before anything of the
     practice is read for the answer, by the one rule of the link
-    (zoom/service.py LinkAccess)."""
-    from app.modules.zoom.service import LinkAccess, link_access
-
+    (stream/links.py LinkAccess)."""
     if await link_access(practice, session) is not LinkAccess.OWN:
         return None
-    return invitation_page(start_param(PRACTICE_ZOOM, code))
+    return invitation_page(start_param(PRACTICE_MEETING, code))
 
 
 _RU_MONTHS_GENITIVE = (
@@ -990,8 +814,6 @@ async def _load_public_practice(
     touching the database -- a scan of malformed codes never reaches
     Postgres. A well-formed code naming no row is a normal miss.
     """
-    from app.modules.zoom.service import decode_practice_code, is_publicly_resolvable
-
     practice_id = decode_practice_code(code)
     if practice_id is None:
         return None
@@ -1020,19 +842,12 @@ async def public_practice_landing_endpoint(
     CANNOT hand out a personal link, no matter how it is reached. That is
     the entire security property of the wrapper: a URL forwarded out of a
     channel is not a skeleton key to somebody else's attendance. It is
-    enforced by resolve_zoom_entry receiving user=None, not by a rule.
+    enforced by resolve_entry receiving user=None, not by a rule.
 
     Status codes (T-35): 404 means "no such link"; 200 means "the link is
     real, here is its state". Telegram only renders a preview card for 200,
     which is why an honest state page still returns 200.
     """
-    from app.modules.zoom.service import (
-        GuestEntryKind,
-        ZoomEntryKind,
-        guest_entry,
-        resolve_zoom_entry,
-    )
-
     practice = await _load_public_practice(code, session)
     if practice is None:
         return not_a_link_page(_NOT_A_LINK)
@@ -1040,7 +855,7 @@ async def public_practice_landing_endpoint(
     if neutral is not None:
         return neutral
 
-    resolution = await resolve_zoom_entry(practice, None, session)
+    entry = await meeting_entry.resolve_entry(practice, None, session)
     when = _format_practice_when(practice)
     # BE-405: words that fit every instance -- no "master", no "practice"
     # (GooDo has psychologists and sessions). A master who gave no name is
@@ -1049,7 +864,7 @@ async def public_practice_landing_endpoint(
     led_by = f" Ведёт {master_name}." if master_name else ""
     app_buttons = _app_buttons(code)
 
-    if resolution.kind == ZoomEntryKind.CANCELLED:
+    if entry.kind is meeting_entry.EntryKind.CANCELLED:
         # og:description carries the CANCELLATION, not the schedule: a
         # crawler arriving after the cancellation would otherwise paint a
         # card for a live practice over an honest page.
@@ -1065,68 +880,35 @@ async def public_practice_landing_endpoint(
 
     og_description = f"{when}.{led_by}"
 
-    # BE-400 (owner decision 17), BE-410: a practice on meet lets no guest in
-    # from this page -- a guest of a meet call enters through the frontend's
-    # screen (POST /api/v1/guest/practices/{code}/meet/entry); the button
-    # here waits for that screen's path (FE-197; gate В-б). The page offers
-    # the app and no guest button; /z/{code}/guest answers its
-    # "unavailable" page (_guest_meeting). By the platform, not by a row
-    # of meet: a practice handed to Zoom (BE-372, BE-407) is Zoom's here.
-    from app.modules.practices.meeting_platform import meeting_platform
-
-    if await meeting_platform(practice.id, session) == "meet":
-        return public_page(
-            title=practice.title,
-            message=f"{practice.title}\n{when}",
-            status_code=status.HTTP_200_OK,
-            og_title=practice.title,
-            og_description=og_description,
-            buttons=app_buttons,
-            hint="Войдите через приложение.",
-        )
-
     # The guest button is shown exactly when /z/{code}/guest has an entry to
-    # give: both ask zoom/service.py's guest_entry(), the ONE copy of that
-    # rule (BE-66). It also decides which practices let a guest in at all --
-    # a free public one or a company event (owner decision 72, BE-396); for
-    # every other one there is no button and the page offers the app, with
-    # the same sentence as a practice whose guest entry is missing for any
-    # other reason. Inside the naming window the guest page mints a PERSONAL
-    # registrant and needs no shared one (GT-21 step B). Outside it the page
-    # falls back to the shared registrant, and there a missing one is still
-    # the minting miss (ensure_shared_registrant is best-effort): no seat,
-    # so no button -- the honest sentence below, and the app button still
-    # works.
-    guest_available = (
-        await guest_entry(practice, resolution, session)
-    ).kind != GuestEntryKind.NONE
-    if guest_available:
-        return public_page(
-            title=practice.title,
-            message=f"{practice.title}\n{when}",
-            status_code=status.HTTP_200_OK,
-            og_title=practice.title,
-            og_description=og_description,
-            buttons=[*app_buttons, (f"/z/{code}/guest", "Войти гостем")],
-            hint=_GUEST_ENTRY_HINT,
-        )
-
+    # give: both ask stream/guests.py's guest_way(), the ONE copy of that rule
+    # (BE-66). It also decides which practices let a guest in at all -- a free
+    # public one or a company event (owner decision 72, BE-396); for every
+    # other one there is no button and the page offers the app, with the same
+    # sentence as a practice whose guest entry is missing for any other
+    # reason.
+    way = await guests.guest_way(practice, entry, session)
+    if way.door is guests.GuestDoor.NONE:
+        buttons, hint = app_buttons, _NO_GUEST_ENTRY_HINT
+    elif way.door is guests.GuestDoor.APP:
+        buttons, hint = app_buttons, "Войдите через приложение."
+    else:
+        buttons = [*app_buttons, (f"/z/{code}/guest", "Войти гостем")]
+        hint = _GUEST_ENTRY_HINT
     return public_page(
         title=practice.title,
         message=f"{practice.title}\n{when}",
         status_code=status.HTTP_200_OK,
         og_title=practice.title,
         og_description=og_description,
-        buttons=app_buttons,
-        hint="Гостевой вход сейчас недоступен — откройте встречу "
-             "в приложении.",
+        buttons=buttons,
+        hint=hint,
     )
 
 
-# GT-21 step B: the guest name page may submit to itself and to Zoom. Both
-# zoom.us and *.zoom.us: the wildcard does not cover the bare host, and a
-# guest join_url lives on a subdomain (us06web.zoom.us observed).
-_GUEST_FORM_ACTION = "'self' https://zoom.us https://*.zoom.us"
+_NO_GUEST_ENTRY_HINT = (
+    "Гостевой вход сейчас недоступен — откройте встречу в приложении."
+)
 
 _GUEST_ENTRY_HINT = (
     "Если вы записаны, откройте встречу в приложении — "
@@ -1148,9 +930,9 @@ def _guest_unavailable_page(practice: Practice, code: str) -> HTMLResponse:
     )
 
 
-def _to_zoom(url: str, status_code: int) -> RedirectResponse:
-    """The one hop into Zoom. Referrer-Policy mirrors
-    zoom_start_redirect_endpoint so zoom.us is not handed our route."""
+def _to_service(url: str, status_code: int) -> RedirectResponse:
+    """The one hop into the service. Referrer-Policy: it is not handed our
+    route."""
     return RedirectResponse(
         url=url,
         status_code=status_code,
@@ -1158,7 +940,9 @@ def _to_zoom(url: str, status_code: int) -> RedirectResponse:
     )
 
 
-def _guest_name_form(code: str, guest_name: ZoomGuestName | None) -> str:
+def _guest_name_form(
+    code: str, guest_name: MeetingGuestName | None, second_word: str | None,
+) -> str:
     """Markup for the guest name page, every value escaped here.
 
     Two forms, no script. "Другое" is a plain GET of this same page: every
@@ -1166,12 +950,13 @@ def _guest_name_form(code: str, guest_name: ZoomGuestName | None) -> str:
     POSTs the shown name's row id in a hidden field -- carried by the form,
     not a cookie (cookies are ruled out) -- and a typed name, which wins.
     """
-    from app.modules.zoom.service import (
-        GUEST_LAST_NAME_STUB,
-        GUEST_NAME_MAX_LENGTH,
-    )
-
     action = html.escape(f"/z/{code}/guest")
+    note = (
+        "<p class='field-note'>Если введёте одно слово, к нему "
+        f"добавится «{html.escape(second_word)}».</p>"
+        if second_word
+        else ""
+    )
     if guest_name is not None:
         shown = (
             "<p class='guest-name'>Вы войдёте как "
@@ -1193,10 +978,9 @@ def _guest_name_form(code: str, guest_name: ZoomGuestName | None) -> str:
         f"{shown}"
         f"<form method='post' action='{action}'>{hidden}"
         "<input class='field' type='text' name='name' "
-        f"maxlength='{GUEST_NAME_MAX_LENGTH}' autocomplete='name' "
+        f"maxlength='{guests.NAME_MAX_LENGTH}' autocomplete='name' "
         f"placeholder='{html.escape(placeholder)}'>"
-        "<p class='field-note'>Если введёте одно слово, в Zoom к нему "
-        f"добавится «{html.escape(GUEST_LAST_NAME_STUB)}».</p>"
+        f"{note}"
         "<button class='btn btn--primary' type='submit'>Войти</button>"
         "</form>"
         f"<form method='get' action='{action}'>"
@@ -1205,56 +989,31 @@ def _guest_name_form(code: str, guest_name: ZoomGuestName | None) -> str:
     )
 
 
-async def _guest_meeting(
+async def _guest_way(
     practice: Practice, code: str, session: AsyncSession,
-) -> tuple["GuestEntry", ZoomMeeting | None, HTMLResponse | None]:
-    """(entry, meeting, page) for the two guest endpoints.
+) -> tuple[guests.GuestWay, PracticeMeeting | None, HTMLResponse | None]:
+    """(way, meeting, page) for the two guest endpoints.
 
-    entry is zoom/service.py's guest_entry() -- the same answer the landing
-    uses for its button, so the two cannot disagree; a practice that lets
-    no guest in (owner decision 72, BE-396) is NONE here before any name is
-    claimed, any registrant minted or any limiter counted. page is set
-    exactly when entry is NONE; meeting exactly when entry is NAMED.
-    resolve_zoom_entry with user=None stays the gate -- anonymity is
-    structural there. A practice for its master's own people is answered
-    first, by the landing's own neutral page (BE-402): the unavailable page
-    names the practice and its time.
+    way is stream/guests.py's guest_way() -- the same answer the landing uses
+    for its button, so the two cannot disagree; a practice that lets no guest
+    in (owner decision 72, BE-396) has none before any name is claimed, any
+    registration made or any limiter counted. page is set exactly when there
+    is none; meeting exactly when the guest comes in by name. resolve_entry
+    with user=None stays the gate -- anonymity is structural there. A practice
+    for its master's own people is answered first, by the landing's own
+    neutral page (BE-402): the unavailable page names the practice and its
+    time.
     """
-    from app.modules.practices.meeting_platform import meeting_platform
-    from app.modules.zoom.service import (
-        GuestEntry,
-        GuestEntryKind,
-        guest_entry,
-        resolve_zoom_entry,
-    )
-
     neutral = await _own_people_page(practice, code, session)
     if neutral is not None:
-        return GuestEntry(kind=GuestEntryKind.NONE), None, neutral
-
-    # BE-372: a practice on meet may hold a row of Zoom from its birth (born
-    # on Zoom, moved to meet by an admin -- meeting_platform.py header): no
-    # guest is sent to that sleeping meeting.
-    if await meeting_platform(practice.id, session) == "meet":
-        return (
-            GuestEntry(kind=GuestEntryKind.NONE),
-            None,
-            _guest_unavailable_page(practice, code),
-        )
-    resolution = await resolve_zoom_entry(practice, None, session)
-    entry = await guest_entry(practice, resolution, session)
-    if entry.kind == GuestEntryKind.NONE:
-        return entry, None, _guest_unavailable_page(practice, code)
-    if entry.kind == GuestEntryKind.SHARED:
-        return entry, None, None
-    # NAMED implies GUEST, and GUEST an ACTIVE meeting row
-    # (resolve_zoom_entry step 3).
-    meeting = (
-        await session.execute(
-            select(ZoomMeeting).where(ZoomMeeting.practice_id == practice.id)
-        )
-    ).scalar_one()
-    return entry, meeting, None
+        return guests.GuestWay(guests.GuestDoor.NONE), None, neutral
+    entry = await meeting_entry.resolve_entry(practice, None, session)
+    way = await guests.guest_way(practice, entry, session)
+    if way.door is guests.GuestDoor.NAMED:
+        return way, entry.facts.row, None
+    if way.door is guests.GuestDoor.SHARED:
+        return way, None, None
+    return way, None, _guest_unavailable_page(practice, code)
 
 
 async def _guest_over_limit(which: str, practice: Practice) -> bool:
@@ -1267,9 +1026,9 @@ async def _guest_over_limit(which: str, practice: Practice) -> bool:
 
     FAILS OPEN when Redis is unreachable: the request is served unlimited
     and a warning is logged. Safe here and only here: the growth this
-    limiter slows is also bounded by zoom_guest_names_max_per_practice, a
+    limiter slows is also bounded by guest_names_max_per_practice, a
     ceiling in the database that does not depend on Redis, and a burned
-    Zoom quota degrades to the shared registrant, which is the normal path.
+    quota of the service degrades to the shared address, the normal path.
     Failing closed would make every guest nameless, or entry-less, for the
     length of a Redis outage. Auth decides the other way (see
     check_source_rate_limit). RuntimeError from get_redis() -- the client
@@ -1322,38 +1081,36 @@ async def public_practice_guest_endpoint(
 ) -> Response:
     """The guest button's target: the page that names the guest (GT-21 B).
 
-    Every view claims a generated name (a ZoomGuestName row) and shows it
+    Every view claims a generated name (a MeetingGuestName row) and shows it
     with a field for the guest's own name, "Войти" and "Другое". The name is
-    claimed on DISPLAY so the one shown is the one he gets; the Zoom
-    registrant is minted only on "Войти" -- see the POST twin below.
+    claimed on DISPLAY so the one shown is the one he gets; the
+    guest is registered only on "Войти" -- see the POST twin below.
 
     get_db_session, not get_db_reader: the reader always rolls back, and the
     claimed row would vanish with it.
 
     A practice past the naming window (not scheduled/live) keeps the
-    pre-step-B behaviour: 307 to the shared registrant, nothing written.
-    Both apply only to a practice that lets a guest in at all (guest_entry,
+    pre-step-B behaviour: 307 to the shared address, nothing written.
+    Both apply only to a practice that lets a guest in at all (guest_way,
     owner decision 72); any other gets the unavailable page, in every
     status.
 
-    Anonymous, like the landing: resolve_zoom_entry is called with user=None,
+    Anonymous, like the landing: resolve_entry is called with user=None,
     so this endpoint cannot return a personal link even by mistake.
     """
     practice = await _load_public_practice(code, session)
     if practice is None:
         return not_a_link_page(_NOT_A_LINK)
 
-    entry, meeting, page = await _guest_meeting(practice, code, session)
+    way, meeting, page = await _guest_way(practice, code, session)
     if page is not None:
         return page
     if meeting is None:
-        return _to_zoom(entry.shared_url, status.HTTP_307_TEMPORARY_REDIRECT)
-
-    from app.modules.zoom.service import claim_guest_name
+        return _to_service(way.shared_url, status.HTTP_307_TEMPORARY_REDIRECT)
 
     guest_name = None
     if not await _guest_over_limit("view", practice):
-        guest_name = await claim_guest_name(practice, meeting, session)
+        guest_name = await guests.claim_guest_name(practice, meeting, session)
     # Commit BEFORE the page is drawn (BE-66): get_db_session commits when
     # the endpoint returns (BE-83), i.e. after public_page below has already
     # drawn the name. Without this, a failed commit would turn into a 500, but
@@ -1368,8 +1125,9 @@ async def public_practice_guest_endpoint(
         og_description=f"{_format_practice_when(practice)}.",
         buttons=_app_buttons(code),
         hint=_GUEST_ENTRY_HINT,
-        form_html=_guest_name_form(code, guest_name),
-        form_action=_GUEST_FORM_ACTION,
+        form_html=_guest_name_form(code, guest_name, way.second_word),
+        # To itself, and where the service takes its guests.
+        form_action=" ".join(("'self'", *way.form_sources)),
         no_store=True,
     )
 
@@ -1381,95 +1139,96 @@ async def public_practice_guest_enter_endpoint(
     guest_name_id: Annotated[str | None, Form()] = None,
     session: AsyncSession = Depends(get_db_session),
 ) -> Response:
-    """"Войти": mint the guest's registrant, 303 into Zoom.
+    """"Войти": register the guest, 303 into the service.
 
     303, not 307: a 307 keeps the method and body, and the browser would
-    POST this form to the join_url.
+    POST this form to the service's address.
 
-    The raw Zoom URL still exists ONLY as the Location header of one
-    response -- in no page body and in no JSON anywhere in this system. The
-    page's CSP now lets a form submit towards zoom.us, but that permits the
-    browser to follow this redirect; it puts no Zoom URL into any markup.
+    That address exists ONLY as the Location header of one response -- in no
+    page body and in no JSON anywhere in this system. The page's CSP lets the
+    form lead there; that permits the browser to follow this redirect and
+    puts no address into any markup.
 
-    Precedence and fallbacks are enter_as_guest's (zoom/service.py): a
-    typed name wins and is written nowhere; otherwise the shown name's row;
-    a refusal from Zoom hands out the shared registrant.
+    Precedence and fallbacks are stream/guests.py's guest_comes_in: a typed
+    name wins and is written nowhere; otherwise the shown name's row; a
+    refusal from the service hands out the shared address.
     """
     practice = await _load_public_practice(code, session)
     if practice is None:
         return not_a_link_page(_NOT_A_LINK)
 
-    entry, meeting, page = await _guest_meeting(practice, code, session)
+    way, meeting, page = await _guest_way(practice, code, session)
     if page is not None:
         return page
     if meeting is None:
-        return _to_zoom(entry.shared_url, status.HTTP_303_SEE_OTHER)
+        return _to_service(way.shared_url, status.HTTP_303_SEE_OTHER)
     if await _guest_over_limit("enter", practice):
-        # Degrade, do not refuse: the shared registrant, no Zoom call -- a
-        # typed name is lost on this path, the entry is not.
-        if entry.shared_url is None:
+        # Degrade, do not refuse: the shared address, no call -- a typed name is
+        # lost on this path, the entry is not.
+        if way.shared_url is None:
             return _guest_unavailable_page(practice, code)
-        return _to_zoom(entry.shared_url, status.HTTP_303_SEE_OTHER)
-
-    from app.modules.zoom.service import enter_as_guest, normalize_typed_guest_name
+        return _to_service(way.shared_url, status.HTTP_303_SEE_OTHER)
 
     try:
         shown_id = UUID(guest_name_id) if guest_name_id else None
     except ValueError:
         shown_id = None
-    url = await enter_as_guest(
+    url = await guests.guest_comes_in(
         practice,
         meeting,
         session,
-        typed_name=normalize_typed_guest_name(name),
-        guest_name_id=shown_id,
+        typed=guests.typed_name(name),
+        name_id=shown_id,
+        shared_url=way.shared_url,
     )
     if url is None:
         return _guest_unavailable_page(practice, code)
-    return _to_zoom(url, status.HTTP_303_SEE_OTHER)
+    return _to_service(url, status.HTTP_303_SEE_OTHER)
 
 
 # ------------------------------------------------------------------
-# BE-410: a guest enters a practice's meeting of meet -- anonymous JSON for
-# the frontend's guest screen (the call needs the frontend's call library,
-# FE-197, so it is no page of /z/). The rule and the entry are meet/entry.py
-# enter_meet_as_guest: Zoom's circle of guests, as `participant`, the typed
+# BE-410: a guest enters a practice's meeting inside the app -- anonymous
+# JSON for the frontend's guest screen, for a service whose call is shown by
+# a screen of ours. The rule and the entry are stream/entry.py enter_as_guest:
+# the same circle of guests as the page's, as a participant, under the typed
 # name, the guest's own id kept across reconnects. Limited per source like
 # /z/{code}/guest's POST -- over the limit there is no entry to degrade to.
 # ------------------------------------------------------------------
 @guest_router.post(
-    "/{code}/meet/entry",
-    response_model=GuestMeetEntryResponse,
-    dependencies=[option_dependency("meet")],
+    "/{code}/meeting/entry",
+    response_model=GuestMeetingEntryResponse,
 )
-async def guest_meet_entry_endpoint(
+async def guest_meeting_entry_endpoint(
     code: str,
-    body: GuestMeetEntryRequest,
+    body: GuestMeetingEntryRequest,
     response: Response,
     session: AsyncSession = Depends(get_db_reader),
-) -> GuestMeetEntryResponse:
-    """meet's entry for a guest of the practice whose public code is `code`.
+) -> GuestMeetingEntryResponse:
+    """An entry for a guest of the practice whose public code is `code`.
 
     404 -- not a link (a malformed code, no such practice, a draft, a
     «Личная»); 429 -- over the per-source limit; 422 guest_name_required --
     no name; 409 guest_entry_unavailable -- the practice lets no guest in,
-    is over, is not on meet, or its meeting is not made yet; 409
-    meet_closed / meet_too_early / meet_full and 503 meeting_unavailable --
-    as POST /practices/{id}/meet/entry. guest_id: send it back on every
+    is over, has no meeting made yet, or its service takes guests from the
+    page alone; the service's refusals and 503 meeting_unavailable -- as
+    POST /practices/{id}/meeting/entry. guest_id: send it back on every
     reconnect."""
-    from app.core.exceptions import TooManyRequestsError
-    from app.modules.meet.entry import enter_meet_as_guest
-
     practice = await _load_public_practice(code, session)
     if practice is None:
         raise NotFoundError("Practice not found")
     if await _guest_over_limit("enter", practice):
         raise TooManyRequestsError("Too many entry requests. Please try again later.")
-    entry, guest_id = await enter_meet_as_guest(
-        practice,
-        typed_name=body.name,
-        guest_id=body.guest_id,
-        session=session,
+    name = guests.typed_name(body.name)
+    if name is None:
+        raise VeloError(
+            "The guest's name is required",
+            code="guest_name_required",
+            status_code=422,
+        )
+    connector, entered = await meeting_entry.enter_as_guest(
+        practice, name=name, guest_id=body.guest_id, session=session
     )
     response.headers["Cache-Control"] = "no-store"
-    return GuestMeetEntryResponse(**entry, guest_id=guest_id)
+    return GuestMeetingEntryResponse(
+        connector=connector, data=dict(entered.data), guest_id=entered.guest_id
+    )

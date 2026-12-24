@@ -1143,7 +1143,7 @@ async def assert_one_on_one_reader(
 ) -> None:
     """404 for whoever a «Личная» does not exist for, on the paths that
     read a practice by its id without the audience gate of their own (the
-    Zoom entry, a report, a diary link): it exists for its master, the
+    entry, a report, a diary link): it exists for its master, the
     curator of its school (he manages it) and its audience -- the
     addressee, the holder of its spent link before the decision
     (audience_service). Any other practice: nothing is checked here."""

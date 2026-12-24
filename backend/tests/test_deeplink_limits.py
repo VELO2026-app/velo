@@ -35,7 +35,7 @@ import pytest
 
 from app.core import app_links
 from app.core.app_links import SCHOOL_INVITE, start_param
-from app.modules.zoom.service import encode_practice_code
+from app.modules.stream.links import encode_practice_code
 
 APP = Path(__file__).resolve().parents[1] / "app"
 LIMIT = 64
@@ -49,7 +49,7 @@ KINDS: dict[str, int] = {
     "group_invite__": TOKEN_LEN,  # master's group invite (masters)
     "students__": TOKEN_LEN,  # master's link into his students (BE-370)
     "master_onboarding__": TOKEN_LEN,  # admin master invite (admin/masters)
-    "zoom__": len(encode_practice_code(uuid4())),  # public practice page
+    "meeting__": len(encode_practice_code(uuid4())),  # public practice page
     "personal__": TOKEN_LEN,  # one-time link to a «Личная» (BE-368)
 }
 
@@ -86,6 +86,16 @@ def _startapp_sites(text: str) -> list[str]:
         for m in re.finditer(r"\?startapp=([^\"'\s]*)", text)
         if m.group(1) != "x"  # the doctest example in core/telegram_links.py
     ]
+
+
+def _buttons_source() -> str:
+    """app/ without the connectors of the calls: an "action" there is a word
+    of the call service's API, no button of ours."""
+    return "\n".join(
+        p.read_text(encoding="utf-8")
+        for p in _SOURCES
+        if "connectors" not in p.parts
+    )
 
 
 def _actions(text: str) -> set[str]:
@@ -129,7 +139,7 @@ def test_the_real_generators_have_the_lengths_assumed_above() -> None:
         token = secrets.token_urlsafe(32)
         assert len(token) == TOKEN_LEN and CHARSET.match(token)
         code = encode_practice_code(uuid4())
-        assert len(code) == KINDS["zoom__"] and CHARSET.match(code)
+        assert len(code) == KINDS["meeting__"] and CHARSET.match(code)
 
 
 def test_the_school_link_is_the_short_kind() -> None:
@@ -139,7 +149,7 @@ def test_the_school_link_is_the_short_kind() -> None:
 
 
 def test_every_emitted_action_is_known() -> None:
-    assert _actions(_source()) == set(ACTIONS), (
+    assert _actions(_buttons_source()) == set(ACTIONS), (
         "an action verb is emitted in app/ that this test does not know -- "
         "add it to ACTIONS and to the front (parseStartParam, the bells)"
     )

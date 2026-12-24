@@ -43,7 +43,7 @@
       "loadFailed": "Не вдалося завантажити відвідуваність",
       "attendedStat": "Були присутні",
       "noShowStat": "Не прийшли",
-      "unmatchedZoom": "{n} учасник(ів) Zoom не вдалося зіставити із записом"
+      "unmatched": "{n} учасник(ів) зустрічі не вдалося зіставити із записом"
     },
     "attendance": {
       "empty": {
@@ -443,20 +443,19 @@
       "period": {
         "quarter": "Квартал"
       },
-      "zoom": {
-        "preparing": "Зустріч Zoom ще готується"
+      "meeting": {
+        "preparing": "Зустріч ще готується"
       },
       "toast": {
-        "zoomCreated": "Зустріч Zoom створено",
-        "zoomStillFailed": "Усе ще не вдалося створити зустріч. Спробуйте пізніше",
-        "zoomAlreadyUpdated": "Статус зустрічі вже оновився",
+        "meetingAsked": "Створюємо зустріч",
+        "meetingAlreadyUpdated": "Статус зустрічі вже оновився",
         "retryFailed": "Не вдалося повторити спробу"
       },
       "myGroups": "Мої групи",
       "createPractice": "Створити практику",
       "nearest": "Найближчі практики",
       "nearestOne": "Найближча практика",
-      "zoomCreateFailed": "Не вдалося створити зустріч Zoom",
+      "meetingCreateFailed": "Не вдалося створити зустріч",
       "emptyNewMaster": "Даних поки немає — створіть першу практику",
       "emptyUpcoming": "Немає майбутніх практик",
       "web": {

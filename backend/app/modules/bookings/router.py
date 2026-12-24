@@ -71,6 +71,7 @@ from app.modules.practices.models import Practice
 from app.modules.practices.schemas import PracticeSummary, PracticeResponse
 from app.modules.promos.models import Promo
 from app.modules.promos.validation import validate_promo
+from app.modules.stream.entry import booking_entry_states, meeting_facts
 from app.modules.users.models import User
 
 router = APIRouter(
@@ -174,33 +175,15 @@ async def list_my_bookings_endpoint(
     # Fill it here with the same helper the single-booking/detail responses use.
     # Dedup by master_id so a master repeated across the page is looked up once.
     from app.modules.masters.service import get_master_display_name
-    # M-3 gate: expose this user's own PERSONAL registrant entry only for a
-    # confirmed/attended booking (T-35: the manual zoom_link this gate also
-    # used to cover no longer exists). Imported locally to match this file's
-    # cross-service import style (get_master_display_name above) and sidestep
-    # any module-load import cycle.
-    from app.modules.practices.service import ZOOM_VISIBLE_BOOKING_STATUSES
-    # A4 V2 (PROMPT №572): batched Zoom meeting status for this page's
-    # practices -- NOT gated by ZOOM_VISIBLE_BOOKING_STATUSES (that gate is
-    # for the personal entry flag below, M-3); the meeting STATUS carries no
-    # secret material, same posture as PracticeResponse.zoom_meeting_status.
-    from app.modules.zoom.service import get_zoom_meeting_statuses
-
     master_names: dict[UUID, str] = {}
     for row in items:
         mid = row[1].master_id
         if mid not in master_names:
             master_names[mid] = await get_master_display_name(mid, session)
-    zoom_meeting_statuses = await get_zoom_meeting_statuses(
-        [row[1].id for row in items], session,
-    )
-    # BE-400: the platform of each practice's meeting, one query a table.
-    from app.modules.practices.meeting_platform import (
-        meeting_fallbacks,
-        meeting_platforms,
-    )
-    platforms = await meeting_platforms([row[1].id for row in items], session)
-    fallbacks = await meeting_fallbacks([row[1].id for row in items], session)
+    # BE-422: the meetings of the page's practices, and whether each booking's
+    # person can enter.
+    meetings = await meeting_facts([row[1].id for row in items], session)
+    entries = await booking_entry_states([row[0] for row in items], meetings, session)
     # BE-345: who pays each booking of the page, one query.
     companies = await companies_of_bookings(session, [row[0].id for row in items])
 
@@ -223,33 +206,15 @@ async def list_my_bookings_endpoint(
                 has_checkin=has_checkin,
                 has_reflection=has_reflection,
                 company_school_id=companies[booking.id],
-                # T-35: the summary carries no Zoom URL at all any more --
-                # the zoom_link column and its fail-closed gate are gone, and
-                # since Standalone F4 nothing on this response is a URL: the
-                # personal entry below is a flag.
                 practice=PracticeSummary.from_practice(
                     practice,
                     master_name=master_names[practice.master_id],
-                    zoom_meeting_status=zoom_meeting_statuses.get(practice.id),
-                    meeting_platform=platforms.get(practice.id),
-                    meeting_fallback=practice.id in fallbacks,
+                    meeting_fallback=meetings[practice.id].moved,
                 ),
-                # T21-1: the M-3 gate, now the only one on this response --
-                # this booking is already this user's own (query is scoped to
-                # Booking.user_id).
-                zoom_registrant_ready=(
-                    entry_ready
-                    and booking.status in ZOOM_VISIBLE_BOOKING_STATUSES
-                ),
-                # BE-72: behind the same M-3 gate as the entry it explains.
-                zoom_registrant_link_unavailable=(
-                    link_unavailable
-                    and booking.status in ZOOM_VISIBLE_BOOKING_STATUSES
-                ),
+                entry_state=entries[booking.id].value,
             )
             for (
-                booking, practice, has_feedback, has_checkin, entry_ready,
-                link_unavailable, has_reflection,
+                booking, practice, has_feedback, has_checkin, has_reflection,
             ) in items
         ],
         total=total,
@@ -281,27 +246,14 @@ async def list_my_upcoming_bookings_endpoint(
     items = await list_upcoming_bookings(user, session)
 
     from app.modules.masters.service import get_master_display_name
-    from app.modules.practices.service import ZOOM_VISIBLE_BOOKING_STATUSES
-    from app.modules.zoom.service import get_zoom_meeting_statuses
 
     master_names: dict[UUID, str] = {}
     for row in items:
         mid = row[1].master_id
         if mid not in master_names:
             master_names[mid] = await get_master_display_name(mid, session)
-    # A4 V2 (PROMPT №572): this is the exact endpoint UserDashboardView's
-    # "nearest practice" card reads -- the participant surface this fix is
-    # for.
-    zoom_meeting_statuses = await get_zoom_meeting_statuses(
-        [row[1].id for row in items], session,
-    )
-    # BE-400: the platform of each practice's meeting, one query a table.
-    from app.modules.practices.meeting_platform import (
-        meeting_fallbacks,
-        meeting_platforms,
-    )
-    platforms = await meeting_platforms([row[1].id for row in items], session)
-    fallbacks = await meeting_fallbacks([row[1].id for row in items], session)
+    meetings = await meeting_facts([row[1].id for row in items], session)
+    entries = await booking_entry_states([row[0] for row in items], meetings, session)
     # BE-345: who pays each booking of the page, one query.
     companies = await companies_of_bookings(session, [row[0].id for row in items])
 
@@ -326,22 +278,12 @@ async def list_my_upcoming_bookings_endpoint(
             practice=PracticeSummary.from_practice(
                 practice,
                 master_name=master_names[practice.master_id],
-                zoom_meeting_status=zoom_meeting_statuses.get(practice.id),
-                meeting_platform=platforms.get(practice.id),
-                meeting_fallback=practice.id in fallbacks,
+                meeting_fallback=meetings[practice.id].moved,
             ),
-            zoom_registrant_ready=(
-                entry_ready
-                and booking.status in ZOOM_VISIBLE_BOOKING_STATUSES
-            ),
-            zoom_registrant_link_unavailable=(
-                link_unavailable
-                and booking.status in ZOOM_VISIBLE_BOOKING_STATUSES
-            ),
+            entry_state=entries[booking.id].value,
         )
         for (
-            booking, practice, has_feedback, has_checkin, entry_ready,
-            link_unavailable, has_reflection,
+            booking, practice, has_feedback, has_checkin, has_reflection,
         ) in items
     ]
 
@@ -407,10 +349,6 @@ async def get_booking_detail_endpoint(
         created_at=booking.created_at,
         updated_at=booking.updated_at,
         company_school_id=companies[booking.id],
-        # T-35: nothing to null here any more. This used to strip zoom_link
-        # from the embedded practice; the column is gone, and the response
-        # carries no Zoom URL of any kind. An authorized viewer asks
-        # GET /practices/{id}/zoom/resolve for a link.
         practice=PracticeResponse.model_validate(practice),
     )
 
@@ -431,7 +369,7 @@ async def get_booking_recording_endpoint(
     404 (P-08) for a booking that isn't the caller's own, or hasn't
     qualified yet (still upcoming, or never confirmed) -- distinct from a
     200 with status='unavailable', which means the booking qualifies but
-    Zoom currently has nothing to show.
+    the service currently has nothing to show.
     """
     status_value, url = await get_booking_recording(booking_id, user, session)
     return BookingRecordingResponse(status=status_value, url=url)

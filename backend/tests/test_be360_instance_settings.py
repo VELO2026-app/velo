@@ -113,7 +113,7 @@ PROMO_PREFIX = "BE360"
 
 _REVISION = (
     Path(__file__).resolve().parent.parent
-    / "migrations/versions/2026_12_12_be360a1b2c3d_instance_settings.py"
+    / "migrations/versions/2026_12_15_be368a1b2c3d_base.py"
 )
 
 # The starting values of the migration (the owner's 0 and 24, the rest the
@@ -167,7 +167,6 @@ LATER_STARTS: dict[str, object] = {
     "bio_translation_daily_versions": 5,
     "education_document_required": False,
     "education_documents_public": False,
-    "meeting_platform_start": "meet",
     "late_master_change_requires_reason": False,
     "closed_practice_reveals_master": False,
 }
@@ -433,16 +432,16 @@ async def test_the_store_holds_the_starting_values(
     support_translation_daily_limit and bio_translation_daily_versions
     (be409a1b2c3d, starting 50 and 5): 34. 34 was right until BE-338
     added education_document_required and education_documents_public
-    (be137a1b2c3d, both starting false, ruling 92): 36. 36 was right until BE-372 added
-    meeting_platform_start (be372a1b2c3d, start 'meet'; shown here, changed
-    only by its own route): 37. 37 was right until BE-319 and BE-374 added
+    (be137a1b2c3d, both starting false, ruling 92): 36. 36 was right
+    until BE-319 and BE-374 added
     late_master_change_requires_reason and closed_practice_reveals_master
-    (be319a1b2c3d, both starting false, rulings 92, 98): 39."""
+    (be319a1b2c3d, both starting false, rulings 92, 98): 38 -- one more stood here
+    between BE-372 and BE-422, which removed it."""
     resp = await client.get(ADMIN_SETTINGS, headers=admin["h"])
     assert resp.status_code == 200, resp.text
     got = resp.json()
     assert set(got) == set(NAMES)
-    assert len(NAMES) == 39
+    assert len(NAMES) == 38
     assert {k: v for k, v in got.items() if k != "support_language"} == (
         STARTS | LATER_STARTS
     )
@@ -476,9 +475,7 @@ async def test_the_databases_bounds_are_the_codes_bounds() -> None:
     Pair: there is a CHECK for every name, and the discounts' and the pairs'
     are there too.
 
-    The count of CHECKs was BOUNDS, the discounts' and the four pairs' --
-    right until BE-372 added the CHECK of meeting_platform_start (its two
-    values, not bounds): one more, asserted by its text."""
+    The count of CHECKs is BOUNDS, the discounts' and the four pairs'."""
     checks = await _constraints()
     found: dict[str, tuple[int, int]] = {}
     for name in BOUNDS:
@@ -499,9 +496,7 @@ async def test_the_databases_bounds_are_the_codes_bounds() -> None:
     for lower, higher, or_equal in PAIRS:
         sign = "<=" if or_equal else "<"
         assert f"{lower} {sign} {higher}" in pairs, (lower, higher)
-    start = checks["ck_instance_settings_meeting_platform_start"]
-    assert "'meet'" in start and "'zoom'" in start
-    assert len(checks) == len(BOUNDS) + 1 + 4 + 1
+    assert len(checks) == len(BOUNDS) + 1 + 4
 
 
 @pytest.mark.parametrize("name", sorted(BOUNDS))
@@ -538,60 +533,38 @@ async def test_a_second_row_is_refused() -> None:
     assert (await _row()).id == row.id
 
 
-def _revision_module():
-    spec = importlib.util.spec_from_file_location("rev_be360", _REVISION)
+async def test_the_base_of_the_chain_starts_the_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A new database gets one row of the starting values; the support
+    language is the environment's DEFAULT_LANGUAGE at migrate time (ruling
+    37) -- uk here, set for the case. The base of the chain is run in a schema
+    of its own, in a transaction that is rolled back.
+
+    Until BE-422 this ran be360a1b2c3d down and up; that revision is folded
+    into the base, which has no way down."""
+    monkeypatch.setattr(settings, "default_language", "uk")
+    spec = importlib.util.spec_from_file_location("rev_base", _REVISION)
     assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    rev = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rev)
 
-
-async def _migrate(steps) -> list:
-    """Run the revision's steps in one transaction that is rolled back: the
-    suite's row is not touched."""
-    rev = _revision_module()
-
-    def run(conn) -> list:
+    def run(conn) -> list[dict]:
+        conn.execute(text("CREATE SCHEMA be360_base"))
+        conn.execute(text("SET LOCAL search_path TO be360_base"))
         with Operations.context(MigrationContext.configure(conn)):
-            return steps(rev, conn)
+            rev.upgrade()
+        rows = conn.execute(text("SELECT * FROM be360_base.instance_settings"))
+        return [dict(r) for r in rows.mappings()]
 
     async with get_engine().connect() as conn:
         tx = await conn.begin()
         try:
-            return await conn.run_sync(run)
+            (row,) = await conn.run_sync(run)
         finally:
             await tx.rollback()
-
-
-async def test_the_migration_goes_up_down_and_up_again(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Item 1: down drops the table, up creates it again with one row of
-    the starting values; the support language is the environment's
-    DEFAULT_LANGUAGE at migrate time (ruling 37) -- uk here, set for the
-    case."""
-    monkeypatch.setattr(settings, "default_language", "uk")
-
-    def steps(rev, conn) -> list:
-        rev.downgrade()
-        gone = conn.execute(
-            text("SELECT to_regclass('instance_settings')")
-        ).scalar_one()
-        rev.upgrade()
-        rows = conn.execute(text("SELECT * FROM instance_settings")).mappings().all()
-        rev.downgrade()
-        rev.upgrade()
-        again = conn.execute(
-            text("SELECT count(*) FROM instance_settings")
-        ).scalar_one()
-        return [gone, [dict(r) for r in rows], again]
-
-    gone, rows, again = await _migrate(steps)
-    assert gone is None
-    (row,) = rows
     assert {k: row[k] for k in STARTS} == STARTS
     assert row["support_language"] == "uk"
-    assert again == 1
 
 
 # ===========================================================================

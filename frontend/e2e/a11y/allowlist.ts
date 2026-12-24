@@ -8,9 +8,9 @@
  * A run fails on an entry that covered nothing: fixed means removed, in the
  * same PR (e2e/a11y/report.ts).
  *
- * Some entries are decisions, not debts: the viewport tag that turns zoom off
+ * Some entries are decisions, not debts: the viewport tag that turns scaling off
  * (FE-343, owner decision 04.12.2026; the record is docs/agents/e2e.md, the
- * section on the zoom lock) and three white labels on brand fills (owner
+ * section on the pinch lock) and three white labels on brand fills (owner
  * decision 21.12.2026, DSGN-37). Their `task` is the decision's task and
  * nothing "fixes" them; they go when the owner reverses the decision.
  */
@@ -26,14 +26,14 @@ const REASON = {
 
 export const A11Y_ALLOWLIST: A11yAllowance[] = [
   {
-    // axe `meta-viewport` (WCAG 1.4.4): `user-scalable=no` disables zooming.
+    // axe `meta-viewport` (WCAG 1.4.4): `user-scalable=no` disables scaling.
     // Pinned to the viewport tag alone: any other finding stays open.
     rule: 'meta-viewport',
     // Every screen the sweep opens: they all carry the one viewport tag of index.html.
     routes: VISITED_ROUTES,
     target: 'meta[name="viewport"]',
     reason:
-      'Zoom by gesture is off on purpose: owner decision 04.12.2026 (the page once sat zoomed on an iPhone, FE-339).',
+      'Scaling by gesture is off on purpose: owner decision 04.12.2026 (the page once sat scaled on an iPhone, FE-339).',
     task: 'FE-343',
   },
   {

@@ -18,7 +18,7 @@ from app.core import app_links
 from app.core.app_links import (
     GROUP_INVITE,
     MASTER_INVITE,
-    PRACTICE_ZOOM,
+    PRACTICE_MEETING,
     SCHOOL_INVITE,
     invite_url,
     parse_invite,
@@ -54,7 +54,7 @@ def test_parse_invite_round_trips_what_invite_url_builds() -> None:
     [
         "group_invite__",  # the kind alone
         "unknown__abc",  # no such kind
-        f"{PRACTICE_ZOOM}{'a' * 22}",  # a kind, but not an invite's
+        f"{PRACTICE_MEETING}{'a' * 22}",  # a kind, but not an invite's
         f"{GROUP_INVITE}{'a' * (64 - len(GROUP_INVITE) + 1)}",  # 65
         f"{SCHOOL_INVITE}a+b",  # outside [A-Za-z0-9_-]
         f"{SCHOOL_INVITE}a.b",
@@ -119,7 +119,7 @@ async def test_the_same_link_twice_is_the_same_page(client: AsyncClient) -> None
     [
         "school__",
         "unknown__abc",
-        f"{PRACTICE_ZOOM}{'a' * 22}",
+        f"{PRACTICE_MEETING}{'a' * 22}",
         f"{MASTER_INVITE}{'a' * 64}",
         f"{GROUP_INVITE}a.b",
     ],

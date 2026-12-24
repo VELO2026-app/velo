@@ -75,8 +75,8 @@ jobs:
       COMMS_API_URL: http://127.0.0.1:8899
       COMMS_SERVICE_TOKEN: e2e-comms
       COMMS_RELAY_ENABLED: 'false'
-      ZOOM_RETRY_ENABLED: 'false'
-      ZOOM_REPORT_ENABLED: 'false'
+      STREAM_WORKER_ENABLED: 'false'
+      ATTENDANCE_WORKER_ENABLED: 'false'
       E2E_LOG_DIR: ${{ github.workspace }}/stack-logs
     steps:
       - uses: actions/checkout@v7

@@ -8,8 +8,7 @@
 # comment; MOVED 2026-08-14 (PROMPT №710), see that comment for why)
 #
 # ⚠ BACKEND-ONLY, UNPROVEN LOCALLY -- no Postgres reachable in this
-# environment (see test_zoom_lifecycle.py's module docstring for the exact
-# local blocker). Deferred to the deploy gate. Written to be read and to run
+# environment. Deferred to the deploy gate. Written to be read and to run
 # in CI; never executed via pytest this session.
 #
 # Coverage:
@@ -121,7 +120,7 @@ _TID_MAX_T37 = 89809
 #
 # №710 moved it to 89840-89849 on a scan of the LOCAL tree. That scan was
 # honest and the answer was wrong: the backend teammate had already claimed
-# 89840-89859 for `test_zoom_public_link.py` on `origin/test`, which we had
+# 89840-89859 for `test_public_link.py` on `origin/test`, which we had
 # not fetched. **A BAND DERIVED FROM THE LOCAL TREE IS DERIVED FROM A STALE
 # REGISTRY whenever another party pushes to the same branch** -- the free-window
 # scan must run AFTER a fetch, against the merged tree. That is the second time

@@ -14,9 +14,9 @@
                    Without the option `payments` only "free" is offered.
     DESCRIPTION -- description, what_to_prepare, contraindications (optional)
 
-  T-35: the CONNECTION section is GONE. There is no manual Zoom link to
+  T-35: the CONNECTION section is GONE. There is no manual link of a call to
   enter any more -- attendance was never recorded for anyone who joined
-  through one, so it was a second way past the very thing the Zoom
+  through one, so it was a second way past the very thing the
   integration exists to measure. If meeting creation fails, the answer is the
   retry (master dashboard / practice screen), not a link that breaks
   attendance.
@@ -787,7 +787,7 @@ async function submit(): Promise<void> {
     // path below drops it as well, after the publish or after its failure
     // (publishCreated).
     // FE-92 / BE-102 publish (owner, 3 October): the backend creates the
-    // master's practice ALREADY PUBLISHED, in the same request (Zoom, the
+    // master's practice ALREADY PUBLISHED, in the same request (the call, the
     // school's announcement, one message to the master). The front sends no
     // second request -- nothing left to publish -- and goes back to the
     // school: the curator has no screen of another master's practice. A

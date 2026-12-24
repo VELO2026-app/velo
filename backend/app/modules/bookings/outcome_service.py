@@ -10,8 +10,9 @@
 #
 #   attendance
 #     bookings/service.py resolve_bookings_via_legacy_proxy -- the practice
-#       finalized without Zoom, and Zoom's deadline fallback: attended/no_show
-#     zoom/attendance_service.py -- Zoom's report: attended/no_show
+#       finalized without a meeting, and whom no service could tell of:
+#       attended/no_show
+#     stream/attendance.py -- by the services' reports: attended/no_show
 #   cancellation (the booking becomes CANCELLED)
 #     bookings/service.py cancel_booking -- in the SAME branch of the deadline
 #       as the money: before it an early cancel (refund, not_billable), on or
@@ -36,7 +37,7 @@
 #
 # correct_session_outcome -- an admin's correction: a reason, an audit row
 # (from, to, reason) per correction that changes the outcome; the snapshots
-# stay. A booking without an outcome yet (Zoom has not decided) is a 409: a
+# stay. A booking without an outcome yet (its service has not told) is a 409: a
 # correction corrects, it does not decide in the system's place.
 #
 # THE MONEY FOLLOWS THE OUTCOME AIMED AT (BE-336, owner 10.12), whatever the

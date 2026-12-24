@@ -141,8 +141,7 @@ export function applyInstanceConfig(config: InstanceConfig | null | undefined): 
 export const OPTION_NAMES = [
   'payments',
   'schools',
-  'zoom',
-  'meet',
+  'stream',
   'telegram',
   'llm',
   'login_email',

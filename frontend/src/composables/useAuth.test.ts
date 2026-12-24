@@ -6,7 +6,7 @@
 // parsing, tested in router/deepLinks.test.ts). This file keeps ONLY the
 // shared vector, at the path its two other readers name:
 // .github/workflows/codec-vector.yml (its comparison and its `paths`) and
-// backend/tests/test_zoom_public_link.py. Moving it means changing both.
+// backend/tests/test_public_link.py. Moving it means changing both.
 // =============================================================================
 
 import { describe, it, expect } from 'vitest'
@@ -16,7 +16,7 @@ import { decodePracticeCode } from '@/router/deepLinks'
 // T-44: THE SHARED VECTOR.
 //
 // The block between the two sentinel comments below is duplicated VERBATIM in
-// backend/tests/test_zoom_public_link.py. Two copies, because no single build
+// backend/tests/test_public_link.py. Two copies, because no single build
 // context can see both trees (the backend image copies app/ tests/ scripts/
 // migrations/ + .env.example; this image is built from frontend/ alone), so a
 // shared file would be unreachable to one of them.

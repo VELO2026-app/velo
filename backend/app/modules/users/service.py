@@ -187,13 +187,15 @@ async def lock_user_row(session: AsyncSession, user_id: UUID) -> User | None:
 # (core/events/relay.py _RELAY_ADVISORY_LOCK_KEY 4_701_047_000_047,
 # core/comms_listener.py _LISTENER_ADVISORY_LOCK_KEY 4_701_134_000_134,
 # velpay/reader.py _READER_ADVISORY_LOCK_KEY 4_701_311_000_311,
-# meet/feed_reader.py _MEET_FEED_ADVISORY_LOCK_KEY 4_701_401_000_401, which
+# stream/places.py _PLACES_LOCK_KEY 4_220_422_000_001, which
 # name this one back): any other advisory lock on this number would hold
 # every admin drop while held. Five advisory locks exist in this database --
 # those four and this one; a new one picks another number and says so in
 # all five places. Beside them, in the two-int4 key space that Postgres
 # keeps apart from this one, the finance lock of a company
-# (finance/locks.py FINANCE_COMPANY_LOCK_CLASS 4_701_248, BE-248).
+# (finance/locks.py FINANCE_COMPANY_LOCK_CLASS 4_701_248, BE-248) and the
+# readers of a connector's feed (stream/connectors/meet/feed.py
+# _FEED_LOCK_CLASS 4_701_401).
 ADMIN_ROSTER_LOCK_KEY = 4_701_202_000_202
 
 

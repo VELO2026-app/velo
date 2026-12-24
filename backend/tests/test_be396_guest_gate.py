@@ -9,11 +9,11 @@
 # practice (any audience) and a practice for the master's students, groups
 # or school give none: no «Войти гостем» button, and both /z/{code}/guest
 # handlers answer "unavailable" -- before any guest name is claimed and
-# before Zoom is asked for anything. The rule is ONE function,
-# zoom/service.py guest_entry; the button and both handlers ask it alone.
+# before the service is asked for anything. The rule is ONE function,
+# stream/guests.py guest_way; the button and both handlers ask it alone.
 #
-# Every test publishes a free public practice through the API (a real
-# ACTIVE meeting from the stub path, with a shared registrant) and then
+# Every test publishes a free public practice through the API (its
+# meeting made by the worker, with a shared address) and then
 # gives it the shape under test on the model -- price, audience, school,
 # service kind, status.
 #
@@ -35,17 +35,18 @@ from app.modules.masters.models import MasterProfile
 from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.practices.service_kind_models import PracticeServiceKind
 from app.modules.schools.models import School
+from app.modules.stream.lifecycle import poll_cycle
+from app.modules.stream.links import encode_practice_code
+from app.modules.stream.models import MeetingGuestName
 from app.modules.users.models import User, UserRole
-from app.modules.zoom import service as zoom_service
-from app.modules.zoom.models import ZoomGuestName, ZoomMeeting
-from app.modules.zoom.service import encode_practice_code
 from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.stream_world import SHARED as _SHARED
+from tests.stream_world import PageConnector, page_service
 
 _TID_MIN = 81020
 _TID_MAX = 81059
 
 PRACTICES_URL = "/api/v1/practices"
-_SHARED = "https://zoom.us/w/shared?tk=be396"
 
 # Service kinds of this file, removed by prefix around every test.
 _EVENT_KIND = "be396_webinar"      # billed_per_event: a company's event
@@ -73,26 +74,11 @@ async def _cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
     await _clean(db_session)
 
 
-class _Zoom:
-    """create_registrant, recorded: a closed practice must never reach it."""
-
-    def __init__(self) -> None:
-        self.calls: list[dict] = []
-
-    async def __call__(self, **kwargs: str) -> dict:
-        self.calls.append(kwargs)
-        n = len(self.calls)
-        return {
-            "registrant_id": f"be396-{n}",
-            "join_url": f"https://us06web.zoom.us/w/be396-{n}?tk=x",
-        }
-
-
 @pytest.fixture
-def zoom(monkeypatch: pytest.MonkeyPatch) -> _Zoom:
-    recorder = _Zoom()
-    monkeypatch.setattr(zoom_service, "create_registrant", recorder)
-    return recorder
+def service(monkeypatch: pytest.MonkeyPatch) -> PageConnector:
+    """What the service is asked, recorded: a closed practice must never
+    reach it."""
+    return page_service(monkeypatch)
 
 
 # ---------------------------------------------------------------------------
@@ -101,10 +87,10 @@ def zoom(monkeypatch: pytest.MonkeyPatch) -> _Zoom:
 
 
 async def _published(
-    client: AsyncClient, db_session: AsyncSession, telegram_id: int, zoom: _Zoom,
+    client: AsyncClient, db_session: AsyncSession, telegram_id: int, service: PageConnector,
 ) -> tuple[UUID, str]:
-    """A free public practice, scheduled, with an ACTIVE meeting and a
-    shared registrant. Publishing's own Zoom calls are cleared."""
+    """A free public practice, scheduled, its meeting made, with a shared
+    address. The calls of its making are cleared."""
     auth = await login_user(client, telegram_id=telegram_id, first_name="Host")
     user = await db_session.get(User, UUID(auth["user"]["id"]))
     user.role = UserRole.MASTER.value
@@ -127,14 +113,8 @@ async def _published(
         headers=headers,
     )
     assert publish.status_code == 200, publish.text
-    meeting = (
-        await db_session.execute(
-            select(ZoomMeeting).where(ZoomMeeting.practice_id == practice_id)
-        )
-    ).scalar_one()
-    meeting.shared_join_url = _SHARED
-    await db_session.commit()
-    zoom.calls.clear()
+    await poll_cycle()
+    service.calls.clear()
     return practice_id, encode_practice_code(practice_id)
 
 
@@ -202,8 +182,8 @@ async def _names(db_session: AsyncSession, practice_id: UUID) -> int:
     db_session.expire_all()
     return (
         await db_session.execute(
-            select(func.count()).select_from(ZoomGuestName).where(
-                ZoomGuestName.practice_id == practice_id,
+            select(func.count()).select_from(MeetingGuestName).where(
+                MeetingGuestName.practice_id == practice_id,
             )
         )
     ).scalar_one()
@@ -216,10 +196,10 @@ async def _names(db_session: AsyncSession, practice_id: UUID) -> int:
 
 async def _assert_open(
     client: AsyncClient, db_session: AsyncSession, practice_id: UUID, code: str,
-    zoom: _Zoom,
+    service: PageConnector,
 ) -> None:
     """Button on the landing; the name page on GET (a name claimed); POST
-    303 into Zoom through a freshly minted registrant."""
+    303 into the service under a registration of his own."""
     landing = await client.get(f"/z/{code}", follow_redirects=False)
     assert landing.status_code == 200
     assert _BUTTON in landing.text
@@ -234,16 +214,16 @@ async def _assert_open(
         f"/z/{code}/guest", data={"name": "Марина"}, follow_redirects=False,
     )
     assert enter.status_code == 303
-    assert enter.headers["location"].startswith("https://us06web.zoom.us/")
-    assert len(zoom.calls) == 1
+    assert enter.headers["location"].startswith("https://calls.test/")
+    assert len(service.asked("guest")) == 1
 
 
 async def _assert_closed(
     client: AsyncClient, db_session: AsyncSession, practice_id: UUID, code: str,
-    zoom: _Zoom, *, own: bool = False,
+    service: PageConnector, *, own: bool = False,
 ) -> None:
     """No button; both guest handlers answer a page with no redirect;
-    nothing claimed, nothing minted. The page is a page (200), not a 404:
+    nothing claimed, nobody registered. The page is a page (200), not a 404:
     the link is real.
 
     What the page says was the practice's title for every closed practice,
@@ -271,7 +251,7 @@ async def _assert_closed(
         assert "guest_name_id" not in answer.text
 
     assert await _names(db_session, practice_id) == 0
-    assert zoom.calls == []
+    assert service.calls == []
 
 
 # ---------------------------------------------------------------------------
@@ -280,45 +260,45 @@ async def _assert_closed(
 
 
 async def test_t1_free_public_practice_lets_a_guest_in(
-    client: AsyncClient, db_session: AsyncSession, zoom: _Zoom,
+    client: AsyncClient, db_session: AsyncSession, service: PageConnector,
 ) -> None:
     """T1, the control: the one cell outside company events that decision
     72 leaves open. Pair to every closed test below -- _assert_closed is not
     vacuous, because the same three surfaces answer here."""
-    practice_id, code = await _published(client, db_session, 81020, zoom)
-    await _assert_open(client, db_session, practice_id, code, zoom)
+    practice_id, code = await _published(client, db_session, 81020, service)
+    await _assert_open(client, db_session, practice_id, code, service)
 
 
 async def test_t2_paid_public_practice_gives_no_guest_entry(
-    client: AsyncClient, db_session: AsyncSession, zoom: _Zoom,
+    client: AsyncClient, db_session: AsyncSession, service: PageConnector,
 ) -> None:
     """T2: paid and open to everyone -- entered by buying it."""
-    practice_id, code = await _published(client, db_session, 81021, zoom)
+    practice_id, code = await _published(client, db_session, 81021, service)
     await _shape(db_session, practice_id, paid=True)
-    await _assert_closed(client, db_session, practice_id, code, zoom)
+    await _assert_closed(client, db_session, practice_id, code, service)
 
 
 @pytest.mark.parametrize("audience", ["students", "groups", "schools"])
 async def test_t3_free_members_only_practice_gives_no_guest_entry(
-    client: AsyncClient, db_session: AsyncSession, zoom: _Zoom, audience: str,
+    client: AsyncClient, db_session: AsyncSession, service: PageConnector, audience: str,
 ) -> None:
     """T3: free, but for the master's own people -- entered by being one.
     The school is OPEN, so it is not a company event."""
-    practice_id, code = await _published(client, db_session, 81022, zoom)
+    practice_id, code = await _published(client, db_session, 81022, service)
     school_id = (
         await _school(db_session, practice_id, closed=False)
         if audience == "schools" else None
     )
     await _shape(db_session, practice_id, audience=audience, school_id=school_id)
-    await _assert_closed(client, db_session, practice_id, code, zoom, own=True)
+    await _assert_closed(client, db_session, practice_id, code, service, own=True)
 
 
 @pytest.mark.parametrize("audience", ["students", "groups", "schools"])
 async def test_t4_paid_members_only_practice_gives_no_guest_entry(
-    client: AsyncClient, db_session: AsyncSession, zoom: _Zoom, audience: str,
+    client: AsyncClient, db_session: AsyncSession, service: PageConnector, audience: str,
 ) -> None:
     """T4: paid and for the master's own people."""
-    practice_id, code = await _published(client, db_session, 81023, zoom)
+    practice_id, code = await _published(client, db_session, 81023, service)
     school_id = (
         await _school(db_session, practice_id, closed=False)
         if audience == "schools" else None
@@ -326,32 +306,32 @@ async def test_t4_paid_members_only_practice_gives_no_guest_entry(
     await _shape(
         db_session, practice_id, paid=True, audience=audience, school_id=school_id,
     )
-    await _assert_closed(client, db_session, practice_id, code, zoom, own=True)
+    await _assert_closed(client, db_session, practice_id, code, service, own=True)
 
 
 async def test_t5_company_event_lets_a_guest_in_whatever_its_price_and_audience(
-    client: AsyncClient, db_session: AsyncSession, zoom: _Zoom,
+    client: AsyncClient, db_session: AsyncSession, service: PageConnector,
 ) -> None:
     """T5: a company event -- a billed-per-event kind in a closed school --
     is entered by the link, nobody books (PM-33). Paid and for the school's
     audience, both of which would close it on their own."""
-    practice_id, code = await _published(client, db_session, 81024, zoom)
+    practice_id, code = await _published(client, db_session, 81024, service)
     await _kinds(db_session)
     school_id = await _school(db_session, practice_id, closed=True)
     await _shape(
         db_session, practice_id, paid=True, audience="schools",
         school_id=school_id, kind=_EVENT_KIND,
     )
-    await _assert_open(client, db_session, practice_id, code, zoom)
+    await _assert_open(client, db_session, practice_id, code, service)
 
 
 async def test_t6_company_event_whose_school_opens_stops_letting_guests_in(
-    client: AsyncClient, db_session: AsyncSession, zoom: _Zoom,
+    client: AsyncClient, db_session: AsyncSession, service: PageConnector,
 ) -> None:
     """T6: the flag is read now, not snapshotted (BE-323). The same practice
     as T5 -- open first, on the landing -- loses guest entry the moment its
     school is opened, without anything written to the practice."""
-    practice_id, code = await _published(client, db_session, 81025, zoom)
+    practice_id, code = await _published(client, db_session, 81025, service)
     await _kinds(db_session)
     school_id = await _school(db_session, practice_id, closed=True)
     await _shape(
@@ -363,49 +343,49 @@ async def test_t6_company_event_whose_school_opens_stops_letting_guests_in(
 
     await _set_school_closed(db_session, school_id, False)
 
-    await _assert_closed(client, db_session, practice_id, code, zoom, own=True)
+    await _assert_closed(client, db_session, practice_id, code, service, own=True)
 
 
 async def test_t7_event_kind_in_an_open_school_falls_to_price_and_audience(
-    client: AsyncClient, db_session: AsyncSession, zoom: _Zoom,
+    client: AsyncClient, db_session: AsyncSession, service: PageConnector,
 ) -> None:
     """T7: a billed-per-event kind in an OPEN school is not a company event,
     so the rest of the rule decides -- free and public, so open, as T1."""
-    practice_id, code = await _published(client, db_session, 81026, zoom)
+    practice_id, code = await _published(client, db_session, 81026, service)
     await _kinds(db_session)
     school_id = await _school(db_session, practice_id, closed=False)
     await _shape(
         db_session, practice_id, school_id=school_id, kind=_EVENT_KIND,
     )
-    await _assert_open(client, db_session, practice_id, code, zoom)
+    await _assert_open(client, db_session, practice_id, code, service)
 
 
 @pytest.mark.parametrize(
     "kind", [None, _SESSION_KIND], ids=["no-kind", "not-per-event"],
 )
 async def test_t8_closed_school_without_an_event_kind_is_not_a_company_event(
-    client: AsyncClient, db_session: AsyncSession, zoom: _Zoom, kind: str | None,
+    client: AsyncClient, db_session: AsyncSession, service: PageConnector, kind: str | None,
 ) -> None:
     """T8, the SHORTAGE axis: half the company-event flag. A closed school
     with no kind, or with a kind not billed per event, is no company event,
     so a paid practice there stays closed, as T2."""
-    practice_id, code = await _published(client, db_session, 81027, zoom)
+    practice_id, code = await _published(client, db_session, 81027, service)
     await _kinds(db_session)
     school_id = await _school(db_session, practice_id, closed=True)
     await _shape(
         db_session, practice_id, paid=True, school_id=school_id, kind=kind,
     )
-    await _assert_closed(client, db_session, practice_id, code, zoom)
+    await _assert_closed(client, db_session, practice_id, code, service)
 
 
 async def test_t9_finished_paid_practice_gets_no_shared_link(
-    client: AsyncClient, db_session: AsyncSession, zoom: _Zoom,
+    client: AsyncClient, db_session: AsyncSession, service: PageConnector,
 ) -> None:
     """T9: past the naming window a practice that lets guests in answers
-    GET /guest with a 307 to the shared registrant (the BE-66 grid in
+    GET /guest with a 307 to the shared address (the BE-66 grid in
     test_guest_path_limits.py). A paid one must not: the rule stands before
-    that step, so the shared registrant is no back door."""
-    practice_id, code = await _published(client, db_session, 81028, zoom)
+    that step, so the shared address is no back door."""
+    practice_id, code = await _published(client, db_session, 81028, service)
     await _shape(
         db_session, practice_id, paid=True, status=PracticeStatus.COMPLETED.value,
     )
@@ -414,15 +394,15 @@ async def test_t9_finished_paid_practice_gets_no_shared_link(
     assert _UNAVAILABLE in page.text
     assert "location" not in page.headers
     assert _SHARED not in page.text
-    await _assert_closed(client, db_session, practice_id, code, zoom)
+    await _assert_closed(client, db_session, practice_id, code, service)
 
 
 async def test_t9_pair_finished_free_public_practice_still_redirects(
-    client: AsyncClient, db_session: AsyncSession, zoom: _Zoom,
+    client: AsyncClient, db_session: AsyncSession, service: PageConnector,
 ) -> None:
     """Pair to T9: the same finished practice, free and public, still gets
     its 307 -- so T9's refusal comes from the price, not from the status."""
-    practice_id, code = await _published(client, db_session, 81029, zoom)
+    practice_id, code = await _published(client, db_session, 81029, service)
     await _shape(db_session, practice_id, status=PracticeStatus.COMPLETED.value)
     page = await client.get(f"/z/{code}/guest", follow_redirects=False)
     assert page.status_code == 307
@@ -430,14 +410,14 @@ async def test_t9_pair_finished_free_public_practice_still_redirects(
 
 
 async def test_t10_free_practice_turned_paid_loses_the_button_on_the_next_request(
-    client: AsyncClient, db_session: AsyncSession, zoom: _Zoom,
+    client: AsyncClient, db_session: AsyncSession, service: PageConnector,
 ) -> None:
     """T10, the REPETITION axis: the same link asked twice, the practice
     changed in between -- nothing about the answer is kept."""
-    practice_id, code = await _published(client, db_session, 81030, zoom)
+    practice_id, code = await _published(client, db_session, 81030, service)
     before = await client.get(f"/z/{code}", follow_redirects=False)
     assert _BUTTON in before.text
 
     await _shape(db_session, practice_id, paid=True)
 
-    await _assert_closed(client, db_session, practice_id, code, zoom)
+    await _assert_closed(client, db_session, practice_id, code, service)

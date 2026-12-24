@@ -3,7 +3,7 @@
 // =============================================================================
 //
 // Two Colada queries over @/api/admin (getAdminPracticeDetail, and
-// getAdminAttendance once the Zoom tab is opened). The screen mounts with
+// getAdminAttendance once the attendance tab is opened). The screen mounts with
 // a real router (web history: the way back reads `history.state.back`; the
 // practice id is a route param), a real Pinia and Colada. The clock is frozen: dates in the fixtures sit far from
 // "today", so no relative day label can appear.
@@ -65,11 +65,11 @@ vi.mock('@/api/taxonomy', async () => {
   }
 })
 
-// The instance options: the Zoom attendance is the zoom option's.
-const options = vi.hoisted(() => ({ zoom: true }))
+// The instance options: the attendance of a call is the option stream's.
+const options = vi.hoisted(() => ({ stream: true }))
 vi.mock('@/platform/instance', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/platform/instance')>()),
-  isOptionEnabled: (name: string) => (name === 'zoom' ? options.zoom : true),
+  isOptionEnabled: (name: string) => (name === 'stream' ? options.stream : true),
 }))
 
 const toastError = vi.fn()
@@ -191,13 +191,20 @@ function groupsOf(...own: string[]): GroupListResponse {
   }
 }
 
-function zoomAnswer(
+function attendanceAnswer(
   overrides: Partial<adminApi.AdminAttendanceResponse> = {},
 ): adminApi.AdminAttendanceResponse {
   return {
     practice_id: 'p_1',
-    meeting_platform: 'zoom',
-    zoom_meeting_status: 'active',
+    meetings: [
+      {
+        generation: 1,
+        connection: 'main',
+        connector: 'c',
+        status: 'active',
+        last_sync_error: null,
+      },
+    ],
     report_ingested: true,
     bookings: [
       {
@@ -206,7 +213,7 @@ function zoomAnswer(
         user_name: 'Ксения Морозова',
         status: 'attended',
         minutes_present: 58,
-        attendance_decided_via: 'zoom_report',
+        attendance_decided_via: 'service_report',
       },
       {
         booking_id: 'b_2',
@@ -219,22 +226,21 @@ function zoomAnswer(
     ],
     unmatched: [
       {
-        segment_id: 's_1',
-        user_email: 'guest@example.com',
-        join_time: '2026-03-02T07:02:00Z',
-        leave_time: '2026-03-02T07:12:00Z',
+        presence_id: 's_1',
+        contact_email: 'guest@example.com',
+        joined_at: '2026-03-02T07:02:00Z',
+        left_at: '2026-03-02T07:12:00Z',
         duration_seconds: 600,
       },
       {
-        segment_id: 's_2',
-        user_email: null,
-        join_time: null,
-        leave_time: null,
+        presence_id: 's_2',
+        contact_email: null,
+        joined_at: null,
+        left_at: null,
         duration_seconds: null,
       },
     ],
     unmatched_count: 2,
-    last_sync_error: null,
     ...overrides,
   }
 }
@@ -305,8 +311,8 @@ function button(text: string): HTMLButtonElement | undefined {
     b.textContent?.trim().startsWith(text),
   )
 }
-async function openZoomTab(): Promise<void> {
-  button('Посещаемость Zoom')?.click()
+async function openAttendanceTab(): Promise<void> {
+  button('Посещаемость')?.click()
   await flush()
 }
 /** A background refetch of what is held under a key prefix, as a return to the app does. */
@@ -318,13 +324,13 @@ async function refetchInBackground(key: EntryKey): Promise<void> {
 }
 
 beforeEach(() => {
-  options.zoom = true
+  options.stream = true
   width.narrow = false
   width.medium = false
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
   vi.mocked(adminApi.getAdminPracticeDetail).mockReset().mockResolvedValue(detail())
-  vi.mocked(adminApi.getAdminAttendance).mockReset().mockResolvedValue(zoomAnswer())
+  vi.mocked(adminApi.getAdminAttendance).mockReset().mockResolvedValue(attendanceAnswer())
   // An instance without service kinds, unless a test gives it some.
   vi.mocked(kindsApi.getAdminServiceKinds).mockReset().mockResolvedValue({ service_kinds: [] })
   vi.mocked(kindsApi.setPracticeServiceKind).mockReset()
@@ -379,7 +385,7 @@ describe('ConsolePracticeDetailView', () => {
     expect(statValues()).toEqual({ Записано: '5', Был: '1', 'Не пришёл': '1' })
     expect(
       Array.from(host?.querySelectorAll('[role="tab"]') ?? []).map((el) => el.textContent?.trim()),
-    ).toEqual(['Участники · 5', 'Посещаемость Zoom'])
+    ).toEqual(['Участники · 5', 'Посещаемость'])
     expect(tableRows('Участники практики')).toEqual([
       ['Ксения Морозова', 'Был'],
       ['Никита Белов', 'Не пришёл'],
@@ -791,10 +797,10 @@ describe('ConsolePracticeDetailView', () => {
       ])
     })
 
-    it('leave the Zoom tab as it is, under the same tiles', async () => {
+    it('leave the attendance tab as it is, under the same tiles', async () => {
       vi.mocked(adminApi.getAdminPracticeDetail).mockResolvedValue(decided())
       await mount()
-      await openZoomTab()
+      await openAttendanceTab()
 
       expect(outcomeColumn()).toBe(false)
       expect(statValues()).toEqual(COUNT_TILES)
@@ -881,9 +887,9 @@ describe('ConsolePracticeDetailView', () => {
     })
   })
 
-  describe('Zoom attendance', () => {
-    it('has no tab on an instance without the zoom option', async () => {
-      options.zoom = false
+  describe('attendance of the call', () => {
+    it('has no tab on an instance without the option stream', async () => {
+      options.stream = false
       await mount()
 
       const tabs = Array.from(host?.querySelectorAll('[role="tab"]') ?? []).map((tab) =>
@@ -896,71 +902,106 @@ describe('ConsolePracticeDetailView', () => {
       await mount()
       expect(adminApi.getAdminAttendance).not.toHaveBeenCalled()
 
-      await openZoomTab()
+      await openAttendanceTab()
 
       expect(adminApi.getAdminAttendance).toHaveBeenCalledWith('p_1')
-      expect(host?.querySelector('[data-testid="zoom-meeting-status"]')?.textContent?.trim()).toBe(
+      expect(host?.querySelector('[data-testid="meeting-status"]')?.textContent?.trim()).toBe(
         'Активна',
       )
-      expect(host?.querySelector('[data-testid="zoom-unmatched-count"]')?.textContent?.trim()).toBe(
-        '2',
-      )
-      expect(host?.querySelector('[data-testid="zoom-last-error"]')).toBeNull()
-      expect(tableRows('Посещаемость участников в Zoom')).toEqual([
-        ['Ксения Морозова', 'Был', '58 мин', 'По отчёту Zoom'],
+      expect(
+        host?.querySelector('[data-testid="attendance-unmatched-count"]')?.textContent?.trim(),
+      ).toBe('2')
+      expect(host?.querySelector('[data-testid="meeting-last-error"]')).toBeNull()
+      expect(tableRows('Посещаемость участников')).toEqual([
+        ['Ксения Морозова', 'Был', '58 мин', 'По отчёту сервиса звонков'],
         ['Никита Белов', 'Не пришёл', '—', 'По входу и отметке'],
       ])
-      expect(tableRows('Строки Zoom без участника')).toEqual([
+      expect(tableRows('Строки отчёта без участника')).toEqual([
         ['guest@example.com', '2 марта, 10:02', '2 марта, 10:12', '10 мин'],
         ['Почты нет', '—', '—', '—'],
       ])
-      // The participants table gave way to the Zoom tab.
+      // The participants table gave way to this tab.
       expect(host?.querySelector('[aria-label="Участники практики"]')).toBeNull()
     })
 
-    it('on a screen under 1400 px the Zoom tables drop their secondary columns', async () => {
+    it('on a screen under 1400 px the tables drop their secondary columns', async () => {
       width.medium = true
       await mount()
-      await openZoomTab()
+      await openAttendanceTab()
 
-      expect(tableRows('Посещаемость участников в Zoom')).toEqual([
+      expect(tableRows('Посещаемость участников')).toEqual([
         ['Ксения Морозова', 'Был', '58 мин'],
         ['Никита Белов', 'Не пришёл', '—'],
       ])
-      expect(tableRows('Строки Zoom без участника')).toEqual([
+      expect(tableRows('Строки отчёта без участника')).toEqual([
         ['guest@example.com', '2 марта, 10:02', '10 мин'],
         ['Почты нет', '—', '—'],
       ])
     })
 
-    it('a meeting never created, and the error the sync recorded', async () => {
+    it('a practice that never asked for a meeting: one line that says so', async () => {
       vi.mocked(adminApi.getAdminAttendance).mockResolvedValue(
-        zoomAnswer({
-          zoom_meeting_status: null,
+        attendanceAnswer({
+          meetings: [],
           report_ingested: false,
           bookings: [],
           unmatched: [],
           unmatched_count: 0,
-          last_sync_error: 'zoom api: 429',
         }),
       )
       await mount()
-      await openZoomTab()
+      await openAttendanceTab()
 
-      expect(host?.querySelector('[data-testid="zoom-meeting-status"]')?.textContent?.trim()).toBe(
+      expect(host?.querySelector('[data-testid="meeting-status"]')?.textContent?.trim()).toBe(
         'Не создана',
       )
-      expect(host?.querySelector('[data-testid="zoom-last-error"]')?.textContent?.trim()).toBe(
-        'zoom api: 429',
-      )
+      expect(host?.querySelector('[data-testid="meeting-service"]')).toBeNull()
       expect(host?.textContent).toContain('Нет записей для сверки')
       // No leftovers: no table for them.
-      expect(host?.querySelector('[aria-label="Строки Zoom без участника"]')).toBeNull()
+      expect(host?.querySelector('[aria-label="Строки отчёта без участника"]')).toBeNull()
     })
 
-    it('a failed refetch over Zoom data shown keeps it and is told once', async () => {
+    it('a practice that was moved has a line for each meeting, with its service and its error', async () => {
+      const meeting = (
+        generation: number,
+        connection: string | null,
+        status: string,
+        error: string | null,
+      ) => ({
+        generation,
+        connection,
+        connector: connection && 'c',
+        status,
+        last_sync_error: error,
+      })
+      vi.mocked(adminApi.getAdminAttendance).mockResolvedValue(
+        attendanceAnswer({
+          meetings: [
+            meeting(1, 'main', 'moved', 'no answer'),
+            meeting(2, 'reserve', 'create_failed', '429'),
+            meeting(3, null, 'something_new', null),
+          ],
+        }),
+      )
       await mount()
-      await openZoomTab()
+      await openAttendanceTab()
+
+      const texts = (id: string) =>
+        Array.from(host?.querySelectorAll(`[data-testid="${id}"]`) ?? []).map((el) =>
+          el.textContent?.trim(),
+        )
+      expect(texts('meeting-status')).toEqual([
+        'console.practices.detail.meeting.status.moved',
+        'Ошибка создания',
+        'something_new',
+      ])
+      expect(texts('meeting-service')).toEqual(['main', 'reserve'])
+      expect(texts('meeting-last-error')).toEqual(['no answer', '429'])
+    })
+
+    it('a failed refetch over attendance shown keeps it and is told once', async () => {
+      await mount()
+      await openAttendanceTab()
       vi.mocked(adminApi.getAdminAttendance).mockImplementation(() =>
         Promise.reject(new Error('down')),
       )
@@ -969,23 +1010,23 @@ describe('ConsolePracticeDetailView', () => {
       await refetchInBackground(adminKeys.practiceAll())
 
       expect(toastError).toHaveBeenCalledTimes(1)
-      expect(toastError).toHaveBeenCalledWith('Не удалось загрузить посещаемость Zoom')
-      expect(host?.querySelector('[data-testid="zoom-meeting-status"]')).not.toBeNull()
+      expect(toastError).toHaveBeenCalledWith('Не удалось загрузить посещаемость')
+      expect(host?.querySelector('[data-testid="meeting-status"]')).not.toBeNull()
     })
 
-    it('a failed read is an error with Retry, not "no Zoom data"; the participants stay', async () => {
+    it('a failed read is an error with Retry, not "no data"; the participants stay', async () => {
       vi.mocked(adminApi.getAdminAttendance).mockRejectedValueOnce(new Error('ECONNRESET'))
       await mount()
-      await openZoomTab()
+      await openAttendanceTab()
 
       expect(host?.querySelector('.v-empty__title')?.textContent).toBe(
-        'Не удалось загрузить посещаемость Zoom',
+        'Не удалось загрузить посещаемость',
       )
-      expect(host?.querySelector('[data-testid="zoom-meeting-status"]')).toBeNull()
+      expect(host?.querySelector('[data-testid="meeting-status"]')).toBeNull()
 
       button('Повторить')?.click()
       await flush()
-      expect(host?.querySelector('[data-testid="zoom-meeting-status"]')).not.toBeNull()
+      expect(host?.querySelector('[data-testid="meeting-status"]')).not.toBeNull()
 
       button('Участники')?.click()
       await flush()

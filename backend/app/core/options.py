@@ -24,10 +24,10 @@
 #   schools   both school routers; the 'schools' audience goes dark
 #             (practices/audience_service.py, practices/service.py,
 #             schools/service.py -- the reads of the flag there).
-#   zoom      no meeting is made (zoom/service.py, practices/
-#             series_service.py), the Zoom pollers do not start (main.py),
-#             the master's retry and the SDK entry answer 404, and
-#             zoom_client refuses as a backstop.
+#   stream    no route: no stream service is connected (stream/connected.py),
+#             so no practice gets a meeting, the worker of their life does not
+#             start (main.py), and a practice that had one is unavailable to
+#             enter. Entering asks the meeting, never the option.
 #   llm       voice transcription and the support translation retry answer
 #             404; no translation is queued and the listener's translation
 #             sweep is skipped (support/translation.py).
