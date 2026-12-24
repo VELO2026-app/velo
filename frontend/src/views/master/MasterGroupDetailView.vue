@@ -593,12 +593,21 @@ async function onDeleteConfirm(): Promise<void> {
   outline-offset: 2px;
 }
 
-/* The tag takes at most half the row, so a long one cannot push the name out of
-   it (FE-521). A tag under that width sits as before. */
+/* The name and the tag keep their own widths while both fit. When they do not,
+   the tag is sure of three quarters of the free width and the name of one, and a
+   side that needs less hands the rest to the other. So a tag up to that size
+   looks as it did beside any name, and a longer one can no longer push the name
+   out of the row (FE-521). */
+.group-detail__row-wrap :deep(.v-list-row__text),
 .group-detail__row-wrap :deep(.v-list-row__trailing) {
-  flex-shrink: 1;
+  flex: 1 1 0;
   min-width: 0;
-  max-width: 50%;
+  max-width: max-content;
+}
+
+.group-detail__row-wrap :deep(.v-list-row__trailing) {
+  flex-grow: 3;
+  margin-left: auto;
 }
 
 .group-detail__row-actions {

@@ -26,7 +26,7 @@
     >
       <span ref="textEl" class="truncated-pill__text">{{ label }}</span>
     </VChip>
-    <VTag v-else class="truncated-pill__pill">
+    <VTag v-else class="truncated-pill__pill truncated-pill__pill--tag">
       <span ref="textEl" class="truncated-pill__text">{{ label }}</span>
     </VTag>
 
@@ -79,7 +79,6 @@ const clipped = ref(false)
 const cardOpen = ref(false)
 
 const rootSize = useElementSize(rootEl)
-const textSize = useElementSize(textEl)
 
 /**
  * Compares the width the pill needs for the whole label with the width the root
@@ -111,7 +110,8 @@ function scheduleMeasure(): void {
   })
 }
 
-watch([rootSize, textSize, () => props.label, cardOpen], scheduleMeasure)
+// The root's size is the one thing the layout can change under the pill.
+watch([rootSize, () => props.label, cardOpen], scheduleMeasure)
 
 onBeforeUnmount(() => {
   if (frame) host.cancelAnimationFrame(frame)
@@ -136,8 +136,9 @@ function openCard(): void {
   max-width: 100%;
 }
 
-/* The pill may get narrower than its one-line text: the text clips inside it. */
-.truncated-pill__pill {
+/* The tag may get narrower than its one-line text: the text clips inside it.
+   A chip keeps the kit's own minimum, its 44px tap target (FE-249). */
+.truncated-pill__pill--tag {
   min-width: 0;
 }
 

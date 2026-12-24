@@ -168,6 +168,15 @@ async function hidden(chip: Locator): Promise<number> {
   return chip.evaluate((el) => el.scrollWidth - el.clientWidth)
 }
 
+const ellipsis = (text: Locator): Promise<string> =>
+  text.evaluate((el) => getComputedStyle(el).textOverflow)
+
+/** TruncatedPill measures in a frame of its own: ask after it has had two. */
+const measured = (page: Page): Promise<unknown> =>
+  page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  )
+
 for (const width of [390, 430]) {
   test(`a toast with a long group name stays on the screen at ${width} px`, async ({ page }) => {
     const api = await signedIn(page, width, 'user')
@@ -417,9 +426,10 @@ for (const width of [390, 430]) {
     const reveal = row.getByRole('button', { name: `Expand: ${WORD}` })
     await expect(reveal).toBeInViewport({ ratio: 1 })
     expect(await spill(page.locator(SCREEN))).toBe(0)
-    // One line, and the student's name keeps its place beside the tag.
+    // One line with an ellipsis, and the student's name keeps its place beside it.
     expect((await row.locator('.v-tag').boundingBox())!.height).toBeLessThan(32)
-    expect((await row.locator('.v-list-row__title').boundingBox())!.width).toBeGreaterThan(60)
+    expect(await ellipsis(row.locator('.truncated-pill__text'))).toBe('ellipsis')
+    expect((await row.locator('.v-list-row__title').boundingBox())!.width).toBeGreaterThan(50)
 
     // Tab from the row's own button reaches the tag's, with a ring to see.
     await row.getByRole('button', { name: 'Anna Petrova' }).focus()
@@ -460,11 +470,9 @@ for (const width of [390, 430]) {
   test(`a short tag in a group's members has no button at ${width} px`, async ({ page }) => {
     const api = await openGroup(page, width, 'VIP')
     await expect(page.locator('.group-detail__row-wrap .v-tag')).toHaveText('VIP')
-    // The pill measures in a frame of its own: ask after it has had two.
-    await page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-    )
+    await measured(page)
     await expect(page.locator('.truncated-pill__reveal')).toHaveCount(0)
+    expect(await ellipsis(page.locator('.truncated-pill__text'))).toBe('clip')
     // The tap goes through the row, the tag included, to the student's profile.
     api.on('GET', '/api/v1/masters/me/students/s1', {
       name: 'Anna Petrova',
@@ -483,12 +491,39 @@ for (const width of [390, 430]) {
     await expect(page).toHaveURL(/\/master\/students\/s1/)
   })
 
+  test(`a tag of eighteen letters stays whole in a member's row at ${width} px`, async ({
+    page,
+  }) => {
+    const api = await signedIn(page, width, 'master')
+    api.on('GET', '/api/v1/masters/me/groups', { items: [group('VIP')] })
+    api.on(
+      'GET',
+      '/api/v1/masters/me/groups/g1/members',
+      paged([
+        { id: 's1', name: 'Анна', avatar_url: null, tag: 'Постоянные клиенты' },
+        { id: 's2', name: 'Anna', avatar_url: null, tag: 'Йога для начинающих' },
+        // A name too long to sit beside it gives way, as it always did.
+        { id: 's3', name: 'Анна Петрова', avatar_url: null, tag: 'Постоянные клиенты' },
+      ]),
+    )
+    await page.goto('/master/groups/g1')
+    const tags = page.locator('.group-detail__row-wrap .truncated-pill__text')
+    await expect(tags).toHaveCount(3)
+    await measured(page)
+    for (const tag of await tags.all()) expect(await hidden(tag)).toBe(0)
+    await expect(page.locator('.truncated-pill__reveal')).toHaveCount(0)
+  })
+
   test(`long tags in the palette are read before the pick at ${width} px`, async ({ page }) => {
     const twins = [`${WORD.slice(0, 99)}A`, `${WORD.slice(0, 99)}B`]
-    await openTagSheet(page, width, [...twins, 'VIP'])
+    await openTagSheet(page, width, [...twins, 'VIP', 'I'])
     const sheet = page.locator('.v-sheet__panel')
     await expect(sheet.locator('.truncated-pill__reveal')).toHaveCount(2)
     expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+
+    // A one-letter chip is still a tap target wide.
+    const tiny = await sheet.getByRole('button', { name: 'I', exact: true }).boundingBox()
+    expect(tiny!.width).toBeGreaterThanOrEqual(44)
 
     await sheet.getByRole('button', { name: 'VIP', exact: true }).click()
     const field = sheet.getByRole('textbox')

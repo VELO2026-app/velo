@@ -175,6 +175,16 @@ describe('TruncatedPill', () => {
     expect(reveal()).toBeNull()
   })
 
+  // 200px for the pill, 20px of it padding: 180px are left for the letters.
+  it.each([
+    { letters: 18, fits: true },
+    { letters: 19, fits: false },
+  ])("counts the pill's own padding: $letters letters fit is $fits", async ({ letters, fits }) => {
+    await mount('a'.repeat(letters))
+
+    expect(reveal() === null).toBe(fits)
+  })
+
   it('a clipped text gets the ellipsis and a button named with the whole text', async () => {
     await mount(LONG)
 
