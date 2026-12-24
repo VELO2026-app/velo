@@ -594,10 +594,11 @@ async function onDeleteConfirm(): Promise<void> {
 }
 
 /* The name and the tag keep their own widths while both fit. When they do not,
-   the tag is sure of three quarters of the free width and the name of one, and a
+   the tag is sure of four fifths of the free width and the name of one, and a
    side that needs less hands the rest to the other. So a tag up to that size
    looks as it did beside any name, and a longer one can no longer push the name
-   out of the row (FE-521). */
+   out of the row (FE-521). Four fifths, not less: a tag of 19 letters has to fit
+   beside a long name in Goodo's row at 390px, the narrowest one. */
 .group-detail__row-wrap :deep(.v-list-row__text),
 .group-detail__row-wrap :deep(.v-list-row__trailing) {
   flex: 1 1 0;
@@ -606,7 +607,7 @@ async function onDeleteConfirm(): Promise<void> {
 }
 
 .group-detail__row-wrap :deep(.v-list-row__trailing) {
-  flex-grow: 3;
+  flex-grow: 4;
   margin-left: auto;
 }
 

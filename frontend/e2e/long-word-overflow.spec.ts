@@ -426,10 +426,10 @@ for (const width of [390, 430]) {
     const reveal = row.getByRole('button', { name: `Expand: ${WORD}` })
     await expect(reveal).toBeInViewport({ ratio: 1 })
     expect(await spill(page.locator(SCREEN))).toBe(0)
-    // One line with an ellipsis, and the student's name keeps its place beside it.
+    // One line with an ellipsis, and the student's name keeps its fifth beside it.
     expect((await row.locator('.v-tag').boundingBox())!.height).toBeLessThan(32)
     expect(await ellipsis(row.locator('.truncated-pill__text'))).toBe('ellipsis')
-    expect((await row.locator('.v-list-row__title').boundingBox())!.width).toBeGreaterThan(50)
+    expect((await row.locator('.v-list-row__title').boundingBox())!.width).toBeGreaterThan(40)
 
     // Tab from the row's own button reaches the tag's, with a ring to see.
     await row.getByRole('button', { name: 'Anna Petrova' }).focus()
@@ -491,29 +491,6 @@ for (const width of [390, 430]) {
     await expect(page).toHaveURL(/\/master\/students\/s1/)
   })
 
-  test(`a tag of eighteen letters stays whole in a member's row at ${width} px`, async ({
-    page,
-  }) => {
-    const api = await signedIn(page, width, 'master')
-    api.on('GET', '/api/v1/masters/me/groups', { items: [group('VIP')] })
-    api.on(
-      'GET',
-      '/api/v1/masters/me/groups/g1/members',
-      paged([
-        { id: 's1', name: 'Анна', avatar_url: null, tag: 'Постоянные клиенты' },
-        { id: 's2', name: 'Anna', avatar_url: null, tag: 'Йога для начинающих' },
-        // A name too long to sit beside it gives way, as it always did.
-        { id: 's3', name: 'Анна Петрова', avatar_url: null, tag: 'Постоянные клиенты' },
-      ]),
-    )
-    await page.goto('/master/groups/g1')
-    const tags = page.locator('.group-detail__row-wrap .truncated-pill__text')
-    await expect(tags).toHaveCount(3)
-    await measured(page)
-    for (const tag of await tags.all()) expect(await hidden(tag)).toBe(0)
-    await expect(page.locator('.truncated-pill__reveal')).toHaveCount(0)
-  })
-
   test(`long tags in the palette are read before the pick at ${width} px`, async ({ page }) => {
     const twins = [`${WORD.slice(0, 99)}A`, `${WORD.slice(0, 99)}B`]
     await openTagSheet(page, width, [...twins, 'VIP', 'I'])
@@ -541,5 +518,32 @@ for (const width of [390, 430]) {
 
     await sheet.getByRole('button', { name: twins[1]!, exact: true }).click()
     await expect(field).toHaveValue(twins[1]!)
+  })
+}
+
+// 372 px gives a member's row the width Goodo leaves it on a 390 px screen: its
+// side rails are 33px against the core's 24px.
+for (const width of [372, 390, 430]) {
+  test(`a tag of eighteen letters stays whole in a member's row at ${width} px`, async ({
+    page,
+  }) => {
+    const api = await signedIn(page, width, 'master')
+    api.on('GET', '/api/v1/masters/me/groups', { items: [group('VIP')] })
+    api.on(
+      'GET',
+      '/api/v1/masters/me/groups/g1/members',
+      paged([
+        { id: 's1', name: 'Анна', avatar_url: null, tag: 'Постоянные клиенты' },
+        { id: 's2', name: 'Anna', avatar_url: null, tag: 'Йога для начинающих' },
+        // A name too long to sit beside it gives way, as it always did.
+        { id: 's3', name: 'Анна Петрова', avatar_url: null, tag: 'Постоянные клиенты' },
+      ]),
+    )
+    await page.goto('/master/groups/g1')
+    const tags = page.locator('.group-detail__row-wrap .truncated-pill__text')
+    await expect(tags).toHaveCount(3)
+    await measured(page)
+    for (const tag of await tags.all()) expect(await hidden(tag)).toBe(0)
+    await expect(page.locator('.truncated-pill__reveal')).toHaveCount(0)
   })
 }
