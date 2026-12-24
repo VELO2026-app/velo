@@ -33,11 +33,12 @@
     <!-- `.stop`: the pill may sit in a row that opens a screen on a tap. -->
     <button
       v-if="clipped"
+      ref="revealEl"
       type="button"
       class="truncated-pill__reveal velo-tap-target"
       aria-haspopup="dialog"
       :aria-label="`${t('ui.expand')}: ${label}`"
-      @click.stop="cardOpen = true"
+      @click.stop="openCard"
     >
       <IconChevronRight class="truncated-pill__icon" :size="16" />
     </button>
@@ -51,8 +52,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '@/locales'
+import { host } from '@/platform/host'
 import { VButton, VChip, VModal, VTag } from '@/components/ui'
 import { IconChevronRight } from '@/components/icons'
 import { useElementSize } from '@/composables/useElementSize'
@@ -72,6 +74,7 @@ const emit = defineEmits<{ select: [] }>()
 
 const rootEl = ref<HTMLElement | null>(null)
 const textEl = ref<HTMLElement | null>(null)
+const revealEl = ref<HTMLButtonElement | null>(null)
 const clipped = ref(false)
 const cardOpen = ref(false)
 
@@ -95,7 +98,33 @@ function measure(): void {
   clipped.value = needed - root.clientWidth > 1
 }
 
-watch([rootSize, textSize, () => props.label, cardOpen], measure, { flush: 'post' })
+// Never measured inside the size observer's own delivery: the button would
+// resize the observed root within it, which is the "ResizeObserver loop" error
+// (FE-362) that the app reports. The next frame measures.
+let frame = 0
+
+function scheduleMeasure(): void {
+  if (frame) return
+  frame = host.requestAnimationFrame(() => {
+    frame = 0
+    measure()
+  })
+}
+
+watch([rootSize, textSize, () => props.label, cardOpen], scheduleMeasure)
+
+onBeforeUnmount(() => {
+  if (frame) host.cancelAnimationFrame(frame)
+})
+
+/**
+ * WebKit does not focus a tapped button, and inside a sheet the focus stays on
+ * the sheet's panel: the card would hand it back there, not to the button.
+ */
+function openCard(): void {
+  revealEl.value?.focus({ preventScroll: true })
+  cardOpen.value = true
+}
 </script>
 
 <style scoped>

@@ -37,6 +37,7 @@ async function openStudent(
   page: Page,
   width: number,
   detail: Record<string, unknown> = {},
+  groups: { memberOf?: unknown[]; all?: unknown[] } = {},
 ): Promise<MockApi> {
   const api = await signedIn(page, width, 'master')
   api.on('GET', '/api/v1/masters/me/students/s1', {
@@ -51,8 +52,8 @@ async function openStudent(
     can_add_to_group: true,
     ...detail,
   })
-  api.on('GET', '/api/v1/masters/me/students/s1/groups', { groups: [] })
-  api.on('GET', '/api/v1/masters/me/groups', { items: [] })
+  api.on('GET', '/api/v1/masters/me/students/s1/groups', { groups: groups.memberOf ?? [] })
+  api.on('GET', '/api/v1/masters/me/groups', { items: groups.all ?? [] })
   await page.goto('/master/students/s1')
   return api
 }
@@ -372,15 +373,12 @@ for (const width of [390, 430]) {
   })
 
   test(`a long group name wraps inside the profile's chip at ${width} px`, async ({ page }) => {
-    const api = await openStudent(page, width, { name: 'Anna Petrova' })
-    api.on('GET', '/api/v1/masters/me/students/s1/groups', {
-      groups: [
-        { id: 'g1', name: WORD },
-        { id: 'g2', name: PHRASE },
-        { id: 'g3', name: 'VIP' },
-      ],
-    })
-    await page.reload()
+    const memberOf = [
+      { id: 'g1', name: WORD },
+      { id: 'g2', name: PHRASE },
+      { id: 'g3', name: 'VIP' },
+    ]
+    await openStudent(page, width, { name: 'Anna Petrova' }, { memberOf })
     const chips = page.locator('.profile__groups .v-tag')
     await expect(chips).toHaveCount(3)
     for (const chip of await chips.all()) expect(await hidden(chip)).toBe(0)
@@ -395,11 +393,8 @@ for (const width of [390, 430]) {
   test(`a long group name wraps inside the remove sheet's chips at ${width} px`, async ({
     page,
   }) => {
-    const api = await openStudent(page, width, { name: 'Anna Petrova' })
-    api.on('GET', '/api/v1/masters/me/groups', {
-      items: [group(WORD), { ...group(PHRASE), id: 'g2' }, { ...group('VIP'), id: 'g3' }],
-    })
-    await page.reload()
+    const all = [group(WORD), { ...group(PHRASE), id: 'g2' }, { ...group('VIP'), id: 'g3' }]
+    await openStudent(page, width, { name: 'Anna Petrova' }, { all })
     await page.getByRole('button', { name: 'Student menu' }).click()
     await page.getByRole('menuitem', { name: 'Remove from the group' }).click()
     const chips = page.locator('.remove-from-group__chips .v-chip')
@@ -413,7 +408,10 @@ for (const width of [390, 430]) {
     expect((await chips.nth(2).boundingBox())!.height).toBe(44)
   })
 
-  test(`a long tag in a group's members opens in a card at ${width} px`, async ({ page }) => {
+  test(`a long tag in a group's members opens in a card at ${width} px`, async ({
+    page,
+    browserName,
+  }) => {
     await openGroup(page, width, WORD)
     const row = page.locator('.group-detail__row-wrap')
     const reveal = row.getByRole('button', { name: `Expand: ${WORD}` })
@@ -425,7 +423,8 @@ for (const width of [390, 430]) {
 
     // Tab from the row's own button reaches the tag's, with a ring to see.
     await row.getByRole('button', { name: 'Anna Petrova' }).focus()
-    await page.keyboard.press('Tab')
+    // Safari moves Tab between fields only; Option+Tab reaches the buttons.
+    await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
     await expect(reveal).toBeFocused()
     expect(await reveal.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid')
 
@@ -461,6 +460,10 @@ for (const width of [390, 430]) {
   test(`a short tag in a group's members has no button at ${width} px`, async ({ page }) => {
     const api = await openGroup(page, width, 'VIP')
     await expect(page.locator('.group-detail__row-wrap .v-tag')).toHaveText('VIP')
+    // The pill measures in a frame of its own: ask after it has had two.
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    )
     await expect(page.locator('.truncated-pill__reveal')).toHaveCount(0)
     // The tap goes through the row, the tag included, to the student's profile.
     api.on('GET', '/api/v1/masters/me/students/s1', {

@@ -76,8 +76,24 @@ async function resizeTo(width: number): Promise<void> {
   await flush()
 }
 
-async function flush(): Promise<void> {
+async function ticks(): Promise<void> {
   for (let i = 0; i < 5; i++) await nextTick()
+}
+
+/** Renders, lets the frame that measures run, renders again. */
+async function flush(): Promise<void> {
+  await ticks()
+  await new Promise((done) => requestAnimationFrame(done))
+  await ticks()
+}
+
+/** Holds the frames back, so a test says when they run. */
+function holdFrames() {
+  const queued: FrameRequestCallback[] = []
+  const cancel = vi.fn()
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => queued.push(callback))
+  vi.stubGlobal('cancelAnimationFrame', cancel)
+  return { queued, cancel }
 }
 
 let app: App | null = null
@@ -229,6 +245,49 @@ describe('TruncatedPill', () => {
     await flush()
 
     expect(reveal()).not.toBeNull()
+  })
+
+  it('measures in the next frame, once, not inside the size observer delivery', async () => {
+    await mount(LONG)
+    const frames = holdFrames()
+
+    available = 1000
+    FakeResizeObserver.all.forEach((o) => o.fire())
+    await ticks()
+    props.label = `${LONG}!`
+    await ticks()
+    expect(reveal()).not.toBeNull()
+    expect(frames.queued).toHaveLength(1)
+
+    frames.queued.forEach((run) => run(0))
+    await ticks()
+    expect(reveal()).toBeNull()
+  })
+
+  it('a pill removed before its frame takes the frame with it', async () => {
+    await mount(SHORT)
+    const frames = holdFrames()
+    props.label = LONG
+    await ticks()
+
+    app?.unmount()
+    app = null
+
+    expect(frames.cancel).toHaveBeenCalledWith(1)
+  })
+
+  it('a tap that leaves focus on the panel around still returns it to the button', async () => {
+    await mount(LONG)
+    const panel = need(host, 'host')
+    panel.tabIndex = -1
+    panel.focus()
+
+    button().click()
+    await flush()
+    closeButton().click()
+    await flush()
+
+    expect(document.activeElement).toBe(reveal())
   })
 
   it('a selectable pill is a chip: a tap picks it, the button does not', async () => {
