@@ -84,6 +84,7 @@ const VModal: FunctionalComponent<{
   closeOnOverlay?: boolean
   showClose?: boolean
   closeLabel?: string
+  dialogLabel?: string
 }> = (props, { attrs, slots }) =>
   h(
     VModalKit,

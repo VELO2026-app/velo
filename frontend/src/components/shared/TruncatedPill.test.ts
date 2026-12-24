@@ -201,6 +201,7 @@ describe('TruncatedPill', () => {
     await flush()
 
     expect(card()?.textContent).toContain(LONG)
+    expect(card()?.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe(LONG)
     expect(rowClick).not.toHaveBeenCalled()
   })
 

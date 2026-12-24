@@ -45,7 +45,13 @@
   </span>
 
   <!-- Mounted only for a clipped text: a long list holds no dialog per row. -->
-  <VModal v-if="clipped" :open="cardOpen" :show-close="false" @close="cardOpen = false">
+  <VModal
+    v-if="clipped"
+    :open="cardOpen"
+    :show-close="false"
+    :dialog-label="label"
+    @close="cardOpen = false"
+  >
     <p class="truncated-pill__full">{{ label }}</p>
     <VButton block @click="cardOpen = false">{{ t('ui.close') }}</VButton>
   </VModal>

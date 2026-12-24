@@ -51,6 +51,7 @@
       <VChip
         v-for="g in customGroups"
         :key="g.id"
+        class="add-to-group__chip"
         size="md"
         clickable
         :active="selected.has(g.id)"
@@ -183,6 +184,16 @@ async function onSave(): Promise<void> {
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-bottom: var(--space-4);
+}
+
+/* The whole name is read before the pick, so a long one wraps, as in the remove
+   sheet (FE-523). The radius is half of a one-line chip (44px), which looks as
+   before; the full pill's round ends would cut through the text of a tall one. */
+.add-to-group__chips .add-to-group__chip {
+  border-radius: var(--velo-radius-22);
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .add-to-group__loading {
