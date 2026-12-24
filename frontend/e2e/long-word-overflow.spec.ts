@@ -8,6 +8,10 @@
  * blocks, FE-352 the master's screens that print a student's name or words. The
  * diary's own cases are in `diary-overflow.spec.ts`.
  *
+ * FE-521: the same names as chips and tags on the master's four screens. A group
+ * chip wraps and shows the whole name; a student's tag stays on one line, ends
+ * with an ellipsis and opens in a card from a button of its own.
+ *
  * What a browser shows and happy-dom cannot: the width a box's content spills by.
  */
 import type { Locator, Page } from '@playwright/test'
@@ -126,6 +130,41 @@ const SCREEN = '.mobile-layout__main'
 async function spill(block: Locator): Promise<number> {
   await expect(block).toContainText(WORD)
   return block.evaluate((el) => el.scrollWidth - el.clientWidth)
+}
+
+/** A long name with spaces, as long as {@link WORD}. */
+const PHRASE = 'Practice group '.repeat(7).slice(0, 100).trim()
+
+/** Custom group `g1` of the master, called `name`. */
+function group(name: string): Record<string, unknown> {
+  return { id: 'g1', kind: 'custom', name, members_count: 1 }
+}
+
+/** The master's custom group with one student, tagged `tag`. */
+async function openGroup(page: Page, width: number, tag: string): Promise<MockApi> {
+  const api = await signedIn(page, width, 'master')
+  api.on('GET', '/api/v1/masters/me/groups', { items: [group('VIP')] })
+  api.on(
+    'GET',
+    '/api/v1/masters/me/groups/g1/members',
+    paged([{ id: 's1', name: 'Anna Petrova', avatar_url: null, tag }]),
+  )
+  await page.goto('/master/groups/g1')
+  return api
+}
+
+/** The tag sheet of a student, with `tags` in the palette. */
+async function openTagSheet(page: Page, width: number, tags: string[]): Promise<void> {
+  const api = await openStudent(page, width, { name: 'Anna Petrova' })
+  api.on('GET', '/api/v1/masters/me/tags', { tags })
+  await page.getByRole('button', { name: 'Student menu' }).click()
+  await page.getByRole('menuitem', { name: 'Add a tag' }).click()
+}
+
+/** How far a chip's own text spills past the chip: 0 is the whole name shown. */
+async function hidden(chip: Locator): Promise<number> {
+  await expect(chip).toBeVisible()
+  return chip.evaluate((el) => el.scrollWidth - el.clientWidth)
 }
 
 for (const width of [390, 430]) {
@@ -330,5 +369,139 @@ for (const width of [390, 430]) {
     })
     expect(lines).toBe(1)
     expect(await spill(page.locator(SCREEN))).toBe(0)
+  })
+
+  test(`a long group name wraps inside the profile's chip at ${width} px`, async ({ page }) => {
+    const api = await openStudent(page, width, { name: 'Anna Petrova' })
+    api.on('GET', '/api/v1/masters/me/students/s1/groups', {
+      groups: [
+        { id: 'g1', name: WORD },
+        { id: 'g2', name: PHRASE },
+        { id: 'g3', name: 'VIP' },
+      ],
+    })
+    await page.reload()
+    const chips = page.locator('.profile__groups .v-tag')
+    await expect(chips).toHaveCount(3)
+    for (const chip of await chips.all()) expect(await hidden(chip)).toBe(0)
+    expect(await spill(page.locator(SCREEN))).toBe(0)
+    // A short name stays a one-line chip.
+    const short = await chips.nth(2).boundingBox()
+    const long = await chips.nth(0).boundingBox()
+    expect(long!.height).toBeGreaterThan(short!.height * 1.5)
+    expect(short!.height).toBeLessThan(32)
+  })
+
+  test(`a long group name wraps inside the remove sheet's chips at ${width} px`, async ({
+    page,
+  }) => {
+    const api = await openStudent(page, width, { name: 'Anna Petrova' })
+    api.on('GET', '/api/v1/masters/me/groups', {
+      items: [group(WORD), { ...group(PHRASE), id: 'g2' }, { ...group('VIP'), id: 'g3' }],
+    })
+    await page.reload()
+    await page.getByRole('button', { name: 'Student menu' }).click()
+    await page.getByRole('menuitem', { name: 'Remove from the group' }).click()
+    const chips = page.locator('.remove-from-group__chips .v-chip')
+    await expect(chips).toHaveCount(3)
+    for (const chip of await chips.all()) expect(await hidden(chip)).toBe(0)
+    expect(await spill(page.locator('.v-sheet__panel'))).toBe(0)
+    // The delete button stays reachable under the tall chips.
+    const remove = page.getByRole('button', { name: 'Delete', exact: true })
+    await remove.scrollIntoViewIfNeeded()
+    await expect(remove).toBeInViewport({ ratio: 1 })
+    expect((await chips.nth(2).boundingBox())!.height).toBe(44)
+  })
+
+  test(`a long tag in a group's members opens in a card at ${width} px`, async ({ page }) => {
+    await openGroup(page, width, WORD)
+    const row = page.locator('.group-detail__row-wrap')
+    const reveal = row.getByRole('button', { name: `Expand: ${WORD}` })
+    await expect(reveal).toBeInViewport({ ratio: 1 })
+    expect(await spill(page.locator(SCREEN))).toBe(0)
+    // One line, and the student's name keeps its place beside the tag.
+    expect((await row.locator('.v-tag').boundingBox())!.height).toBeLessThan(32)
+    expect((await row.locator('.v-list-row__title').boundingBox())!.width).toBeGreaterThan(60)
+
+    // Tab from the row's own button reaches the tag's, with a ring to see.
+    await row.getByRole('button', { name: 'Anna Petrova' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(reveal).toBeFocused()
+    expect(await reveal.evaluate((el) => getComputedStyle(el).outlineStyle)).toBe('solid')
+
+    const dialog = page.getByRole('dialog')
+    for (const key of ['Enter', 'Space']) {
+      await page.keyboard.press(key)
+      await expect(dialog).toContainText(WORD)
+      expect(await spill(page.locator('.v-modal__scroll'))).toBe(0)
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      await expect(reveal).toBeFocused()
+    }
+    await reveal.click()
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(reveal).toBeFocused()
+    await expect(page).toHaveURL(/\/master\/groups\/g1$/)
+  })
+
+  test(`long names all over a group's members do not pan at ${width} px`, async ({ page }) => {
+    const api = await signedIn(page, width, 'master')
+    api.on('GET', '/api/v1/masters/me/groups', { items: [group(WORD)] })
+    api.on(
+      'GET',
+      '/api/v1/masters/me/groups/g1/members',
+      paged([{ id: 's1', name: WORD, avatar_url: null, tag: PHRASE }]),
+    )
+    await page.goto('/master/groups/g1')
+    await expect(page.locator('.truncated-pill__reveal')).toBeInViewport({ ratio: 1 })
+    expect(await spill(page.locator(SCREEN))).toBe(0)
+    await expect(page.getByRole('button', { name: 'Group menu' })).toBeInViewport({ ratio: 1 })
+  })
+
+  test(`a short tag in a group's members has no button at ${width} px`, async ({ page }) => {
+    const api = await openGroup(page, width, 'VIP')
+    await expect(page.locator('.group-detail__row-wrap .v-tag')).toHaveText('VIP')
+    await expect(page.locator('.truncated-pill__reveal')).toHaveCount(0)
+    // The tap goes through the row, the tag included, to the student's profile.
+    api.on('GET', '/api/v1/masters/me/students/s1', {
+      name: 'Anna Petrova',
+      avatar_url: null,
+      practices_count: 1,
+      hours: 1,
+      satisfaction_pct: null,
+      recent_checkins: [],
+      feedbacks: [],
+      blocked: false,
+      can_add_to_group: true,
+    })
+    api.on('GET', '/api/v1/masters/me/students/s1/groups', { groups: [] })
+    // The row's own button lies over the tag: the tap lands on it.
+    await page.locator('.group-detail__row-wrap .v-tag').click({ force: true })
+    await expect(page).toHaveURL(/\/master\/students\/s1/)
+  })
+
+  test(`long tags in the palette are read before the pick at ${width} px`, async ({ page }) => {
+    const twins = [`${WORD.slice(0, 99)}A`, `${WORD.slice(0, 99)}B`]
+    await openTagSheet(page, width, [...twins, 'VIP'])
+    const sheet = page.locator('.v-sheet__panel')
+    await expect(sheet.locator('.truncated-pill__reveal')).toHaveCount(2)
+    expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+
+    await sheet.getByRole('button', { name: 'VIP', exact: true }).click()
+    const field = sheet.getByRole('textbox')
+    await expect(field).toHaveValue('VIP')
+
+    const reveal = sheet.getByRole('button', { name: `Expand: ${twins[1]}` })
+    await reveal.click()
+    const card = page.locator('.v-modal__container')
+    await expect(card).toContainText(twins[1]!)
+    await page.keyboard.press('Escape')
+    // Escape closed the card only; the sheet keeps the pick.
+    await expect(card).toHaveCount(0)
+    await expect(reveal).toBeFocused()
+    await expect(field).toHaveValue('VIP')
+
+    await sheet.getByRole('button', { name: twins[1]!, exact: true }).click()
+    await expect(field).toHaveValue(twins[1]!)
   })
 }

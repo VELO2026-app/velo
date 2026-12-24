@@ -136,7 +136,7 @@
 
         <!-- Group chips (P3): this master's custom groups the student is in. -->
         <div v-if="groupChips.length" class="profile__groups">
-          <VTag v-for="g in groupChips" :key="g.id">{{ g.name }}</VTag>
+          <VTag v-for="g in groupChips" :key="g.id" class="profile__group">{{ g.name }}</VTag>
         </div>
 
         <!-- Stats (% card removed — PROMPT №157; two cards widen under the hero) -->
@@ -664,6 +664,16 @@ async function onUnblockConfirm(): Promise<void> {
   flex-wrap: wrap;
   justify-content: center;
   gap: var(--space-2);
+}
+
+/* A group's name is shown whole, on as many lines as it takes, a word with no
+   break included (FE-521). */
+.profile__groups .profile__group {
+  min-width: 0;
+  max-width: 100%;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* -- Stats (VStatCard ×2: practices + hours) -- */

@@ -28,16 +28,14 @@
     <template v-if="palette.length">
       <p class="add-tag__label">{{ t('tags.existing') }}</p>
       <div class="add-tag__chips">
-        <VChip
+        <TruncatedPill
           v-for="existing in palette"
           :key="existing"
-          size="md"
-          clickable
+          selectable
+          :label="existing"
           :active="tag.trim() === existing"
-          @click="tag = existing"
-        >
-          {{ existing }}
-        </VChip>
+          @select="tag = existing"
+        />
       </div>
     </template>
   </VBottomSheet>
@@ -46,7 +44,8 @@
 <script setup lang="ts">
 import { t } from '@/locales'
 import { ref, watch } from 'vue'
-import { VBottomSheet, VInput, VChip } from '@/components/ui'
+import { VBottomSheet, VInput } from '@/components/ui'
+import TruncatedPill from './TruncatedPill.vue'
 import { setStudentTag, getMyTags } from '@/api/groups'
 import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'

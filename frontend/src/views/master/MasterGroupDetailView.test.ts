@@ -576,6 +576,21 @@ describe('MasterGroupDetailView', () => {
   })
 
   describe('navigation', () => {
+    it('the row is opened by a button of its own, named after the member (FE-521)', async () => {
+      vi.mocked(groupsApi.getGroupMembers).mockResolvedValue(page([member('s1', { name: 'Анна' })]))
+      mount()
+      await flush()
+
+      // A real <button>, so Enter and Space work; the tag's button is its sibling.
+      const open = rows()[0]?.querySelector<HTMLButtonElement>('button.group-detail__row-open')
+      expect(open?.getAttribute('aria-label')).toBe('Анна')
+      open?.click()
+      await flush()
+
+      expect(push).toHaveBeenCalledTimes(1)
+      expect(push).toHaveBeenCalledWith(expect.objectContaining({ params: { id: 's1' } }))
+    })
+
     it('tapping a member row opens the student profile, carrying the name forward', async () => {
       vi.mocked(groupsApi.getGroupMembers).mockResolvedValue(page([member('s1', { name: 'Анна' })]))
       mount()

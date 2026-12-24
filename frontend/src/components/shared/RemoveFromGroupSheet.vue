@@ -66,6 +66,7 @@
         <VChip
           v-for="g in customGroups"
           :key="g.id"
+          class="remove-from-group__chip"
           size="md"
           clickable
           :active="selected.has(g.id)"
@@ -209,6 +210,17 @@ async function onSave(): Promise<void> {
   flex-wrap: wrap;
   gap: var(--space-2);
   margin-top: var(--space-3);
+}
+
+/* The whole name is read before the delete, so a long one wraps (FE-521). The
+   radius is half of a one-line chip (44px), which looks as before; the full
+   pill's round ends would cut through the text of a tall one. */
+.remove-from-group__chips .remove-from-group__chip {
+  max-width: 100%;
+  border-radius: var(--velo-radius-22);
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .remove-from-group__note {
