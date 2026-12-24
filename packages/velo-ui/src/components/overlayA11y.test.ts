@@ -53,11 +53,15 @@ async function flush(): Promise<void> {
 }
 
 function dialog(): HTMLElement {
-  return document.body.querySelector<HTMLElement>('[role="dialog"]')!
+  const found = document.body.querySelector<HTMLElement>('[role="dialog"]')
+  if (!found) throw new Error('no dialog')
+  return found
 }
 
 function overlay(): HTMLElement {
-  return dialog().parentElement!
+  const parent = dialog().parentElement
+  if (!parent) throw new Error('the dialog has no overlay')
+  return parent
 }
 
 afterEach(() => {
@@ -83,6 +87,28 @@ describe.each([
     open.value = false
     await flush()
     expect(document.activeElement).toBe(opener)
+  })
+
+  it("recalculates the opener's styles before handing focus back (WebKit, inert)", async () => {
+    const { page, opener } = mountPage()
+    opener.focus()
+    const { open } = mountOverlay(component, false)
+    open.value = true
+    await flush()
+
+    const order: string[] = []
+    Object.defineProperty(opener, 'offsetHeight', {
+      configurable: true,
+      get: () => {
+        order.push(page.hasAttribute('inert') ? 'read while inert' : 'read')
+        return 0
+      },
+    })
+    vi.spyOn(opener, 'focus').mockImplementation(() => void order.push('focus'))
+    open.value = false
+    await flush()
+
+    expect(order).toEqual(['read', 'focus'])
   })
 
   it('close leaves focus alone when the caller already moved it elsewhere', async () => {

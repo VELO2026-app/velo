@@ -165,6 +165,9 @@ export function useOverlayLayer(
     // Focus still inside the overlay (or lost to <body>): hand it back.
     // Anywhere else means the caller already moved it on purpose.
     if (!current || closing.ownRoots.some((root) => root?.contains(current))) {
+      // WebKit keeps a just-released element inert until the next style
+      // recalculation and drops a focus() made before it (FE-521).
+      void back.offsetHeight
       back.focus({ preventScroll: true })
     }
   }

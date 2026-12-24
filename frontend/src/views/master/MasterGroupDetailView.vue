@@ -5,8 +5,8 @@
   system slugs "students" / "deleted". GET /masters/me/groups/:id/members
   handles all three the same way server-side.
 
-  Reuses VListRow (member rows) + VInput (search) + VTag (the student's tag,
-  if any, read-only here). Tapping a row navigates to the student profile
+  Reuses VListRow (member rows) + VInput (search) + TruncatedPill (the
+  student's tag, if any, read-only here). Tapping a row navigates to the student profile
   screen (master-student-profile) -- not rebuilt here.
 
   G2 (PROMPT №609, owner-ruled): invite/rename/delete MOVED here from
@@ -105,11 +105,12 @@
           v-for="member in members"
           :key="member.id"
           class="group-detail__row-wrap"
-          role="button"
-          tabindex="0"
           @click="openProfile(member)"
-          @keydown.enter.space.prevent="openProfile(member)"
         >
+          <!-- The row's own control, laid over it: the tag's button is then a
+               sibling, not a control inside a control (FE-521). Its click
+               reaches the row's handler above. -->
+          <button type="button" class="group-detail__row-open" :aria-label="member.name" />
           <VListRow :title="member.name">
             <template #lead>
               <VAvatar :name="member.name" :url="member.avatar_url ?? undefined" size="md" />
@@ -123,7 +124,7 @@
                    (openProfile above); only the tag chip stays as a
                    read-only indicator on the row itself. -->
               <div v-if="member.tag" class="group-detail__row-actions">
-                <VTag>{{ member.tag }}</VTag>
+                <TruncatedPill :label="member.tag" />
               </div>
             </template>
           </VListRow>
@@ -212,13 +213,13 @@ import {
   VListRow,
   VMenu,
   VMenuItem,
-  VTag,
   VConfirmDialog,
   VBottomSheet,
 } from '@/components/ui'
 import { IconShare, IconPen } from '@/components/icons'
 import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
 import StudentInvite from '@/components/shared/StudentInvite.vue'
+import TruncatedPill from '@/components/shared/TruncatedPill.vue'
 // IconTrash is not re-exported from the icons barrel (same pattern as
 // EntryView.vue's delete action) -- import the component file directly.
 import { IconTrash } from '@/components/icons'
@@ -572,12 +573,48 @@ async function onDeleteConfirm(): Promise<void> {
 }
 
 .group-detail__row-wrap {
+  position: relative;
+  isolation: isolate;
   cursor: pointer;
+}
+
+.group-detail__row-open {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  cursor: pointer;
+}
+
+.group-detail__row-open:focus-visible {
+  outline: 2px solid var(--velo-primary);
+  outline-offset: 2px;
+}
+
+/* The name and the tag keep their own widths while both fit. When they do not,
+   the tag is sure of four fifths of the free width and the name of one, and a
+   side that needs less hands the rest to the other. So a tag up to that size
+   looks as it did beside any name, and a longer one can no longer push the name
+   out of the row (FE-521). Four fifths, not less: a tag of 19 letters has to fit
+   beside a long name in Goodo's row at 390px, the narrowest one. */
+.group-detail__row-wrap :deep(.v-list-row__text),
+.group-detail__row-wrap :deep(.v-list-row__trailing) {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+}
+
+.group-detail__row-wrap :deep(.v-list-row__trailing) {
+  flex-grow: 4;
+  margin-left: auto;
 }
 
 .group-detail__row-actions {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
 }
 </style>
