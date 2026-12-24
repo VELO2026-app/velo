@@ -491,6 +491,33 @@ for (const width of [390, 430]) {
     await expect(page).toHaveURL(/\/master\/students\/s1/)
   })
 
+  test(`a name and a short tag keep to the two ends of a member's row at ${width} px`, async ({
+    page,
+  }) => {
+    const api = await signedIn(page, width, 'master')
+    api.on('GET', '/api/v1/masters/me/groups', { items: [group('VIP')] })
+    api.on(
+      'GET',
+      '/api/v1/masters/me/groups/g1/members',
+      paged([{ id: 's1', name: 'Анна Петрова', avatar_url: null, tag: 'VIP' }]),
+    )
+    await page.goto('/master/groups/g1')
+    const row = page.locator('.group-detail__row-wrap .v-list-row')
+    await expect(row.locator('.v-tag')).toHaveText('VIP')
+    await measured(page)
+    expect(await hidden(row.locator('.v-list-row__title'))).toBe(0)
+    // How far the tag stops short of the row's inner edge.
+    const short = await row.evaluate((el) => {
+      const style = getComputedStyle(el)
+      const end =
+        el.getBoundingClientRect().right -
+        parseFloat(style.borderRightWidth) -
+        parseFloat(style.paddingRight)
+      return end - el.querySelector('.v-tag')!.getBoundingClientRect().right
+    })
+    expect(Math.abs(short)).toBeLessThan(1)
+  })
+
   test(`long tags in the palette are read before the pick at ${width} px`, async ({ page }) => {
     const twins = [`${WORD.slice(0, 99)}A`, `${WORD.slice(0, 99)}B`]
     await openTagSheet(page, width, [...twins, 'VIP', 'I'])
