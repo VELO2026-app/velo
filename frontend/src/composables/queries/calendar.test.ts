@@ -38,6 +38,39 @@ function page(items: PracticeResponse[]) {
   return { items, total: items.length, limit: 100, offset: 0 }
 }
 
+/** `count` practices half an hour apart from 16.06 00:00 UTC, or `perInstant` of them at each time. */
+function many(count: number, perInstant = 1, extra: Partial<PracticeResponse> = {}) {
+  const start = Date.parse('2026-06-16T00:00:00Z')
+  return Array.from({ length: count }, (_, i) => {
+    const at = new Date(start + Math.floor(i / perInstant) * 30 * 60_000).toISOString()
+    return practice(`p${String(i).padStart(3, '0')}`, at, extra)
+  })
+}
+
+/**
+ * The public feed as the backend answers it: the range, ordered by time alone,
+ * one window of it and the whole count. `shuffleTies` gives rows of one instant
+ * a different order on every other request, which the backend is free to do.
+ */
+function serveFeed(rows: PracticeResponse[], { shuffleTies = false } = {}): void {
+  let request = 0
+  vi.mocked(practicesApi.getPractices).mockImplementation((filters, limit = 20, offset = 0) => {
+    const tie = shuffleTies && request++ % 2 === 1 ? -1 : 1
+    const from = Date.parse(filters?.date_from ?? '')
+    const to = Date.parse(filters?.date_to ?? '')
+    const found = rows
+      .filter((p) => Date.parse(p.scheduled_at) >= from && Date.parse(p.scheduled_at) <= to)
+      .sort(
+        (a, b) =>
+          Date.parse(a.scheduled_at) - Date.parse(b.scheduled_at) || tie * a.id.localeCompare(b.id),
+      )
+    const items = found.slice(offset, offset + limit)
+    return Promise.resolve({ items, total: found.length, limit, offset })
+  })
+}
+
+const shownIds = () => week.weekPractices.value.map((p) => p.id).sort()
+
 let app: App | null = null
 let pinia: Pinia
 let week: ReturnType<typeof useCalendarWeek>
@@ -245,6 +278,138 @@ describe('useCalendarWeek -- loading the week', () => {
     await flush()
 
     expect(week.loading.value).toBe(false)
+  })
+})
+
+describe('useCalendarWeek -- a week bigger than a page (FE-529)', () => {
+  it('shows all 130 practices of the window, and seeds the details of the later page', async () => {
+    const all = many(130)
+    serveFeed(all)
+    mount()
+    await flush()
+
+    expect(shownIds()).toEqual(all.map((p) => p.id))
+    expect(useQueryCache(pinia).getQueryData(['practices', 'detail', 'p129'])).toBeDefined()
+  })
+
+  it('reads a week of exactly one page in one request', async () => {
+    serveFeed(many(100))
+    mount()
+    await flush()
+
+    expect(practicesApi.getPractices).toHaveBeenCalledTimes(1)
+    expect(week.weekPractices.value).toHaveLength(100)
+  })
+
+  it('loses and repeats no row when one instant straddles the page boundary', async () => {
+    const all = many(130, 8)
+    serveFeed(all, { shuffleTies: true })
+    mount()
+    await flush()
+
+    expect(shownIds()).toEqual(all.map((p) => p.id))
+  })
+
+  it('gets past an instant that holds more than two pages, then reads on by time', async () => {
+    const later = Array.from({ length: 150 }, (_, i) => {
+      const at = Date.parse('2026-06-17T00:00:00Z') + i * 10 * 60_000
+      return practice(`q${String(i).padStart(3, '0')}`, new Date(at).toISOString())
+    })
+    const all = [...many(220, 220), ...later]
+    serveFeed(all)
+    mount()
+    await flush()
+
+    expect(shownIds()).toEqual(all.map((p) => p.id))
+  })
+
+  it('stops after five requests', async () => {
+    serveFeed(many(700, 2))
+    mount()
+    await flush()
+
+    expect(practicesApi.getPractices).toHaveBeenCalledTimes(5)
+    // 100 rows, then 98 new ones a page: the two of the boundary instant come twice.
+    expect(week.weekPractices.value).toHaveLength(492)
+  })
+
+  it('stops at an empty page', async () => {
+    vi.mocked(practicesApi.getPractices)
+      .mockResolvedValueOnce({ items: many(100), total: 130, limit: 100, offset: 0 })
+      .mockResolvedValueOnce({ items: [], total: 130, limit: 100, offset: 0 })
+    mount()
+    await flush()
+
+    expect(practicesApi.getPractices).toHaveBeenCalledTimes(2)
+    expect(week.weekPractices.value).toHaveLength(100)
+  })
+
+  it('a failed later page fails the week instead of showing a shorter one', async () => {
+    const error = new Error('network down')
+    vi.mocked(practicesApi.getPractices)
+      .mockResolvedValueOnce({ items: many(100), total: 130, limit: 100, offset: 0 })
+      .mockRejectedValueOnce(error)
+    mount()
+    await flush()
+
+    expect(week.error.value).toBe(error)
+    expect(week.weekPractices.value).toEqual([])
+  })
+
+  it('keeps a home week that outgrew one page off the device, the smaller copy too', async () => {
+    serveFeed(many(90))
+    setPersistOwner('u1')
+    mount()
+    await flush()
+    flushPersisted()
+
+    serveFeed(many(130))
+    await week.refetch()
+    await flush()
+    flushPersisted()
+    app?.unmount()
+
+    freshPinia() // a fresh app
+    vi.mocked(practicesApi.getPractices).mockReturnValue(new Promise(() => {}))
+    mount()
+    await nextTick()
+
+    expect(week.weekPractices.value).toEqual([])
+  })
+
+  it('a week left in the middle of the read is whole when the reader steps back', async () => {
+    const all = many(130)
+    let answer!: () => void
+    vi.mocked(practicesApi.getPractices)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = () => resolve({ items: all.slice(0, 100), total: 130, limit: 100, offset: 0 })
+        }),
+      )
+      .mockResolvedValueOnce(page([]))
+      .mockResolvedValueOnce({ items: all.slice(99), total: 31, limit: 100, offset: 0 })
+    mount()
+    await nextTick()
+    const store = useCalendarStore()
+    store.shiftDays(1) // the first week loses its only reader
+    await flush()
+    answer()
+    await flush()
+    store.shiftDays(-1)
+    await flush()
+
+    expect(shownIds()).toEqual(all.map((p) => p.id))
+  })
+
+  it("finds a school's session of a master beyond the first page", async () => {
+    const all = many(130, 1, { school_id: null }).map((p) =>
+      p.id === 'p120' ? { ...p, school_id: 'g1' } : p,
+    )
+    serveFeed(all)
+    mount(() => useCalendarStore().setMasterScope('master_1', 'g1'))
+    await flush()
+
+    expect(shownIds()).toEqual(['p120'])
   })
 })
 

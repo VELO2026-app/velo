@@ -18,10 +18,17 @@
 // =============================================================================
 
 import { computed, shallowRef, watch } from 'vue'
-import { defineQueryOptions, useQuery, type UseQueryEntry } from '@pinia/colada'
+import {
+  defineQueryOptions,
+  useQuery,
+  type UseQueryEntry,
+  type UseQueryOptions,
+} from '@pinia/colada'
 import { getPractices } from '@/api/practices'
 import { getSchoolPractices } from '@/api/schools'
+import { removePersisted } from '@/composables/persistedCache'
 import { keys } from '@/composables/queries/keys'
+import { persistSlot } from '@/composables/queries/persist'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import {
   calendarDateInTz,
@@ -39,6 +46,14 @@ import type { PracticeFilters, PracticeResponse } from '@/api/types'
 // and are beyond any real school.
 const SCHOOL_FEED_PAGE = 100
 const SCHOOL_FEED_MAX_PAGES = 2
+
+// Week feed pagination (FE-529): a week bigger than one page takes further
+// requests, at most this many in all.
+const WEEK_FEED_PAGE = 100
+const WEEK_FEED_MAX_PAGES = 5
+
+/** What Colada hands a query function (its context type is not exported by name). */
+type QueryContext = Parameters<UseQueryOptions<PracticeResponse[]>['query']>[0]
 
 /** The week params without the school scope: what the practices request depends on. */
 export type CalendarFeedParams = Omit<CalendarWeekParams, 'school'>
@@ -58,6 +73,41 @@ function isHomeWeek(params: CalendarFeedParams): boolean {
 }
 
 /**
+ * The practices of a week's range, read a page at a time.
+ *
+ * @remarks
+ * A further page starts at the last row's time, not at an offset: the feed
+ * orders by `scheduled_at` alone, so rows of one instant have no guaranteed
+ * place between two requests, and a session that starts in between shifts
+ * every offset. The rows of that instant come twice and are kept once. An
+ * offset is used only to get past an instant that holds more than a page.
+ *
+ * The read does not stop on an aborted signal: when the last reader leaves a
+ * week, Colada aborts the signal but still stores the answer, so a read cut
+ * short there would be shown as the whole week on the way back.
+ */
+async function readWeek(
+  query: PracticeFilters & { date_from: string },
+): Promise<PracticeResponse[]> {
+  const rows = new Map<string, PracticeResponse>()
+  let from = query.date_from
+  let offset = 0
+  for (let page = 0; page < WEEK_FEED_MAX_PAGES; page++) {
+    const res = await getPractices({ ...query, date_from: from }, WEEK_FEED_PAGE, offset)
+    for (const p of res.items) rows.set(p.id, p)
+    const last = res.items.at(-1)?.scheduled_at
+    if (!last || offset + res.items.length >= res.total) break
+    if (last === from) {
+      offset += res.items.length
+    } else {
+      from = last
+      offset = 0
+    }
+  }
+  return [...rows.values()]
+}
+
+/**
  * Query options for one week of the viewer's feed, or of a master's public
  * feed (`GET /practices` with the range, the facets and the scope).
  *
@@ -70,12 +120,15 @@ function isHomeWeek(params: CalendarFeedParams): boolean {
  * revalidates on its own return (onActivated). Every answer seeds the
  * practice details (stores/practices.ts), so a tap opens the detail with
  * content -- unless the request was cancelled (the session ended, the key
- * left the screen), whose answer must seed nothing.
+ * left the screen), whose answer must seed nothing. A home week of more than
+ * one page is not persisted, and the copy it left while it was smaller is
+ * dropped: past the size budget it would push every other screen's copy out
+ * (composables/persistedCache.ts).
  */
 export const calendarWeekQuery = defineQueryOptions((params: CalendarFeedParams) => ({
   key: keys.practices.calendarWeek(params),
-  query: async ({ signal }: { signal: AbortSignal }): Promise<PracticeResponse[]> => {
-    const query: PracticeFilters = {
+  query: async ({ signal, entry }: QueryContext): Promise<PracticeResponse[]> => {
+    const query = {
       ...params.filters,
       // Master scope (owner 2026-09-30): the stacked master calendar reads the
       // PUBLIC feed for one master, scheduled only -- never the viewer's own
@@ -83,18 +136,20 @@ export const calendarWeekQuery = defineQueryOptions((params: CalendarFeedParams)
       ...(params.master ? { master_id: params.master, status: 'scheduled' as const } : {}),
       date_from: params.from,
       date_to: params.to,
-      sort_by: 'scheduled_at',
-      sort_order: 'asc',
+      sort_by: 'scheduled_at' as const,
+      sort_order: 'asc' as const,
     }
-    // A week (+- 1 day buffer) of practices is small; one page covers it.
-    const res = await getPractices(query, 100, 0)
-    if (!signal.aborted) seedPractices(res.items)
+    const items = await readWeek(query)
+    const onePage = items.length <= WEEK_FEED_PAGE
+    entry.meta.persist = isHomeWeek(params) && onePage
+    if (!onePage) removePersisted(persistSlot(entry.keyHash))
+    if (!signal.aborted) seedPractices(items)
     // School-context master scope (owner 2026-10-03): keep only the master's
     // practices in THAT school; personal ones (school_id null) and other
     // schools' ones are not the curator's business here.
     return params.master && params.schoolFilter
-      ? res.items.filter((p) => p.school_id === params.schoolFilter)
-      : res.items
+      ? items.filter((p) => p.school_id === params.schoolFilter)
+      : items
   },
   refetchOnWindowFocus: false,
   gcTime: CALENDAR_WEEK_GC_MS,
