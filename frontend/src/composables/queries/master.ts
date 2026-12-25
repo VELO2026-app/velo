@@ -13,7 +13,8 @@
 // read it on every master-zone navigation, and a refetch per navigation
 // would put a request in front of every screen. Fetched again only where the
 // screen knows it moved: the verdict screen's re-check, after an application,
-// a method change request, a language or topics edit, a withdrawal -- and for an admin,
+// a method change request, a language or topics edit, a withdrawal, every
+// entry to the finance screen (the balance) -- and for an admin,
 // whose profile can flip with no role change, at most every
 // ADMIN_PROFILE_TTL_MS (router/guards.ts); payout details and the About text
 // are written from the answer of their own mutation (setMasterProfile).
@@ -119,13 +120,19 @@ export async function loadMasterProfile(
 /**
  * Replace my master profile with a newer copy a mutation answered (payout
  * details saved or removed, the About text saved). No-op while no profile is held.
+ * A read already in flight may predate the write: it is dropped and asked again.
  */
 export function setMasterProfile(
   queryCache: QueryCache,
   update: (profile: MasterProfileResponse) => MasterProfileResponse,
 ): void {
+  const entry = queryCache.get(keys.masters.profile())
   const held = queryCache.getQueryData<MasterProfileResponse>(keys.masters.profile())
-  if (held) queryCache.setQueryData(keys.masters.profile(), update(held))
+  if (!entry || !held) return
+  const reading = entry.asyncStatus.value === 'loading'
+  queryCache.setQueryData(keys.masters.profile(), update(held))
+  // fetch() supersedes the call in flight, whose answer Colada then ignores.
+  if (reading) void queryCache.fetch(entry).catch(() => {})
 }
 
 /**
@@ -133,9 +140,14 @@ export function setMasterProfile(
  *
  * @param enabled - See `masterProfileQuery`. When off, the screen reads what
  *   is held and fetches only through `reload()`.
+ * @param options - `refetchOnMount: 'always'`: ask the server on every mount,
+ *   a held profile staying on screen meanwhile (the finance screen).
  */
-export function useMasterProfile(enabled: MaybeRefOrGetter<boolean> = true) {
-  const query = useQuery(() => masterProfileQuery(toValue(enabled)))
+export function useMasterProfile(
+  enabled: MaybeRefOrGetter<boolean> = true,
+  options: { refetchOnMount?: 'always' } = {},
+) {
+  const query = useQuery(() => ({ ...masterProfileQuery(toValue(enabled)), ...options }))
   const { loading, failed } = screenQueryState(query)
   return {
     /** The profile, or null until one has answered. */

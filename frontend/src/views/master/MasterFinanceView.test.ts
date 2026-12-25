@@ -89,6 +89,7 @@ vi.mock('@/composables/queries/master', () => ({
     reload: reloadProfile,
     failed: computed(() => masterState.failed),
     loading: computed(() => masterState.loading),
+    error: computed(() => null),
   }),
   setMasterProfile: (_queryCache: unknown, update: (p: Profile) => Profile) => {
     if (masterState.profile) masterState.profile = update(masterState.profile)

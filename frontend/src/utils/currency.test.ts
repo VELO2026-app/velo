@@ -28,6 +28,14 @@ describe('amountStringToCents / centsToAmountString', () => {
     ['', 0],
     ['-1', 0],
     ['abc', 0],
+    // FE-531: parseInt() stops at the first foreign character, so these read
+    // as a smaller amount than was typed. A number field passes «1e3» through.
+    ['1e3', 0],
+    ['1.5e3', 0],
+    ['1,5', 0],
+    ['-0.5', 0],
+    ['.5', 50],
+    ['15.', 1500],
   ])('%j is %i minor units', (raw, cents) => {
     expect(amountStringToCents(raw)).toBe(cents)
   })
