@@ -17,6 +17,9 @@
 # Deactivation is a partial PATCH with is_active=false -- there is no
 # hard-delete path (existing masters' stored methods strings must keep
 # resolving against a retired direction/style).
+#
+# A LABEL that changes takes the masters' methods with it, in the same
+# transaction (renames.py, BE-428).
 # =============================================================================
 
 from collections import Counter
@@ -31,6 +34,11 @@ from sqlalchemy.orm import selectinload
 
 from app.core.audit import record_audit
 from app.core.exceptions import BadRequestError, NotFoundError
+from app.modules.admin.taxonomy.renames import (
+    Renamed,
+    rename_direction,
+    rename_style,
+)
 from app.modules.admin.taxonomy.schemas import (
     AdminTaxonomyDirectionResponse,
     AdminTaxonomyListResponse,
@@ -271,6 +279,47 @@ async def create_style(
     return style
 
 
+# LOCKS of a rename: every direction FOR UPDATE by id -> the master profiles
+# FOR UPDATE by user_id -> the writes. Why: renames.py, header.
+#
+# KNOWN CEILING -- a request sent with the label of before the rename:
+#   1. Mechanics: the methods page holds the catalog it read. A master who
+#      sends his request (or an admin who saves a master's methods) from a
+#      page read before the rename, right after it, sends the old label;
+#      nothing in the catalog is called that any more, so the entry stays as
+#      sent and the admin sees it as the master's own variant. A request
+#      committed while the rename runs, by a master who held no such entry
+#      before, ends the same way: the rename's query does not see it.
+#   2. Status: acknowledged by design.
+#   3. Task: none -- accepted at the BE-428 gate (2026-12-25): the admin
+#      sees the entry before anything is confirmed, and can edit the methods.
+#   4. Trigger: an own variant in a request equal to the `old_label` of a
+#      taxonomy_direction_updated / taxonomy_style_updated audit row made
+#      after the master opened the page -- seen more than once.
+#   5. Agreed fix form: the page sends the version of the catalog it read,
+#      and a request over another version is refused with "read it again".
+#   6. Rejected: translating old labels on arrival from the audit -- the same
+#      words may be a master's own variant, and a label given up by one
+#      direction may since belong to another.
+#
+# KNOWN CEILING -- a practice created at the very moment of a rename:
+#   1. Mechanics: _assert_master_confirmed_taxonomy (practices/service.py)
+#      reads the master's methods and the catalog's label in two statements;
+#      a rename committed between them leaves the old methods beside the new
+#      label, and the creation is refused once with 400
+#      direction_not_confirmed / style_not_confirmed. Sent again, it passes.
+#   2. Status: acknowledged by design.
+#   3. Task: none -- accepted at the BE-428 gate (2026-12-25): the window is
+#      the time between two queries, and nothing is written wrong.
+#   4. Trigger: a 400 of these codes in the app log within a second of a
+#      taxonomy_direction_updated / taxonomy_style_updated line, for a master
+#      whose next try passes.
+#   5. Agreed fix form: the methods and both labels read by one statement.
+#   6. Rejected: a lock on the direction's row at every creation -- it queues
+#      the creations of all masters of a direction behind each other's
+#      transactions and behind the rename, for a refusal that heals itself.
+
+
 async def update_direction(
     direction_id: UUID,
     body: UpdateDirectionRequest,
@@ -278,12 +327,20 @@ async def update_direction(
     session: AsyncSession,
 ) -> TaxonomyDirection:
     """Partial update (label / display_order / is_active / description). 404
-    if missing."""
+    if missing. Another label renames the direction in the methods of its
+    masters too; 409 taxonomy_label_taken, 422 taxonomy_label_separator
+    (rename_direction)."""
     direction = await session.get(TaxonomyDirection, direction_id)
     if direction is None:
         raise NotFoundError("Direction not found")
 
     changes = body.model_dump(exclude_unset=True)
+    renamed = None
+    if "label" in changes:
+        renamed = await rename_direction(direction_id, changes["label"], session)
+        # As the lock found it: a label equal to the one read before the wait
+        # would otherwise be no change to write.
+        await session.refresh(direction)
     for field, value in changes.items():
         setattr(direction, field, value)
     await session.flush()
@@ -299,7 +356,7 @@ async def update_direction(
         actor_type="admin",
         target_type="taxonomy_direction",
         target_id=direction.id,
-        data=changes,
+        data=_audited(changes, renamed),
         session=session,
     )
     logger.info(
@@ -311,18 +368,38 @@ async def update_direction(
     return direction
 
 
+def _audited(changes: dict, renamed: Renamed | None) -> dict:
+    """The changes for the audit; a rename adds the label of before and how
+    many masters' methods it rewrote -- a number, nobody by name."""
+    if renamed is None:
+        return changes
+    return {
+        **changes,
+        "old_label": renamed.old_label,
+        "masters_rewritten": renamed.masters,
+    }
+
+
 async def update_style(
     style_id: UUID,
     body: UpdateTaxonomyItemRequest,
     admin: User,
     session: AsyncSession,
 ) -> TaxonomyStyle:
-    """Partial update (label / display_order / is_active). 404 if missing."""
+    """Partial update (label / display_order / is_active). 404 if missing.
+    Another label renames the style in the methods of its masters too;
+    409 taxonomy_label_taken (rename_style)."""
     style = await session.get(TaxonomyStyle, style_id)
     if style is None:
         raise NotFoundError("Style not found")
 
     changes = body.model_dump(exclude_unset=True)
+    renamed = None
+    if "label" in changes:
+        renamed = await rename_style(
+            style_id, style.direction_id, changes["label"], session,
+        )
+        await session.refresh(style)  # as in update_direction
     for field, value in changes.items():
         setattr(style, field, value)
     await session.flush()
@@ -333,7 +410,7 @@ async def update_style(
         actor_type="admin",
         target_type="taxonomy_style",
         target_id=style.id,
-        data=changes,
+        data=_audited(changes, renamed),
         session=session,
     )
     logger.info(

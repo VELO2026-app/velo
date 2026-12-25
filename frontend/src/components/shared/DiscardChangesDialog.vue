@@ -1,10 +1,11 @@
 <!--
   VELO Frontend -- DiscardChangesDialog (FE-233, the tail of package 2)
 
-  The "Discard changes?" question of a form in a bottom sheet or a modal. It
-  is the confirm dialog ReportUserSheet built by hand, shared so each guarded
-  form adds a few lines instead of nine. The state lives in the form's guard
-  (`useDiscardGuard`); this component only renders the question:
+  The "Discard changes?" question of a form in a bottom sheet or a modal, or
+  of a screen being left with unsaved edits (FE-535). It is the confirm dialog
+  ReportUserSheet built by hand, shared so each guarded form adds a few lines
+  instead of nine. The state lives in the form's guard (`useDiscardGuard`);
+  this component only renders the question:
 
     <DiscardChangesDialog
       :open="guard.confirming.value"

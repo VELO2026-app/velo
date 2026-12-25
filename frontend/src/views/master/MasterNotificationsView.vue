@@ -59,7 +59,7 @@
             <span v-if="row.sub" class="mn-card__sub">{{ row.sub }}</span>
           </div>
           <VSwitch
-            :model-value="toggles[row.key]"
+            :model-value="isOn(row.key)"
             :aria-label="row.label"
             @update:model-value="(v) => onToggle(row.key, v)"
           />
@@ -74,39 +74,46 @@
         <h2 class="mn-section__title">
           {{ t('masterScreens.masterNotifications.schedule') }}
         </h2>
-        <p class="mn-section__sub">
-          {{ t('masterScreens.masterNotifications.receiveFrom') }}
-        </p>
-        <div class="mn-sched">
-          <button
-            type="button"
-            class="mn-sched__field"
-            :aria-describedby="scheduleTimeError ? 'err-sched-time' : undefined"
-            @click="openTimePicker('from')"
-          >
-            {{ schedule.from }}
-          </button>
-          <span class="mn-sched__sep">{{ t('masterScreens.masterNotifications.to') }}</span>
-          <button
-            type="button"
-            class="mn-sched__field"
-            :aria-describedby="scheduleTimeError ? 'err-sched-time' : undefined"
-            @click="openTimePicker('to')"
-          >
-            {{ schedule.to }}
-          </button>
+        <!-- FE-528: a save replaces the whole schedule, so none of it is offered until it is read. -->
+        <div v-if="loadStatus === 'loading'" class="mn-loader">
+          <VLoader size="md" />
         </div>
-        <VFieldError id="err-sched-time" :message="scheduleTimeError" />
-        <div class="mn-days-card">
-          <VDayPicker
-            :model-value="schedule.days"
-            :aria-label="t('masterScreens.masterNotifications.deliveryDays')"
-            @update:model-value="onScheduleDays"
-          />
-        </div>
-        <p class="mn-days-hint">
-          {{ t('masterScreens.masterNotifications.daysHint') }}
-        </p>
+        <LoadErrorState v-else-if="loadStatus === 'failed'" @retry="loadPrefs" />
+        <template v-else>
+          <p class="mn-section__sub">
+            {{ t('masterScreens.masterNotifications.receiveFrom') }}
+          </p>
+          <div class="mn-sched">
+            <button
+              type="button"
+              class="mn-sched__field"
+              :aria-describedby="scheduleTimeError ? 'err-sched-time' : undefined"
+              @click="openTimePicker('from')"
+            >
+              {{ schedule.from }}
+            </button>
+            <span class="mn-sched__sep">{{ t('masterScreens.masterNotifications.to') }}</span>
+            <button
+              type="button"
+              class="mn-sched__field"
+              :aria-describedby="scheduleTimeError ? 'err-sched-time' : undefined"
+              @click="openTimePicker('to')"
+            >
+              {{ schedule.to }}
+            </button>
+          </div>
+          <VFieldError id="err-sched-time" :message="scheduleTimeError" />
+          <div class="mn-days-card">
+            <VDayPicker
+              :model-value="schedule.days"
+              :aria-label="t('masterScreens.masterNotifications.deliveryDays')"
+              @update:model-value="onScheduleDays"
+            />
+          </div>
+          <p class="mn-days-hint">
+            {{ t('masterScreens.masterNotifications.daysHint') }}
+          </p>
+        </template>
       </section>
     </div>
 
@@ -123,10 +130,11 @@
 <script setup lang="ts">
 import { backOrHome } from '@/router/backOrHome'
 import { t } from '@/locales'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
-import { VSwitch, VDayPicker, VFieldError } from '@/components/ui'
+import { VSwitch, VDayPicker, VFieldError, VLoader } from '@/components/ui'
+import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import TimePickerSheet from '@/components/shared/TimePickerSheet.vue'
 import NotificationChannels from '@/components/shared/NotificationChannels.vue'
 import {
@@ -137,6 +145,7 @@ import {
 import { ApiResponseError } from '@/api/client'
 import { errorMessage } from '@/api/errorMessages'
 import { useToast } from '@/composables/useToast'
+import { queuedWritesSettled, writeInTurn } from './notificationWriteTurns'
 
 const router = useRouter()
 const toast = useToast()
@@ -218,8 +227,10 @@ const groups = computed<Group[]>(() => [
   },
 ])
 
+type Category = 'bookings' | 'reminders' | 'msg_participants' | 'msg_support' | 'schools'
+
 // toggle key -> comms category (T1).
-const CATEGORY_BY_KEY: Record<ToggleKey, string> = {
+const CATEGORY_BY_KEY: Record<ToggleKey, Category> = {
   new_booking: 'bookings',
   booking_cancelled: 'bookings',
   reminder: 'reminders',
@@ -228,15 +239,29 @@ const CATEGORY_BY_KEY: Record<ToggleKey, string> = {
   schools: 'schools',
 }
 
+// What the server holds, as far as the screen knows: a read, or a write it accepted.
 // Defaults mirror the operator-approved design (all on).
-const toggles = reactive<Record<ToggleKey, boolean>>({
-  new_booking: true,
-  booking_cancelled: true,
-  reminder: true,
+const confirmed = reactive<Record<Category, boolean>>({
+  bookings: true,
+  reminders: true,
   msg_participants: true,
   msg_support: true,
   schools: true,
 })
+/** The category writes still in flight, oldest first. */
+const writes = shallowRef<readonly { category: Category; value: boolean }[]>([])
+/** Categories with a write accepted since the current read started: its answer may be older. */
+const writtenSinceRead = new Set<Category>()
+
+/** A switch shows its latest press while that is being written, else what the server holds. */
+function isOn(key: ToggleKey): boolean {
+  const category = CATEGORY_BY_KEY[key]
+  const pending = writes.value.filter((write) => write.category === category).at(-1)
+  return pending?.value ?? confirmed[category]
+}
+
+/** Where the read stands; the schedule block is drawn for `ready` only. */
+const loadStatus = ref<'loading' | 'ready' | 'failed'>('loading')
 
 // --- Outside channels (FE-286, BE-276) ---------------------------------------
 // The channels the person has an address on, from the read. Unset until a read
@@ -248,8 +273,8 @@ const channels = ref<NotificationChannelSwitches>()
 // FE-76: ALL SEVEN days on by default. Since comms 2.0.0 an unticked day is
 // total silence (owner decision 2026-09-16), so a Mon-Fri default would mute
 // the weekend of every master who never opened this screen -- a choice nobody
-// made. Defaults only show until the load answers; a saved schedule always
-// replaces them wholesale.
+// made. The defaults are drawn only after a read that answered with no saved
+// schedule; a saved one always replaces them wholesale.
 const schedule = reactive<{ from: string; to: string; days: string[] }>({
   from: '08:00',
   to: '22:00',
@@ -275,16 +300,20 @@ function onTimePicked(value: string): void {
 // Category toggles + schedule live in comms; loading merges the server state
 // over the local defaults. A failed load
 // (comms down -> 502/504, or the recipient not yet synced -> 404) leaves the
-// defaults on screen -- the settings screen degrades, it never crashes.
+// category switches live on their defaults (owner decision, FE-258): each one
+// writes its own category only. The schedule block offers Retry instead, as a
+// save from its defaults would overwrite the whole saved schedule (FE-528).
 async function loadPrefs(): Promise<void> {
+  loadStatus.value = 'loading'
+  writtenSinceRead.clear()
   try {
     const prefs = await getNotificationPrefs()
-    for (const [key, category] of Object.entries(CATEGORY_BY_KEY)) {
+    for (const category of Object.values(CATEGORY_BY_KEY)) {
       // noUncheckedIndexedAccess: read once, narrow on the value --
       // an `in` guard does not narrow indexed access.
       const enabled = prefs.categories[category]
-      if (enabled !== undefined) {
-        toggles[key as ToggleKey] = enabled
+      if (enabled !== undefined && !writtenSinceRead.has(category)) {
+        confirmed[category] = enabled
       }
     }
     channels.value = prefs.channels
@@ -293,7 +322,9 @@ async function loadPrefs(): Promise<void> {
       schedule.to = prefs.schedule.to
       schedule.days = prefs.schedule.days
     }
+    loadStatus.value = 'ready'
   } catch (error) {
+    loadStatus.value = 'failed'
     // H-R2 (3.6): a silent load failure left the screen showing defaults
     // the server never confirmed -- surface it (same tone as the
     // category handler below).
@@ -301,7 +332,19 @@ async function loadPrefs(): Promise<void> {
     console.warn('notification prefs load failed', error)
   }
 }
-onMounted(loadPrefs)
+
+// FE-528: a write an earlier visit left in the queue would land after this read, and
+// this screen knows nothing of it, so the first read waits for the queue. Retry does
+// not: by then the queue holds this screen's own writes, which it tracks.
+let isLeft = false
+onScopeDispose(() => {
+  isLeft = true
+})
+onMounted(async () => {
+  await queuedWritesSettled()
+  // Left while waiting (a sign-out too): a read now could only toast over another screen.
+  if (!isLeft) await loadPrefs()
+})
 
 // FE-76 §3.1: the proxy refuses from == to with 400 `delivery_window_empty`.
 // That answer is ABOUT the times, so it goes to the from/to row as a
@@ -327,29 +370,25 @@ function persistSchedule(): void {
 }
 
 // --- Handlers --------------------------------------------------------------
-function onToggle(key: ToggleKey, value: boolean): void {
-  const category = CATEGORY_BY_KEY[key]
-  // Optimistic: flip now, revert on failure so the switch never shows a
-  // state the server did not accept (the screen must not lie about
-  // whether a category is muted).
-  const prev = toggles[key]
-  const prevBookingPair =
-    category === 'bookings' ? { nb: toggles.new_booking, bc: toggles.booking_cancelled } : null
-  toggles[key] = value
-  if (category === 'bookings') {
-    // ONE category behind two rows -- keep them visually in sync.
-    toggles.new_booking = value
-    toggles.booking_cancelled = value
-  }
-  updateNotificationPrefs({ categories: { [category]: value } }).catch((error) => {
-    toggles[key] = prev
-    if (prevBookingPair) {
-      toggles.new_booking = prevBookingPair.nb
-      toggles.booking_cancelled = prevBookingPair.bc
-    }
+// Optimistic: the switch flips at once and, on a refusal, falls back to what the
+// server holds (the screen must not lie about whether a category is muted).
+// ONE `bookings` category is behind two rows, so they move together. The writes
+// of one category go in turn (notificationWriteTurns.ts).
+async function onToggle(key: ToggleKey, value: boolean): Promise<void> {
+  const write = { category: CATEGORY_BY_KEY[key], value }
+  writes.value = [...writes.value, write]
+  try {
+    await writeInTurn(write.category, () =>
+      updateNotificationPrefs({ categories: { [write.category]: value } }),
+    )
+    confirmed[write.category] = value
+    writtenSinceRead.add(write.category)
+  } catch (error) {
     toast.error(t('masterScreens.masterNotifications.toast.saveFailed'))
     console.warn('preference save failed', error)
-  })
+  } finally {
+    writes.value = writes.value.filter((other) => other !== write)
+  }
 }
 function onScheduleDays(days: string[]): void {
   schedule.days = days
@@ -429,6 +468,12 @@ function onScheduleDays(days: string[]): void {
   color: var(--velo-text-secondary);
   letter-spacing: 0.02em;
   line-height: 1.25;
+}
+
+.mn-loader {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-5) 0;
 }
 
 .mn-sched {
