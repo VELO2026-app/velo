@@ -144,7 +144,11 @@ async def pending_link_complete(
     owner_id = (
         await session.execute(select(User.id).where(User.email == subject))
     ).scalar_one_or_none()
-    owner = await lock_user_row(session, owner_id) if owner_id else None
+    # In the strength link_telegram needs: it writes telegram_id under this
+    # lock (users/service.py, THE KEY COLUMNS).
+    owner = (
+        await lock_user_row(session, owner_id, for_key=True) if owner_id else None
+    )
     if owner is None:
         # The address left its account while the code travelled.
         raise telegram_pending.expired()

@@ -44,14 +44,26 @@
 #   nothing from here.
 #
 #   STRENGTH: FOR NO KEY UPDATE, not FOR UPDATE. The writers change no key
-#   column, and that is the lock their UPDATE takes anyway. FOR UPDATE
-#   would also conflict with KEY SHARE -- the lock every insert of a child
-#   row (booking, ledger, diary, ...) takes on this row through its FK --
-#   so every such insert for this person would queue behind a profile
-#   edit. (It does NOT deadlock against record_user_ledger's KEY SHARE ->
-#   FOR UPDATE upgrade: measured in BE-85, Postgres lets the holder of the
-#   KEY SHARE upgrade past a queued FOR UPDATE.) Against the balance
-#   writers' FOR UPDATE it still excludes both ways.
+#   column, and that is the lock their UPDATE takes anyway. It excludes
+#   every other writer of the row, the balance's among them (the purchase,
+#   the wallet, the refunds: payments/). FOR UPDATE would also conflict
+#   with KEY SHARE -- the lock every insert of a child row (booking,
+#   ledger, diary, ...) takes on this row through its FK. Two transactions
+#   that each inserted a child row of one person and then ask for FOR
+#   UPDATE wait for each other: 40P01, two bookings of one buyer at once
+#   (BE-419).
+#
+#   THE KEY COLUMNS -- id, telegram_id, email: those of a unique index.
+#   An UPDATE of one takes the row in full strength by itself. A writer
+#   that holds the row FOR NO KEY UPDATE and then writes the column raises
+#   its own lock: a booking that inserted its row meanwhile holds KEY SHARE
+#   and waits for the row, the UPDATE waits for that KEY SHARE: 40P01
+#   (BE-419). So a transaction that writes telegram_id or email takes the
+#   row FOR UPDATE AT ONCE, holding nothing yet: lock_user_row(for_key=
+#   True). The writers: remove_email, link_telegram, unlink_telegram
+#   (auth/account.py), verify_complete (auth/email_login.py), and
+#   auth/pending_router.py, which locks before link_telegram does. An
+#   INSERT of a user and the login upsert (it sets no key column) need none.
 #
 #   REFRESH: the row is usually in the session already (the auth
 #   dependency loaded it, unlocked). A locking SELECT does not overwrite
@@ -65,11 +77,12 @@
 #   them so for a master's sale (the master_ledger insert takes KEY SHARE
 #   on users before record_master_ledger locks master_profiles FOR UPDATE);
 #   make_master takes users and then writes the profile; revoke_master was
-#   the one taking master_profiles first, and it is turned. The KEY SHARE
-#   of a child insert does not conflict with FOR NO KEY UPDATE, but it does
-#   with the purchase's FOR UPDATE, which then waits for the profile: an
-#   insert referencing a person after his profile is a position in this
-#   order too (BE-357 -- a withdrawal, the completion's diary rows). Across
+#   the one taking master_profiles first, and it is turned. An insert
+#   referencing a person after his profile is a position in this order too
+#   (BE-357 -- a withdrawal, the completion's diary rows): its KEY SHARE
+#   closed a cycle with the purchase while that took its buyer FOR UPDATE
+#   (until BE-419), and would again with any FOR UPDATE of the row that
+#   goes on to a profile. Across
 #   two people the money keeps it as well: a refund takes the buyer's users
 #   row before the master's profile, as the purchase does, and the
 #   completion its participants' (payments/service.py lock_people, BE-353,
@@ -160,8 +173,12 @@ from app.modules.users.schemas import (
 )
 
 
-async def lock_user_row(session: AsyncSession, user_id: UUID) -> User | None:
-    """Take the users row FOR NO KEY UPDATE and load its current values.
+async def lock_user_row(
+    session: AsyncSession, user_id: UUID, *, for_key: bool = False,
+) -> User | None:
+    """Take the users row FOR NO KEY UPDATE and load its current values;
+    for_key -- FOR UPDATE, for a transaction that writes telegram_id or
+    email (module header, THE KEY COLUMNS).
 
     The lock, its strength, the refresh and the order are in the module
     header (ROW LOCK ON users). populate_existing makes an instance this
@@ -176,7 +193,7 @@ async def lock_user_row(session: AsyncSession, user_id: UUID) -> User | None:
         await session.execute(
             select(User)
             .where(User.id == user_id)
-            .with_for_update(key_share=True)
+            .with_for_update(key_share=not for_key)
             .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()

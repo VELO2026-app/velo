@@ -10,9 +10,7 @@
 #   2. the check again under the buyer's lock: a booking that waited for the
 #      first one's commit is refused, although its own check had passed;
 #      where a package pays, the promo is not applied and not asked about;
-#   3. bookings at once: one discounted booking at most, whichever way the
-#      loser goes (KNOWN CEILING in payments/purchase.py: 400 or, by a
-#      deadlock, 500).
+#   3. bookings at once: one discounted booking, the other refused.
 # =============================================================================
 
 import asyncio
@@ -23,7 +21,6 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import delete, select, text
-from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session_factory
@@ -323,21 +320,21 @@ async def test_bookings_at_once_take_the_promo_once(
     client: AsyncClient, master: dict
 ) -> None:
     """Every buyer books two practices at the same moment. One passes with
-    the discount; the other is refused, or rolled back by Postgres as the
-    victim of a deadlock (BE-419) -- the suite's client raises what a client
-    of the network gets as a 500."""
+    the discount; the other is refused with a 400.
+
+    Until BE-419 this took "400 or 500", and was right: both bookings held
+    the buyer's KEY SHARE and waited for his FOR UPDATE, and Postgres ended
+    that by rolling one back. The purchase takes the row FOR NO KEY UPDATE
+    now, the KEY SHARE does not stop it, and the loser gets to its check."""
 
     async def go(person: dict, practice_id: UUID) -> int:
-        try:
-            return (await _book(client, person, practice_id)).status_code
-        except DBAPIError as exc:
-            assert "deadlock detected" in str(exc.orig), exc
-            return 500
+        return (await _book(client, person, practice_id)).status_code
 
     buyers = [await _person(client, 10 + n) for n in range(8)]
     for person in buyers:
         pair = [await _practice(client, master) for _ in range(2)]
-        won, lost = sorted(await asyncio.gather(*(go(person, p) for p in pair)))
-        assert won == 201 and lost in (400, 500), (won, lost)
+        assert sorted(await asyncio.gather(*(go(person, p) for p in pair))) == [
+            201, 400,
+        ]
         assert await _paid(person) == [HALF]
     assert await _used() == len(buyers)

@@ -1377,10 +1377,10 @@ async def test_a_purchase_by_the_curator_against_the_refund_of_his_share(
 ) -> None:
     """The refund of U's place on A's practice in B's school holds the
     owners A and B (users, then profiles) when B buys a place on A's other
-    practice. The purchase holds B's users row FOR UPDATE and wants A's
-    profile; had the refund taken the profiles alone, it would hold A's
-    and wait for the KEY SHARE on B's users row that B's returning row
-    needs: 40P01 (payments/service.py lock_ledger_owners)."""
+    practice. The purchase holds B's users row and wants A's profile; while
+    it held the row FOR UPDATE (until BE-419), a refund that took the
+    profiles alone held A's and waited for the KEY SHARE on B's users row
+    that B's returning row needs: 40P01 (payments/service.py lock_ledger_owners)."""
     a, b, u = world["a"], world["b"], world["u"]
     school_b = await _school(b, share=10)
     practice = await _practice(client, a, school_id=school_b)

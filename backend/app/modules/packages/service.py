@@ -30,12 +30,17 @@
 #
 # LOCKS -- the order of payments/purchase.py LOCKS: the buyer's users row,
 # then the package's row FOR UPDATE, then the ledgers' owners. A purchase
-# of a package takes the buyer's row FOR UPDATE (its wallet; and it
+# of a package takes the buyer's row (lock_user_row: its wallet; and it
 # serializes the presses of one person); a session paid holds the buyer
-# FOR UPDATE already (the purchase), the refunds take him with lock_people;
-# an admin's refund of the rest takes him FOR UPDATE, then the package.
-# None of these takes a practice after the buyer: no cycle with the booking,
-# which takes the practice first.
+# already (the purchase), the refunds take him with lock_people; an admin's
+# refund of the rest takes him, then the package.
+# THE PRACTICE BEFORE THE BUYER (BE-419), as the booking takes them: a
+# package's row references the practice it was bought from, and its INSERT
+# takes KEY SHARE on it. Taken there, after the buyer, it closed a cycle with
+# a booking of that practice by the same person, which holds the practice FOR
+# UPDATE and comes to the buyer: 40P01. So the purchase of a package takes
+# that KEY SHARE first of all. Nothing else here takes a practice after the
+# buyer.
 #
 # ONE PACKAGE PER PRESS. The client names a press by its Idempotency-Key,
 # as a top-up does (core/idempotency.py): the same key
@@ -75,6 +80,7 @@ from app.modules.payments.service import record_company_ledger, record_user_ledg
 from app.modules.practices.audience_service import assert_viewer_can_access_practice
 from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.users.models import User
+from app.modules.users.service import lock_user_row
 
 logger = structlog.get_logger()
 
@@ -299,15 +305,17 @@ async def purchase_package(
 
     `sessions` is >= 1 (the schema); its greatest is the instance's
     settings' package_max_sessions, read now."""
-    # populate_existing: the balance checked below and the cache
+    # The practice first, in the strength of the INSERT's FK (module header,
+    # LOCKS). A practice that is not there locks nothing and is refused below.
+    await session.execute(
+        select(Practice.id)
+        .where(Practice.id == practice_id)
+        .with_for_update(key_share=True, read=True)
+    )
+    # Refreshed by lock_user_row: the balance checked below and the cache
     # record_user_ledger recomputes on this object must be the row as it
     # stands under the lock, not an object this session held before.
-    buyer = await session.get(
-        User,
-        user.id,
-        with_for_update=True,
-        populate_existing=True,
-    )
+    buyer = await lock_user_row(session, user.id)
     known = await _of_key(session, user.id, idempotency_key)
     if known is not None:
         if known.practice_id != practice_id or known.sessions_bought != sessions:
@@ -400,9 +408,9 @@ async def refund_remainder(
     )
     if owner is None:
         raise NotFoundError("Package not found", code="package_not_found")
-    # populate_existing: the cached balance is recomputed on this object
+    # Refreshed: the cached balance is recomputed on this object
     # (payments/service.py record_user_ledger) -- read it as it stands.
-    await session.get(User, owner, with_for_update=True, populate_existing=True)
+    await lock_user_row(session, owner)
     package = (
         await session.execute(
             select(SessionPackage)

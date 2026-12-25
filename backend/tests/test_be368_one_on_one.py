@@ -1387,6 +1387,55 @@ async def test_an_accept_against_a_block(
     assert await _balance(w.holder) == 10 * PRICE
 
 
+@pytest.mark.parametrize("act", ["request", "accept"])
+@pytest.mark.parametrize("first", ["booking", "act"])
+async def test_the_persons_own_booking_at_the_same_time(
+    client: AsyncClient,
+    w: _W,
+    monkeypatch: pytest.MonkeyPatch,
+    act: str,
+    first: str,
+) -> None:
+    """BE-419: the request (its hold) and the acceptance (the hold back and
+    the purchase) move the wallet of a person who books another practice at
+    the same moment: both pass, each is paid once."""
+    pid = await _published(client, w)
+    other = await _published(client, w, practice_type="live", title="Other")
+    if act == "accept":
+        request = UUID((await _requested(client, w, pid))["id"])
+        deed = _as(
+            w.master, lambda u, s: one_on_one_module.accept_request(request, u, s)
+        )
+    else:
+        token = await _link(client, w.master, pid)
+        assert (await _open(client, w.holder, token)).status_code == 200
+        deed = _as(
+            w.holder, lambda u, s: one_on_one_module.create_request(UUID(pid), u, s)
+        )
+    booking = _as(
+        w.holder, lambda u, s: bookings_module.create_booking(u, UUID(other), s)
+    )
+    # Each stops with its row referencing the person inserted, his own row
+    # not yet taken by the booking -- or taken by the hold.
+    paused = (
+        (one_on_one_module, "_hold")
+        if (first, act) == ("act", "request")
+        else (bookings_module, "create_purchase_for_booking")
+    )
+    result = await race(
+        monkeypatch,
+        holder=booking if first == "booking" else deed,
+        pause_in=paused,
+        rival=deed if first == "booking" else booking,
+    )
+    assert_no_deadlock(result)
+    assert result.holder.committed, result.holder.error
+    assert result.rival.committed, result.rival.error
+    assert await _balance(w.holder) == 8 * PRICE
+    assert len(await _live_bookings(other)) == 1
+    assert len(await _live_bookings(pid)) == (1 if act == "accept" else 0)
+
+
 # ---------------------------------------------------------------------------
 # The seeds package: a «Личная» of a set names its addressee
 # ---------------------------------------------------------------------------

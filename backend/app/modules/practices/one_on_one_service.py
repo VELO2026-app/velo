@@ -51,8 +51,8 @@
 #   member row in the practice's school (KEY SHARE,
 #   lock_school_member_key_share -- as a booking) -> Practice (FOR UPDATE;
 #   the opening of a link FOR SHARE) -> one_on_one_link ->
-#   one_on_one_request -> Booking (create_booking) -> users (the hold FOR
-#   NO KEY UPDATE, the purchase FOR UPDATE) -> master_profiles.
+#   one_on_one_request -> Booking (create_booking) -> users (FOR NO
+#   KEY UPDATE: the hold and the purchase) -> master_profiles.
 #   The block's own order, and why the link row is where the two meet:
 #   masters/groups_service.py, LOCK ORDER -- the one record of it.
 #
@@ -610,12 +610,11 @@ async def _hold(
     the purchase decides (payments/purchase.py WHO PAYS): a request and a
     booking of one person are decided one after the other. FOR NO KEY
     UPDATE, the strength of the wallet's own writer (record_user_ledger,
-    lock_people): it excludes a purchase's FOR UPDATE and every other
-    balance writer, and lets through the KEY SHARE a block's master_student
-    upsert holds on this row while it waits for this practice
-    (practices/service.py PRACTICE ROW ORDER, "Second cycle"). 400
-    insufficient_balance as a purchase answers -- the client leads to the
-    top-up, as for a booking."""
+    lock_people): it excludes a purchase and every other balance writer, and
+    lets through the KEY SHARE a block's master_student upsert holds on this row
+    while it waits for this practice (practices/service.py PRACTICE ROW ORDER,
+    "Second cycle"). 400 insufficient_balance as a purchase answers -- the
+    client leads to the top-up, as for a booking."""
     if practice.is_free or practice.price_cents <= 0:
         return 0
     buyer = (

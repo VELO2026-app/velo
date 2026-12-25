@@ -92,8 +92,9 @@ async def create_withdrawal(
     # rows below reference his users row (Withdrawal.user_id,
     # master_ledger.user_id: an FK's KEY SHARE). Taken after the profile,
     # that KEY SHARE closed a cycle with a purchase by the same person --
-    # a curator buying a place in his own school holds his row FOR UPDATE
-    # and waits for his profile among the owners (purchase.py LOCKS): 40P01.
+    # a curator buying a place in his own school held his row FOR UPDATE
+    # (until BE-419) and waited for his profile among the owners (purchase.py
+    # LOCKS): 40P01.
     # lock_ledger_owners takes the row, then the profile, as the purchase
     # does; the get below takes the profile again and reads it.
     # populate_existing (BE-362): the row as it stands under the lock, also

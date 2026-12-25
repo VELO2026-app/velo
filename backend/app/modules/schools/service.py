@@ -96,7 +96,8 @@
 # (users/service.py ORDER). The offer's INSERT references the candidate
 # (an FK's KEY SHARE); taken after the profile, it closed a cycle with a
 # purchase by the candidate where he owns a ledger (a curator buying in
-# his own school: his row FOR UPDATE, then his profile). The same row is
+# his own school: his row, FOR UPDATE until BE-419, then his profile). The
+# same row is
 # what serialises the offer with the writers that CREATE a profile --
 # make_master and the self-provision take it FOR NO KEY UPDATE before
 # their INSERT -- where there is no profile row to lock (_lock_master_
@@ -112,7 +113,7 @@
 # users.email, the removal on school_members -- so without a lock both
 # take, a join and a removal landing together each read the other as
 # not-yet-there: a student of a company with no address. The removal holds
-# the row FOR NO KEY UPDATE (lock_user_row); FOR SHARE conflicts with it,
+# the row FOR UPDATE (lock_user_row, for_key); FOR SHARE conflicts with it,
 # so whichever comes second waits for the first to commit and then reads
 # what it committed -- the removal finds the new member row, the join finds
 # no address (both start orders measured, tests/test_be316_company_email.py).
@@ -121,8 +122,8 @@
 # person into two companies at once do not wait for each other: FOR SHARE
 # is compatible with itself. Only that path takes it -- an open school or
 # an existing member takes nothing more than before. Rejected: KEY SHARE,
-# which is compatible with FOR NO KEY UPDATE, so the join would not wait
-# for a removal at all; FOR NO KEY UPDATE in the join, which conflicts with
+# which waits for a FOR UPDATE alone: the check would hang on the strength
+# the removal happens to take; FOR NO KEY UPDATE in the join, which conflicts with
 # itself and would make one person's joins queue behind each other.
 #
 # THE SCHOOL ROW COMES AFTER THE CHILD ROWS A FUNCTION LOCKS OR DELETES, AND

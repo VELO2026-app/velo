@@ -5,8 +5,8 @@
 # Double-entry purchase logic for booking flow.
 #
 # CREATE PURCHASE (called from create_booking + confirm_waitlist):
-#   1. FOR UPDATE on user (balance check, P-07), the object refreshed from
-#      the locked row (populate_existing, BE-362)
+#   1. The buyer's row FOR NO KEY UPDATE (balance check, P-07; lock_user_row,
+#      BE-419), the object refreshed from the locked row (BE-362)
 #   1b. Who pays -- WHO PAYS below: the company, a package of the buyer
 #      (BE-307), or the buyer's wallet.
 #   1c. A first_purchase_only promo that applies: the check of
@@ -31,7 +31,7 @@
 #   7. Link booking.purchase_id.
 #   8. Audit: purchase_created.
 #
-# WHO PAYS -- in this order, under the buyer's row FOR UPDATE:
+# WHO PAYS -- in this order, under the buyer's row (LOCKS):
 #   1. the company (BE-317, company_limits/service.py decide_payer): the
 #      purchase is of 0 to the buyer, without the promo;
 #   2. a package of the buyer (BE-307, packages/service.py pick_package):
@@ -83,8 +83,8 @@
 # would otherwise take the two profiles in opposite orders. A transaction
 # of several refunds takes the owners of all of them before the first
 # (refund.py lock_refund_owners). The buyer's users row comes before the
-# owners: the purchase takes it FOR UPDATE (P-07); the refunds and the late
-# cancel take their buyers' FOR NO KEY UPDATE, sorted (payments/service.py
+# owners: the purchase takes it FOR NO KEY UPDATE (P-07), and the refunds and
+# the late cancel their buyers' the same, sorted (payments/service.py
 # lock_people) -- owners first, a refund closed a cycle with a purchase by
 # the same buyer (BE-353). So does every other row of a person written
 # after the owners, a KEY SHARE of an FK included (BE-357): the completion
@@ -99,11 +99,18 @@
 # they did -- each wrote a row referencing him after his profile -- and
 # they take it before the profile now (BE-357, lock_people).
 #
+# WHY NOT FOR UPDATE (BE-419). The booking is inserted before its purchase,
+# and its FK holds KEY SHARE on the buyer. FOR UPDATE waits for that of every
+# other booking of the buyer: two at once waited for each other (40P01, a
+# 500). FOR NO KEY UPDATE passes them and still excludes itself: the money of
+# one buyer is decided one purchase after the other, each on what the one
+# before it left.
+#
 # THE PACKAGE'S ROW (BE-307) comes after the buyer's and before the owners:
 # a purchase paid by a package takes it FOR UPDATE after the buyer (WHO
 # PAYS), a refund of such a purchase after lock_people of its buyer
 # (refund.py lock_package_of), an admin's refund of the rest after the
-# buyer FOR UPDATE (packages/service.py refund_remainder). It holds the
+# buyer (packages/service.py refund_remainder). It holds the
 # count: two bookings never take its last session twice. Every writer of a
 # package holds its buyer's row first, so the buyer's row alone already
 # serializes them; the package's row is the lock of the count itself, and
@@ -169,6 +176,7 @@ from app.modules.promos.validation import (
 )
 from app.modules.schools.models import School
 from app.modules.users.models import User
+from app.modules.users.service import lock_user_row
 
 logger = structlog.get_logger()
 
@@ -279,17 +287,16 @@ async def create_purchase_for_booking(
             first_purchase_only promo meets another purchase of the buyer.
         ConflictError: If promo usage race condition occurs.
     """
-    # FOR UPDATE on user row -- serialize concurrent purchases (P-07).
-    # populate_existing (BE-362): the balance checked below must be the row
-    # as it stands under the lock. A locking get of an object this session
-    # already holds takes the lock and keeps the attributes as first loaded
-    # -- confirm_waitlist loads the buyer before it calls here -- and a
+    # The buyer's row -- serializes his concurrent purchases (P-07; its
+    # strength -- WHY NOT FOR UPDATE in the header).
+    # Refreshed by lock_user_row (BE-362): the balance checked below must be
+    # the row as it stands under the lock. A locking SELECT of an object this
+    # session already holds keeps the attributes as first loaded --
+    # confirm_waitlist loads the buyer before it calls here -- and a
     # balance another purchase spent in between would pass the check and
     # take the wallet below zero. The session autoflushes before the SELECT,
     # so nothing of the object not yet written is lost to the refresh.
-    user_locked = await session.get(
-        User, user.id, with_for_update=True, populate_existing=True,
-    )
+    user_locked = await lock_user_row(session, user.id)
 
     # WHO PAYS (BE-317, company_limits/service.py) -- under the buyer's row:
     # two bookings of one employee are decided one after the other, and the
@@ -318,24 +325,9 @@ async def create_purchase_for_booking(
     # without a lock; a booking of the same buyer made at the same time was
     # not there to be seen. Under his row it is. This purchase does not exist
     # yet, so any other counts.
-    #
-    # KNOWN CEILING -- the loser of two bookings at once may get a 500.
-    #   1. Mechanics: both bookings are inserted before either takes the
-    #      buyer's row (each holds its KEY SHARE through the foreign key, and
-    #      waits for the other's); Postgres ends the deadlock by rolling one
-    #      back, and it answers 500 instead of the 400 below. One discounted
-    #      booking at most passes either way.
-    #   2. Status: acknowledged by design.
-    #   3. Task: BE-419.
-    #   4. Trigger: 40P01 in the log at the creation of a booking or a
-    #      purchase of one buyer; or BE-419 closed.
-    #   5. Agreed form of the fix: the order of the locks, by BE-419; this
-    #      check stays where it is, and its place needs a test of its own
-    #      then: today the booking's insert already holds the buyer's row, so
-    #      no purchase can appear between a read before the lock and the lock.
-    #   6. Rejected: the buyer's row taken before the booking here. The
-    #      practice is taken before the buyer today; the opposite order makes
-    #      new deadlocks with the cancellations.
+    # After the lock and not before it: two bookings are inserted
+    # side by side and meet here (BE-419) -- what the second reads before
+    # the lock is the time when neither had bought.
     if (
         promo
         and promo.first_purchase_only

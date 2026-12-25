@@ -29,14 +29,15 @@
 # leaves it empty); leaving the school (schools/service.py leave_school)
 # is the way out. A master of a closed school is not its student. The
 # join reads the address under FOR SHARE on the users row, which this
-# module's FOR NO KEY UPDATE excludes -- so a removal and a join landing
+# module's lock excludes in either strength -- so a removal and a join landing
 # together cannot both pass (schools/service.py, LOCK ORDER).
 #
-# EVERY WRITE takes the users row first (users/service.py, ROW LOCK ON
-# users) and decides on the locked row, so two tabs removing the two ways
-# at once cannot both pass the check; telegram_id and email are fields of
-# the comms snapshot, so their writes emit it in the same transaction.
-# argon2 runs BEFORE the lock, never under it.
+# EVERY WRITE takes the users row first (users/service.py, ROW LOCK ON users;
+# FOR UPDATE where telegram_id or email is written) and decides on the locked
+# row, so two tabs removing the two ways at once cannot both pass the check;
+# telegram_id and email are fields of the comms snapshot, so their writes
+# emit it in the same transaction. argon2 runs BEFORE the lock, never under
+# it.
 # =============================================================================
 
 from uuid import UUID, uuid4
@@ -81,8 +82,10 @@ def _last_way_in() -> ConflictError:
     )
 
 
-async def _locked(session: AsyncSession, user: User) -> User:
-    locked = await lock_user_row(session, user.id)
+async def _locked(
+    session: AsyncSession, user: User, *, for_key: bool = False,
+) -> User:
+    locked = await lock_user_row(session, user.id, for_key=for_key)
     if locked is None:  # deleted under a live session -- the auth read it
         raise NotFoundError("User not found", code="user_not_found")
     return locked
@@ -206,7 +209,7 @@ async def remove_email(session: AsyncSession, user: User) -> User:
     The memberships are read under the users row lock: a join into a
     company holds that row FOR SHARE until it commits, so this read sees
     its member row (schools/service.py, LOCK ORDER)."""
-    locked = await _locked(session, user)
+    locked = await _locked(session, user, for_key=True)
     if locked.email is None:
         raise NotFoundError("The account has no address.", code="no_email")
     if locked.telegram_id is None:
@@ -253,7 +256,7 @@ async def link_telegram(
     telegram_taken, nothing said about that account (the person proved the
     Telegram, so its having an account is theirs to know; which one is not
     said)."""
-    locked = await _locked(session, user)
+    locked = await _locked(session, user, for_key=True)
     if locked.telegram_id is not None:
         raise ConflictError(
             "The account already has a Telegram.", code="telegram_set",
@@ -299,7 +302,7 @@ def _telegram_taken() -> ConflictError:
 
 async def unlink_telegram(session: AsyncSession, user: User) -> User:
     """Telegram goes -- only while the address and a password stay."""
-    locked = await _locked(session, user)
+    locked = await _locked(session, user, for_key=True)
     if locked.telegram_id is None:
         raise NotFoundError("The account has no Telegram.", code="no_telegram")
     if locked.email is None or locked.password_hash is None:

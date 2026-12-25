@@ -4,8 +4,8 @@
 # =============================================================================
 # Band 80700-80739 (the BE-362 handoff, telegram_id_bands.py).
 #
-# create_purchase_for_booking takes the buyer's users row FOR UPDATE with
-# session.get. A locking get of an object the session already holds takes
+# create_purchase_for_booking takes the buyer's users row under a lock
+# (lock_user_row). A locking read of an object the session already holds takes
 # the lock and keeps the attributes as first loaded -- unless it asks for
 # populate_existing. confirm_waitlist loads the buyer before it calls the
 # purchase; another purchase committed in between left the old balance on

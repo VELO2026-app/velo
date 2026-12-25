@@ -961,7 +961,8 @@ async def _finalize_practice_core(
     # SHARE) -- before the ledgers' owners finalize_purchases takes. Taken
     # after the master's profile, that KEY SHARE closed a cycle with a
     # purchase by a participant of another practice of the master (the
-    # buyer's row FOR UPDATE, then the profile: purchase.py LOCKS): 40P01.
+    # buyer's row, FOR UPDATE until BE-419, then the profile: purchase.py
+    # LOCKS): 40P01.
     # Exactly the outcomes: a booking deferred to the service's report is not
     # written here. They are the buyers of the purchases completed below.
     # BE-368: the person of a «Личная»'s request still open -- the worker

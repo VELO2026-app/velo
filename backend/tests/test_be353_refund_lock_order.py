@@ -3,7 +3,7 @@
 # =============================================================================
 # Band 80140-80179 (the BE-353 handoff, telegram_id_bands.py).
 #
-# A purchase takes its buyer's users row FOR UPDATE and then the ledgers'
+# A purchase takes its buyer's users row and then the ledgers'
 # owners (payments/purchase.py LOCKS). A refund took the owners -- the
 # master's profile FOR UPDATE -- and then the buyer's row: the wallet
 # (record_user_ledger) and the KEY SHARE of every row referencing the buyer
@@ -361,7 +361,7 @@ async def test_a_refund_and_a_purchase_of_the_same_buyer_do_not_deadlock(
     (after lock_ledger_owners); U buys a place on M's other practice --
     outside any school -- and must wait for U's row, which the refund took
     before the owners. Taken after them, the purchase would hold U's row
-    FOR UPDATE and wait for M's profile while the refund waits for U's row:
+    and wait for M's profile while the refund waits for U's row:
     40P01.
 
     purchase first: the purchase stops holding U's row, before the owners;
@@ -449,7 +449,7 @@ async def test_two_cancels_of_practices_with_buyers_in_common_do_not_deadlock(
 # ---------------------------------------------------------------------------
 # edit_master_profile wrote the name -- an UPDATE of the users row -- after
 # taking the profile FOR UPDATE. A curator buying a place in his own school
-# holds his row FOR UPDATE and waits for his profile (an owner); cancelling
+# holds his row and waits for his profile (an owner); cancelling
 # one, he now holds it FOR NO KEY UPDATE (lock_people) and waits the same:
 # 40P01 either way. The edit takes the row first (users -> master_profiles).
 
@@ -479,9 +479,9 @@ async def test_a_rename_and_the_curators_own_money_do_not_deadlock(
     flush that writes the name -- holding the profile (and, now, the row);
     C buys or cancels and must wait at his row, before the owners.
 
-    money first: the purchase stops holding C's row FOR UPDATE, the refund
-    holding it FOR NO KEY UPDATE, both before the owners; the edit comes
-    and must wait at C's row, before the profile."""
+    money first: the purchase and the refund stop holding C's row, both
+    before the owners; the edit comes and must wait at C's row, before the
+    profile."""
     c, m = world["c"], world["m"]
     school = await _school(c)
     practice = await _practice(client, m, school_id=school)

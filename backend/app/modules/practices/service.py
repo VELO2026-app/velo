@@ -699,8 +699,8 @@ async def _lock_school_master_or_400(
     lock_people): the caller writes a row referencing him after the
     profile -- the practice itself, its FK's KEY SHARE -- and
     a purchase by him of a practice where he owns a
-    ledger (a curator buying in his own school) holds that row FOR UPDATE
-    and waits for his profile: 40P01. users -> master_profiles
+    ledger (a curator buying in his own school) held that row FOR UPDATE
+    (until BE-419) and waited for his profile: 40P01. users -> master_profiles
     (users/service.py ORDER); the member row stays first, as a purchase of
     this school's practice takes it before its buyer.
 

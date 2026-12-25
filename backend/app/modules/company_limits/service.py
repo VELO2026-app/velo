@@ -15,7 +15,7 @@
 # buyer. Both roads of a booking reach it through the one writer of a
 # purchase (payments/purchase.py create_purchase_for_booking: create_booking
 # and waitlist/service.py confirm_waitlist), AFTER the buyer's row is taken
-# FOR UPDATE (P-07): two bookings of one employee are counted one after the
+# under its lock (P-07): two bookings of one employee are counted one after the
 # other, and the second sees the first. Nothing decided is decided again --
 # the owner's 10.12, BE-317 gate:
 #   - a limit set, raised, lowered or removed reaches the bookings made
@@ -180,7 +180,7 @@ async def decide_payer(
     -- its school's id -- or the buyer -- None (module header, THE COMPANY
     PAYS).
 
-    The writer of a purchase calls it under the buyer's row FOR UPDATE, so
+    The writer of a purchase calls it under the lock of the buyer's row, so
     the count it reads is final for this booking (module header); the
     price preview calls it without a lock, to show what a booking would
     cost now.

@@ -4,11 +4,13 @@
 # =============================================================================
 # Band 80220-80259 (the BE-357 handoff, telegram_id_bands.py).
 #
-# A purchase takes its buyer's users row FOR UPDATE and then the profiles of
+# A purchase takes its buyer's users row and then the profiles of
 # the ledgers' owners: the practice's master and its school's curator
 # (payments/purchase.py LOCKS). A writer holding such a profile and THEN
 # taking the buyer's row -- if only by an INSERT referencing him, an FK's
-# KEY SHARE -- closed a cycle with that purchase (40P01). BE-353 turned the
+# KEY SHARE -- closed a cycle with that purchase (40P01) while it held the
+# row FOR UPDATE; since BE-419 it holds it FOR NO KEY UPDATE, and a writer of
+# the row itself is what waits for it there. BE-353 turned the
 # refunds; here the others found by the probe of every writer of a master
 # profile (the BE-357 report):
 #   - a withdrawal: the master's profile, then the Withdrawal and ledger
@@ -276,10 +278,14 @@ async def _curator_buys_in_his_school(client: AsyncClient, world: dict) -> UUID:
     return await _practice(client, world["m"], school_id=school)
 
 
-async def _race(monkeypatch, first: str, writer, writer_pause, purchase) -> object:
+async def _race(
+    monkeypatch, first: str, writer, writer_pause, purchase, *,
+    purchase_pause: str = "before",
+) -> object:
     """writer first: the writer stops at writer_pause holding the profile;
     the purchase comes. purchase first: the purchase stops holding its
-    buyer's row FOR UPDATE, before the owners; the writer comes."""
+    buyer's row, before the owners -- or after them (purchase_pause) -- and
+    the writer comes."""
     if first == "writer":
         return await race(
             monkeypatch,
@@ -292,7 +298,7 @@ async def _race(monkeypatch, first: str, writer, writer_pause, purchase) -> obje
         monkeypatch,
         holder=purchase,
         pause_in=(purchase_module, "lock_ledger_owners"),
-        pause="before",
+        pause=purchase_pause,
         rival=writer,
     )
 
@@ -318,10 +324,17 @@ async def test_a_withdrawal_and_a_purchase_of_the_same_master_do_not_deadlock(
 ) -> None:
     """writer first: the withdrawal stops once it holds C's row and C's
     profile (after lock_ledger_owners); C buys M's place in his school and
-    must wait at his own row. purchase first: the purchase stops holding
-    C's row; the withdrawal comes and must wait at it, before the profile.
-    Profile first, the withdrawal's rows referencing C waited for the
-    purchase while the purchase waited for C's profile: 40P01."""
+    must wait: at his profile. purchase first: the purchase stops holding
+    C's row and C's profile; the withdrawal comes and must wait at the
+    profile.
+
+    The purchase used to stop before the owners, and the withdrawal waited
+    at C's row: right while the purchase held it FOR UPDATE, which no KEY
+    SHARE passes -- profile first, the withdrawal's rows referencing C
+    waited for the purchase while the purchase waited for C's profile:
+    40P01. BE-419 made that lock FOR NO KEY UPDATE: a withdrawal takes only
+    a KEY SHARE of the row and passes it; the profile is where the two
+    meet."""
     c = world["c"]
     practice = await _curator_buys_in_his_school(client, world)
     async with get_session_factory()() as s:
@@ -349,6 +362,7 @@ async def test_a_withdrawal_and_a_purchase_of_the_same_master_do_not_deadlock(
         withdraw,
         (withdrawals_module, "lock_ledger_owners"),
         _buy(c, practice),
+        purchase_pause="after",
     )
     _assert_both_committed(result)
     assert await _statuses(practice, c) == [BookingStatus.CONFIRMED.value]

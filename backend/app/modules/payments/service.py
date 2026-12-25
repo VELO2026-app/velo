@@ -87,7 +87,7 @@ async def record_user_ledger(
     # Recalculate cached balance with row lock (P-07). FOR NO KEY UPDATE,
     # not FOR UPDATE (§0 §8: the strength follows what is written, and
     # balance_cents is not a key column). It still excludes every other
-    # balance writer (NKU x NKU, NKU x purchase's FOR UPDATE), but no longer
+    # balance writer (NKU x NKU, the purchase's among them), but not
     # the KEY SHARE an FK check takes -- which closed a cycle with
     # block_student (its master_student upsert holds KEY SHARE on the
     # student's row while it waits for a practice a refunding cancellation
@@ -320,14 +320,16 @@ async def lock_ledger_owners(
 
     WHY THE USERS ROWS FIRST. Each ledger row's INSERT takes KEY SHARE on
     its owner's users row (and its counterparty's) through the FK, and a
-    purchase holds its buyer's users row FOR UPDATE (purchase.py, P-07)
-    while it waits for the master's profile. Were the profiles taken first,
-    a refund holding master M's profile and waiting for the KEY SHARE on
-    curator C's users row (C's row returning the school's share) would face
-    a purchase BY C of M's other practice holding C's row and waiting for
-    M's profile. Users before profiles is the order users/service.py writes
-    down (ORDER: users -> master_profiles); the KEY SHARE taken here early
-    is the one the writes would take anyway.
+    purchase holds its buyer's users row (purchase.py, P-07) while it waits
+    for the master's profile. While that row was held FOR UPDATE, a refund that
+    took the profiles first held master M's profile and waited for the KEY SHARE
+    on curator C's users row (C's row returning the school's share), against a
+    purchase BY C of M's other practice holding C's row and waiting for M's
+    profile. The purchase's lock lets a KEY SHARE pass now (BE-419); the order
+    stands, for a FOR UPDATE of the row (users/service.py, THE KEY COLUMNS)
+    waits for one. Users before profiles is the order users/service.py writes
+    down (ORDER: users -> master_profiles); the KEY SHARE taken here early is
+    the one the writes would take anyway.
 
     A missing profile locks nothing here; the write that needs it refuses
     as it always did (CRITICAL-3).
@@ -353,14 +355,15 @@ async def lock_people(
     or reference, FOR NO KEY UPDATE, in the order of user_id, BEFORE any
     master_profiles row it takes -- users -> master_profiles (users/
     service.py ORDER), the order a purchase takes its buyer and the
-    ledgers' owners (purchase.py LOCKS: the buyer FOR UPDATE, then the
+    ledgers' owners (purchase.py LOCKS: the buyer, then the
     owners) (BE-353, BE-357).
 
-    WHY. A purchase holds the buyer's row FOR UPDATE and waits for the
-    profiles of the practice's master and of its school's curator. A writer
-    holding one of those profiles and then wanting the buyer's row -- the
-    wallet (record_user_ledger, FOR NO KEY UPDATE), or the KEY SHARE every
-    INSERT referencing him takes through its FK -- closed the cycle (40P01).
+    WHY. A purchase holds the buyer's row and waits for the profiles of
+    the practice's master and of its school's curator. A writer holding one
+    of those profiles and then wanting the buyer's row -- the wallet
+    (record_user_ledger, FOR NO KEY UPDATE) -- closed the cycle (40P01); so
+    did the KEY SHARE every INSERT referencing him takes through its FK,
+    while the purchase took the row FOR UPDATE (until BE-419).
     The callers: a refund (its buyer -- the "Возврат" row's counterparty,
     the wallet, the diary rows its caller projects); the completion of a
     practice (its participants -- the diary rows; bookings/service.py

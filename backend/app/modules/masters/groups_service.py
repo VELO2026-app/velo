@@ -54,8 +54,8 @@
 #   the same person meet here as a join and a block do; the row is made if
 #   the master has none yet (as the block makes it). The block takes it
 #   FIRST of all (BE-368): before the pair's row, whose upsert holds KEY
-#   SHARE on the student's users row -- an acceptance waiting on it would
-#   want that row FOR UPDATE (its purchase) and close a cycle. A writer of
+#   SHARE on the student's users row -- an acceptance this waited for wanted
+#   that row FOR UPDATE (its purchase, until BE-419) and closed a cycle. A writer of
 #   master_student_join by another way finds its own meeting point with
 #   block_student; this row does not cover it.
 #
@@ -1263,8 +1263,9 @@ async def block_student(
     # block then sees it (the join below, the request's practice in the
     # lock set); one that comes after waits here and then reads the block.
     # Before the pair's row (BE-368): that row's upsert takes KEY SHARE on
-    # the student's users row, which a waiting acceptance's purchase needs
-    # FOR UPDATE -- held while this waited, it closed a cycle (40P01).
+    # the student's users row, which a waiting acceptance's purchase took
+    # FOR UPDATE until BE-419 -- held while this waited, it closed a cycle
+    # (40P01).
     await _lock_student_invite_of(master_id, session)
     # The pair's row -- see LOCK ORDER in the module header.
     # A repeat block overwrites blocked_at, as it always has.

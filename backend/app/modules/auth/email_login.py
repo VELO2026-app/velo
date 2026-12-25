@@ -648,7 +648,7 @@ async def verify_complete(
     verified_at = _proved(answer, flow, "verify")
     await _drop_flow(token)
 
-    locked = await lock_user_row(session, user.id)
+    locked = await lock_user_row(session, user.id, for_key=True)
     if locked is None:
         raise _expired()
     previous = locked.email
