@@ -15,8 +15,8 @@
 #   4. IntegrityError -> savepoint rollback + 409 (P-05, FIX 2.1)
 #
 # LEAVE/DECLINE FLOW:
-#   1. FOR UPDATE on waitlist entry (P-12)
-#   2. Owner check (P-08: 404 not 403)
+#   1. Owner check (P-08: 404 not 403)
+#   2. FOR UPDATE on practice, then on waitlist entry (P-12, BE-116)
 #   3. waiting -> left; notified -> declined
 #   4. If declined (was notified): process_waitlist -> notify next
 #
@@ -267,8 +267,24 @@ async def leave_waitlist(
     - waiting -> left
     - notified -> declined (triggers process_waitlist for next user)
 
-    Uses FOR UPDATE (P-12).
+    The entry's practice first, then the entry FOR UPDATE (P-12), as
+    confirm_waitlist (BE-116): declining takes two rows of the queue, his own
+    and the next one, and a cancellation of the practice updates the whole
+    queue in an order of its own -- without the practice between them, each
+    held the row the other wanted (40P01). The peek asks for his own entry:
+    a stranger is refused holding nothing.
     """
+    practice_id = await session.scalar(
+        select(Waitlist.practice_id).where(
+            Waitlist.id == waitlist_id, Waitlist.user_id == user.id,
+        )
+    )
+    # P-08: 404 not 403 for non-owner.
+    if practice_id is None:
+        raise NotFoundError("Waitlist entry not found")
+    await session.execute(
+        select(Practice.id).where(Practice.id == practice_id).with_for_update()
+    )
     stmt = (
         select(Waitlist)
         .where(Waitlist.id == waitlist_id)
@@ -278,10 +294,6 @@ async def leave_waitlist(
     entry = result.scalar_one_or_none()
 
     if not entry:
-        raise NotFoundError("Waitlist entry not found")
-
-    # P-08: 404 not 403 for non-owner.
-    if entry.user_id != user.id:
         raise NotFoundError("Waitlist entry not found")
 
     was_notified = entry.status == WaitlistStatus.NOTIFIED.value

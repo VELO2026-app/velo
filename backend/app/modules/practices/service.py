@@ -92,7 +92,8 @@
 #     delete_school (schools/service.py): the school's
 #       practices, before its UPDATE of them;
 #     block_student (masters/groups_service.py): the student's future
-#       practices of the master (BE-99, already in this form).
+#       practices of the master (BE-99, already in this form), those of his
+#       queue entries and open requests included (BE-111, BE-368).
 #     block_school_member (schools/service.py,
 #       _close_school_practices_to, BE-79): the school's practices where the
 #       blocked person has a future booking or a queue entry, and his own
@@ -114,7 +115,7 @@
 #   conflict with KEY SHARE (BE-64 follow-up, O2).
 #
 #   What comes after the practice rows stays as recorded elsewhere:
-#   practice -> school (schools/service.py, header) and
+#   practice -> the rows of a refund -> school (schools/service.py, header) and
 #   practice -> booking (masters/groups_service.py, header).
 #
 # DELETE vs CANCEL:

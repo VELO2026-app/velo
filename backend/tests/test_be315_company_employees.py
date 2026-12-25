@@ -1240,7 +1240,13 @@ async def test_an_exclusion_racing_the_opening_of_the_company(
 ) -> None:
     """The opening holds the school FOR UPDATE; an exclusion either commits
     before it or finds the school open under _lock_company and refuses,
-    rolled back whole."""
+    rolled back whole.
+
+    exclude first: the exclusion stops holding the school. It used to stop
+    before the practices, and the opening waited there: right while the block
+    row was inserted beside the DELETE and its FK held KEY SHARE on the
+    school from then on. BE-116 moved that INSERT after _lock_company, and
+    until that lock an opening passes -- the other half of this test."""
 
     async def opening(session: AsyncSession) -> None:
         await set_school_closed(
@@ -1254,8 +1260,8 @@ async def test_an_exclusion_racing_the_opening_of_the_company(
         result = await race(
             monkeypatch,
             holder=_as_admin_exclude(world, world["u"]),
-            pause_in=(schools_module, "_close_school_practices_to"),
-            pause="before",
+            pause_in=(schools_module, "_lock_company"),
+            pause="after",
             rival=opening,
         )
         assert_no_deadlock(result)

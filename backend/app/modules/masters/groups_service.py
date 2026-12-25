@@ -21,7 +21,7 @@
 #   only of the writers below)
 #     -> master_student (the (master, student) row)
 #     -> Practice (by id) -> Booking -> users (the student's row)
-#     -> master_profiles
+#     -> master_profiles; a Waitlist row only under its Practice (BE-111)
 #
 #   master_student is taken by an upsert (_take_master_student), never by
 #   read-then-insert: two writers of the same pair meet on the unique index
@@ -1320,6 +1320,40 @@ async def block_student(
         Booking.status == BookingStatus.CONFIRMED.value,
         Practice.scheduled_at > now,
     )
+    # BE-111: the practices of the student's places in the queue join it too,
+    # and the entries are taken only under them (below) -- as every other
+    # writer of a waitlist row does. Taken without its practice, an entry
+    # closed a cycle with its own confirmation, which holds the practice and
+    # the entry and comes to the student's row this block holds by then:
+    # 40P01. The bookings are read after that wait, so a place confirmed
+    # first is a booking this block cancels.
+    #
+    # KNOWN CEILING -- a practice the peek did not see:
+    #   1. Mechanics: the practices are read without a lock and then taken in
+    #      one statement. A booking or a place in the queue the student gets
+    #      on ANOTHER practice of this master between the two -- his request
+    #      passed the block check before this block committed -- is on a
+    #      practice outside the set, and outlives the block.
+    #   2. Status: acknowledged by design.
+    #   3. Task: none. BE-443 merges this procedure with
+    #      schools/service.py _close_school_practices_to, and the window is
+    #      not in the copy: the school's block has none, for a booking in a
+    #      school takes the member row the block deletes; a booking with a
+    #      master takes no row of the pair.
+    #   4. Trigger: a blocked student with a live future booking or an active
+    #      queue entry on this master's practice, created before blocked_at.
+    #   5. Agreed fix form: one row of the pair (master, student) that a
+    #      booking and a queue entry take too, as the member row is taken in
+    #      a school (practices/audience_service.py
+    #      lock_school_member_key_share).
+    #   6. Rejected: that lock now -- one more row on every booking for this
+    #      window; and taking the missed practice after the statement --
+    #      PRACTICE ROW ORDER (practices/service.py) forbids it, 40P01.
+    queue_filters = (
+        Practice.master_id == master_id,
+        Waitlist.user_id == student_user_id,
+        Waitlist.status.in_(ACTIVE_STATUSES),
+    )
     # BE-368: the practices of the student's open requests to this master's
     # «Личная» join the same id-ordered lock -- a request is declined under
     # its practice, as a booking is cancelled under it.
@@ -1338,6 +1372,15 @@ async def block_student(
                     .join(Practice, Booking.practice_id == Practice.id)
                     .where(*filters)
                     .distinct()
+                )
+            ).scalars().all()
+        )
+        | set(
+            (
+                await session.execute(
+                    select(Waitlist.practice_id)
+                    .join(Practice, Waitlist.practice_id == Practice.id)
+                    .where(*queue_filters)
                 )
             ).scalars().all()
         )
@@ -1444,16 +1487,13 @@ async def block_student(
     # either. REMOVED is REJOINABLE (waitlist/models.py) so this student
     # can join this same practice's queue again, fresh, if later unblocked
     # -- see unblock_student's own docstring for why that queue spot is
-    # NOT restored automatically.
+    # NOT restored automatically. Only on the practices held (BE-111).
     waitlist_rows = (
         await session.execute(
             select(Waitlist)
             .join(Practice, Waitlist.practice_id == Practice.id)
-            .where(
-                Practice.master_id == master_id,
-                Waitlist.user_id == student_user_id,
-                Waitlist.status.in_(ACTIVE_STATUSES),
-            )
+            .where(Waitlist.practice_id.in_(practice_ids), *queue_filters)
+            .order_by(Waitlist.id)
             .with_for_update(of=Waitlist)
         )
     ).scalars().all()

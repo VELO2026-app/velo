@@ -31,7 +31,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.modules.bookings.service as bookings_module
@@ -1385,6 +1386,43 @@ async def test_an_accept_against_a_block(
     assert result.rival.committed, result.rival.error
     assert await _live_bookings(pid) == []
     assert await _balance(w.holder) == 10 * PRICE
+
+
+async def test_a_cancellation_holds_the_requester_before_the_school(
+    client: AsyncClient,
+    w: _W,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """BE-116: the hold of an open request goes back after the refunds, so
+    its person's users row is taken with the rows of the money -- before the
+    curator's cancellation comes to the school. A «Личная» of one request
+    has no booking to take him with."""
+    pid = await _published(client, w, school_id=str(w.school))
+    await _requested(client, w, pid, w.school_student)
+
+    async def probe(_session: AsyncSession) -> bool:
+        async with get_session_factory()() as s:
+            try:
+                await s.execute(
+                    text("SELECT 1 FROM users WHERE id = :id FOR UPDATE NOWAIT"),
+                    {"id": w.school_student["id"]},
+                )
+            except DBAPIError as exc:
+                assert "could not obtain lock" in str(exc.orig), exc
+                return False
+            finally:
+                await s.rollback()
+        return True
+
+    result = await race(
+        monkeypatch,
+        holder=_as(w.curator, lambda u, s: cancel_practice(UUID(pid), u, s)),
+        pause_in=(school_service, "_lock_school_as_owner"),
+        rival=probe,
+    )
+    assert result.holder.committed, result.holder.error
+    assert result.rival.result is False
+    assert await _balance(w.school_student) == 10 * PRICE
 
 
 @pytest.mark.parametrize("act", ["request", "accept"])

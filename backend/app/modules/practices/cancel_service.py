@@ -62,8 +62,9 @@ async def _cancel_one(
     Runs the full refund flow for ONE occurrence: collect booked users, refund
     all active bookings (+ clear waitlist), flip status to cancelled, audit, and
     project the diary "cancelled" event. The CALLER must have locked the row
-    (FOR UPDATE), verified ownership, and confirmed the status is cancellable --
-    this core does not re-check. Returns the number of refunded bookings.
+    (FOR UPDATE), verified ownership, confirmed the status is cancellable and
+    taken the rows of the money (_lock_money_of) -- this core does not
+    re-check. Returns the number of refunded bookings.
 
     occurred_at is the diary timestamp for the projected "cancelled" event. A
     scope cancellation spanning several occurrences passes ONE shared instant so
@@ -150,21 +151,14 @@ async def _cancel_one(
         if uid not in set(affected_user_ids)
     ]
 
-    # BE-368: a «Личная»'s open request ends with the practice -- its
-    # person's users row is taken with the refunded buyers', in one sorted
-    # lock_people, before refund_all_bookings_for_practice takes the
-    # owners' profiles: the hold goes back to that wallet after them
-    # (one_on_one_service.end_open_requests, below).
+    # BE-368: a «Личная»'s open request ends with the practice, after the
+    # refunds (one_on_one_service.end_open_requests, below); its person's
+    # users row is held already (_lock_money_of).
     from app.modules.practices import one_on_one_service
     requester_id = await one_on_one_service.open_requester_id(practice, session)
-    if requester_id is not None:
-        from app.modules.payments.service import lock_people
-        await lock_people(
-            user_ids={requester_id, *(uid for _bid, uid in reminder_rows)},
-            session=session,
-        )
 
-    # Refund all active bookings + clear waitlist.
+    # Refund all active bookings + clear waitlist. The rows it takes are held
+    # (_lock_money_of).
     refunded_count = await refund_all_bookings_for_practice(
         practice=practice,
         session=session,
@@ -589,6 +583,61 @@ async def _primary_and_later(
     return primary, later
 
 
+async def _lock_money_of(
+    occurrences: list[Practice], session: AsyncSession,
+) -> None:
+    """Take every row the refunds of this action write, once for all its
+    occurrences: their live bookings, the buyers with the people of open
+    requests to a «Личная», the packages, the ledgers' owners
+    (payments/purchase.py LOCKS) -- after the practices and BEFORE THE
+    SCHOOL (BE-116).
+
+    BEFORE THE SCHOOL: whoever creates, publishes or offers for a master
+    holds his profile and comes to the school (schools/service.py header,
+    member -> master profile -> ... -> school). Cancelling as the curator
+    with the school first and the profile in the refund met him the other
+    way round: 40P01.
+
+    THE BUYERS WITH THEM, not the profiles alone: a buyer who books another
+    practice of this master holds his own row and waits for the profile.
+
+    ONCE, not occurrence by occurrence: the second occurrence's buyers would
+    be taken after the profile the first one's refund took -- the same cycle
+    with a booking by one of them, whoever cancels.
+    """
+    from app.modules.payments.refund import lock_refund_owners
+    from app.modules.payments.service import lock_people
+    from app.modules.practices.one_on_one_service import open_requester_id
+
+    bookings = list(
+        await session.scalars(
+            select(Booking)
+            .where(
+                Booking.practice_id.in_([p.id for p in occurrences]),
+                Booking.status.in_({
+                    BookingStatus.PENDING.value,
+                    BookingStatus.CONFIRMED.value,
+                }),
+            )
+            .order_by(Booking.practice_id, Booking.id)
+            .with_for_update()
+        )
+    )
+    requesters = {
+        user_id for p in occurrences
+        if (user_id := await open_requester_id(p, session)) is not None
+    }
+    if requesters:
+        # In one sorted statement with the buyers: lock_refund_owners takes
+        # nobody when no booking is refunded, and would come second here.
+        await lock_people(
+            user_ids=requesters | {b.user_id for b in bookings}, session=session,
+        )
+    await lock_refund_owners(
+        bookings=bookings, practices=occurrences, session=session,
+    )
+
+
 async def cancel_practice(
     practice_id: UUID,
     user: User,
@@ -675,15 +724,18 @@ async def cancel_practice(
     )
     primary, siblings = await _primary_and_later(practice_id, locked)
 
-    # The school comes AFTER every practice row (practice -> school,
-    # schools/service.py header).
+    occurrences = [primary, *siblings]
+    await _lock_money_of(occurrences, session)
+
+    # The school comes AFTER every practice row and after the owners of the
+    # money (schools/service.py header).
     # BE-74 (the BE-59 finding, carried here): OWNERSHIP RE-CHECKED UNDER
     # THE SCHOOL LOCK before anything is written. curated_group_id_for_
     # practice is a read, and the school can change hands between it and
     # this point -- a former curator mid-handover would then cancel a
     # practice of the new owner's school, refund its participants and write
     # into its journal. The school is taken once, at this strength, after
-    # every practice row and before the journal rows _cancel_one inserts.
+    # the rows above and before the journal rows _cancel_one inserts.
     # A refusal here has written nothing; the 404 is the stranger's, for
     # P-08's reason.
     if curated_school_id is not None:
@@ -695,14 +747,14 @@ async def cancel_practice(
     # before the first of them is cancelled.
     if not as_admin:
         await check_late_changes(
-            [Change(occurrence) for occurrence in (primary, *siblings)],
+            [Change(occurrence) for occurrence in occurrences],
             user, late_change, session,
         )
 
     # W-3: one shared instant for every occurrence this action cancels, so the
     # diary cards line up rather than drifting by microseconds.
     cancel_ts = datetime.now(UTC)
-    for occurrence in (primary, *siblings):
+    for occurrence in occurrences:
         await _cancel_one(
             occurrence,
             user,

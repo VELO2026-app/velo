@@ -82,7 +82,9 @@
 # caller holds: two of them where A curates B's school and B curates A's
 # would otherwise take the two profiles in opposite orders. A transaction
 # of several refunds takes the owners of all of them before the first
-# (refund.py lock_refund_owners). The buyer's users row comes before the
+# (refund.py lock_refund_owners) -- a cancellation of several occurrences
+# those of every occurrence, and before the school (BE-116,
+# practices/cancel_service.py _lock_money_of). The buyer's users row comes before the
 # owners: the purchase takes it FOR NO KEY UPDATE (P-07), and the refunds and
 # the late cancel their buyers' the same, sorted (payments/service.py
 # lock_people) -- owners first, a refund closed a cycle with a purchase by

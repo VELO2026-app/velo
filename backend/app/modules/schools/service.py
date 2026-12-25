@@ -29,10 +29,11 @@
 # THE SCHOOL BLOCK REACHES BELOW THE PRACTICE (BE-79 (1b),
 # _close_school_practices_to): after the offer it takes the practices it
 # touches in one statement by id, then the person's bookings and queue
-# entries on them, and the refunds then lock each booked practice's
-# MASTER PROFILE FOR UPDATE (payments/service.py::record_master_ledger) --
-# master profile AFTER practice, the one writer here that takes it on that
-# side. It closes no cycle with the writers that take the profile before a
+# entries on them, and then each booked practice's MASTER PROFILE FOR
+# UPDATE (payments/refund.py::lock_refund_owners) -- master profile AFTER
+# practice, the one writer here that takes it on that side; the cancellation
+# of a practice (practices/cancel_service.py, below) is the other, outside
+# this module. It closes no cycle with the writers that take the profile before a
 # practice (FOR SHARE: a curator publishing a master's draft, creating for
 # a master, offering mastership): to wait on such a writer while holding a
 # practice it wants, the block would have to hold that writer's practice
@@ -53,7 +54,12 @@
 # and cancel_practice (practices/) hold it FOR UPDATE and then write a
 # journal row -- KEY SHARE on the school -- or, cancelling as the curator,
 # lock the school as its owner (_lock_school_as_owner) before writing
-# anything. A writer of SEVERAL practices takes them all before the school,
+# anything. That cancellation refunds, and takes every row of the money
+# BEFORE the school: practice -> booking -> users -> master profile ->
+# school (BE-116, _lock_money_of), as the block above does. The profile
+# after the school closed a cycle with every writer that takes it on the way
+# to the school -- creating or publishing for a master, offering mastership:
+# 40P01. A writer of SEVERAL practices takes them all before the school,
 # in the one order recorded in practices/service.py (PRACTICE ROW ORDER):
 # the series cancellation, update_practice changing a series root's
 # audience (the root and its children, before the school) and this
@@ -1128,7 +1134,9 @@ async def delete_school(
     order, makes this function wait for the taker instead. The FK cascade
     still stands behind it, for rows a concurrent join or event inserted
     after the explicit deletes ran; those writers lock the school last, so
-    nothing they hold is something this function is waiting for.
+    nothing they hold is something this function is waiting for. The block
+    rows are among them since BE-116: an unblock deletes its row and then
+    comes to the school, and the cascade met it there.
 
     BE-74: THE SCHOOL'S PRACTICES LOSE THEIR OWNER, BY HAND, BEFORE THE
     SCHOOL. They are not the school's children to delete -- a practice is its
@@ -1164,6 +1172,7 @@ async def delete_school(
         SchoolTransfer,
         SchoolMasterOffer,
         SchoolInvite,
+        SchoolBlock,
     ):
         await session.execute(delete(child).where(child.school_id == school.id))
     # The school's practices are LOCKED FIRST, in one statement by id
@@ -1566,16 +1575,14 @@ async def _close_school_practices_to(
     refund (refund_booking, cancelled_by_master=True: an unconditional
     100%), the reminders, the registration with the service, the participant count, the
     waitlist entry set to REMOVED and the queue moved on for a held spot --
-    with three differences, each a gate ruling:
+    with three points of its own, each a gate ruling:
 
       - the scope is the SCHOOL's practices (practices.school_id),
         not one master's; only FUTURE bookings, the past stays history
         (B6); CONFIRMED and PENDING (B3);
-      - THE PRACTICES OF THE QUEUE ARE TAKEN TOO (R1). block_student locks
-        waitlist rows on practices it does not hold; every other writer of
-        a waitlist row (join, confirm, leave, process_waitlist under a
-        cancellation) holds the row's practice first. Here the queue's
-        practices go into the one statement with the bookings' ones;
+      - THE PRACTICES OF THE QUEUE ARE TAKEN TOO (R1), in the one statement
+        with the bookings' ones: every writer of a waitlist row holds the
+        row's practice first (block_student too, since BE-111);
       - THE BLOCKED PERSON'S OWN PRACTICES IN THE SCHOOL ARE TAKEN TOO (K3)
         and left untouched: every one he could still write -- anything but
         'deleted', which is what update_practice refuses. update_practice
@@ -1813,14 +1820,13 @@ async def block_school_member(
     LOCK ORDER (module header): member (the DELETE) -> transfer -> master
     offer -> practices (one statement, by id) -> bookings -> queue entries
     -> master profiles (the refunds) -> school (the owner re-check, then the
-    journal's KEY SHARE). A booking or a queue entry racing this block
-    took the member row FOR KEY SHARE first (K2,
+    KEY SHARE of the block row and the journal). A booking or a queue entry
+    racing this block took the member row FOR KEY SHARE first (K2,
     practices/audience_service.py::lock_school_member_key_share), so the
-    DELETE here and that creation serialise. The
-    block row is new; nothing else writes it but unblock, which takes it
-    first and the member row after -- the two never wait on each other's
-    rows in opposite orders, because a block row and a member row of one
-    person never both exist.
+    DELETE here and that creation serialise. The block row is new; nothing
+    else writes it but unblock, which takes it first and the member row
+    after -- the two never wait on each other's rows in opposite orders,
+    because a block row and a member row of one person never both exist.
     """
     school = await _get_school_or_404(curator_user_id, school_id, session)
 
@@ -1851,10 +1857,10 @@ async def _block_member_core(
     missing: Callable[[], VeloError],
     kind: str | None = None,
 ) -> bool:
-    """The school block (BE-79) after the caller's door: the swap of the
-    member row for a block row, the transfer and the offer gone, the
-    school's practices closed to the person, the school re-locked, the
-    journal and the notification. True when it blocked; False when the
+    """The school block (BE-79) after the caller's door: the member row
+    deleted, the transfer and the offer gone, the school's practices closed to
+    the person, the school re-locked, the block row in the member row's
+    place, the journal and the notification. True when it blocked; False when the
     person was already blocked (as a member of `kind`, if given) and
     nothing was written; `missing` raised for a person who is neither.
 
@@ -1890,17 +1896,6 @@ async def _block_member_core(
             return False
         raise missing()
 
-    session.add(
-        SchoolBlock(
-            school_id=school.id,
-            user_id=user_id,
-            kind=removed.kind,
-            joined_at=removed.joined_at,
-            blocked_by_user_id=actor.id,
-        )
-    )
-    await session.flush()
-
     transfer_cancelled = await _drop_pending_transfer_for(
         school.id, user_id, session,
     )
@@ -1924,6 +1919,20 @@ async def _block_member_core(
     if transfer_cancelled:
         data["transfer_cancelled"] = True
     await relock()
+    # The block row HERE, after the school and not beside the DELETE (BE-116,
+    # module header: the school is taken once, before the first row that
+    # references it). Nobody misses it in between: whoever asks whether this
+    # person is blocked reads committed rows.
+    session.add(
+        SchoolBlock(
+            school_id=school.id,
+            user_id=user_id,
+            kind=removed.kind,
+            joined_at=removed.joined_at,
+            blocked_by_user_id=actor.id,
+        )
+    )
+    await session.flush()
     journal = _record_school_event(
         school.id, actor, SchoolEventKind.MEMBER_BLOCKED, session,
         data=data,
@@ -1988,8 +1997,8 @@ async def _unblock_member_core(
     relock: Callable[[], Awaitable[None]],
     kind: str | None = None,
 ) -> bool:
-    """Lifting a block after the caller's door: the block row swapped back
-    for the member row as it was, the school re-locked, the journal and the
+    """Lifting a block after the caller's door: the block row deleted, the
+    school re-locked, the member row back as it was, the journal and the
     notification. False -- nothing written -- when the person is not
     blocked here (as a member of `kind`, if given).
 
@@ -2014,6 +2023,9 @@ async def _unblock_member_core(
     if lifted is None:
         return False
 
+    # The school BEFORE the member row that references it (BE-116, module
+    # header).
+    await relock()
     session.add(
         SchoolMember(
             school_id=school.id,
@@ -2024,7 +2036,6 @@ async def _unblock_member_core(
     )
     await session.flush()
 
-    await relock()
     journal = _record_school_event(
         school.id, actor, SchoolEventKind.MEMBER_UNBLOCKED, session,
         data={
