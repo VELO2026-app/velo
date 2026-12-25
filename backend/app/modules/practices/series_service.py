@@ -15,13 +15,14 @@ from zoneinfo import ZoneInfo
 
 import structlog
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events.reminders import (
     PUBLISHED_ACT,
     schedule_master_practice_reminder,
 )
-from app.core.exceptions import BadRequestError
+from app.core.exceptions import BadRequestError, ConflictError
 from app.core.instance_settings import read_instance_settings
 from app.modules.practices.models import (
     AudienceKind,
@@ -29,6 +30,7 @@ from app.modules.practices.models import (
     PracticeAudienceGroup,
     PracticeStatus,
     PracticeType,
+    is_slot_taken,
 )
 from app.modules.stream.meetings import want_meeting
 
@@ -193,6 +195,11 @@ async def generate_series_occurrences(
     is a one-way transition). Children are added to the session; the router's
     flush + refresh of the root persists them.
 
+    Raises ConflictError (series_slot_taken, BE-424): a session of the series
+    falls on another living practice of the master with the same title. The
+    whole publication is refused -- a series that skipped the session would
+    be shorter than the one the master asked for, without a word.
+
     Returns the number of children created.
     """
     spec = (root.data or {}).get("recurrence")
@@ -282,7 +289,16 @@ async def generate_series_occurrences(
     for start_utc in starts:
         child = _build_child_occurrence(root, start_utc)
         session.add(child)
-        await session.flush()
+        try:
+            await session.flush()
+        except IntegrityError as exc:
+            if is_slot_taken(exc):
+                raise ConflictError(
+                    "The master already has a practice with this title at "
+                    f"{start_utc.isoformat()}, where the series has a session",
+                    code="series_slot_taken",
+                ) from None
+            raise
         children.append(child)
         for group_id in root_group_ids:
             session.add(
