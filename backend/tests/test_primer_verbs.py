@@ -296,6 +296,24 @@ def test_the_profile_is_named_or_the_run_stands_alone(argv: list[str]) -> None:
 
 
 @pytest.mark.parametrize(
+    "resets", [["--reset"], ["--reset-only"], ["--reset", "--reset-only"]]
+)
+def test_a_dry_run_never_comes_with_a_reset(
+    resets: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """BE-429: `--profile X --reset --dry-run` deleted, committed and then
+    printed "nothing is written". Pair: each of the two alone parses."""
+    one = ["--dir", "d", "--profile", "demo"]
+    with pytest.raises(SystemExit) as refused:
+        seed._parse_args([*one, *resets, "--dry-run"])
+    assert refused.value.code == 2
+    assert "--dry-run writes nothing" in capsys.readouterr().err
+    assert seed._parse_args([*one, *resets]).reset is True
+    dry = seed._parse_args([*one, "--dry-run"])
+    assert (dry.dry_run, dry.reset, dry.reset_only) == (True, False, False)
+
+
+@pytest.mark.parametrize(
     "argv",
     [["--profile", "demo"], ["--reset-all"], ["--list"]],
 )

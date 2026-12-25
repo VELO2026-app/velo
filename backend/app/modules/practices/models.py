@@ -38,6 +38,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -121,6 +122,25 @@ class AudienceKind(enum.StrEnum):
     ADDRESSEE = "addressee"
 
 
+# BE-424: a practice holds its slot -- (master, title, start, recurrence) --
+# while it is still to come or running; one that was cancelled, completed or
+# deleted gives it back. The ONE list: the unique index below and the search
+# for a repeat (practices/service.py _find_duplicate_practice) read it, and
+# the index in the base is built by the same words (migration be424a1b2c3d).
+SLOT_HOLDING_STATUSES = (
+    PracticeStatus.DRAFT.value,
+    PracticeStatus.SCHEDULED.value,
+    PracticeStatus.LIVE.value,
+)
+SLOT_INDEX = "uq_practice_master_title_scheduled_recurrence"
+
+
+def is_slot_taken(exc: IntegrityError) -> bool:
+    """The write failed because another practice holds the slot -- this
+    index and no other constraint of the table."""
+    return SLOT_INDEX in str(exc.orig)
+
+
 class Practice(JSONBMixin, UUIDMixin, TimestampMixin, Base):
     """A wellness practice session created by a verified master.
 
@@ -139,13 +159,17 @@ class Practice(JSONBMixin, UUIDMixin, TimestampMixin, Base):
     # exempt every non-recurring practice from this guard otherwise.
     __table_args__ = (
         Index(
-            "uq_practice_master_title_scheduled_recurrence",
+            SLOT_INDEX,
             "master_id",
             "title",
             "scheduled_at",
             text("(COALESCE(data -> 'recurrence', 'null'::jsonb))"),
             unique=True,
-            postgresql_where=text("status != 'deleted'"),
+            postgresql_where=text(
+                "status IN ("
+                + ", ".join(f"'{s}'" for s in SLOT_HOLDING_STATUSES)
+                + ")"
+            ),
         ),
         # BE-74: "for the school's students" needs a school. The rule that
         # keeps this true when a practice loses its school lives in ONE

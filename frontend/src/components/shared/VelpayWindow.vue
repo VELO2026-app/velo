@@ -1,10 +1,21 @@
 <!--
-  VELO Frontend -- VelpayWindow (FE-379; velpay contract 3.1, 3.4, 3.5)
+  VELO Frontend -- VelpayWindow (FE-379; velpay contract 3.1, 3.3a, 3.4, 3.5)
 
   The payment page of velpay in a window over the app: the person pays
   without leaving. The page lives on its own origin (the instance's `pay`
   domain) in an iframe; the invoice's token is in the address fragment, so it
   reaches neither server logs nor a Referer.
+
+  The window takes the whole screen (contract 3.3a, FE-524): the page draws no
+  header of its own in it, an agent's form fills it, and the page asks for at
+  least 320 x 568 px. A window wider than a phone holds a column of 480 px.
+  The one thing the app keeps is the close button, in a row above the page.
+  The row is never given up (FE-534): an agent's form has controls of its own
+  in that corner -- WayForPay's language switcher is one -- and a button over
+  the page would take their taps and close the window. So on a screen lower
+  than 612 px (the row plus 568) the page gets what is left under the row,
+  less than 568 px, and scrolls.
+  The window has no visible title; the title names the dialog.
 
   The page talks back with `postMessage`. A message is believed only when
   BOTH hold: `event.origin` is the origin of the page's address, and
@@ -24,15 +35,29 @@
   (holdKeyboardLayout): the card fields are inside the iframe, and a window
   that moves with the keyboard moves them from under the finger (FE-465).
 
-  i18n: user.screens.topup.window.title, user.screens.topup.window.frameTitle
+  i18n: user.screens.topup.window.title, user.screens.topup.window.frameTitle,
+  ui.close
 -->
 
 <template>
-  <VModal :open="shown" :close-on-overlay="false" @close="emit('close')">
-    <div class="velpay-window ph-no-capture">
-      <h2 class="velpay-window__title velo-type-title">
-        {{ t('user.screens.topup.window.title') }}
-      </h2>
+  <VModal
+    :open="shown"
+    :close-on-overlay="false"
+    :show-close="false"
+    :dialog-label="t('user.screens.topup.window.title')"
+    @close="emit('close')"
+  >
+    <div class="velpay-window ph-no-capture" :style="{ paddingTop: contentSafeTopCss }">
+      <div class="velpay-window__bar">
+        <button
+          type="button"
+          class="velpay-window__close"
+          :aria-label="t('ui.close')"
+          @click="emit('close')"
+        >
+          <IconClose :size="16" />
+        </button>
+      </div>
       <!-- No `sandbox`: the page needs its own storage, forms, popups and the
            Payment Request API, and it is a separate origin anyway. `allow`
            hands it the payment permission, which a cross-origin frame does
@@ -52,7 +77,9 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '@/locales'
 import { VModal } from '@/components/ui'
+import { IconClose } from '@/components/icons'
 import { platform } from '@/platform'
+import { useSafeArea } from '@/composables/useSafeArea'
 import { holdKeyboardLayout } from '@/composables/useViewportGeometry'
 import { offWindowEvent, onWindowEvent } from '@/platform/dom'
 import { isTrustedExternalUrl, pageOrigin, parseVelpaySignal } from '@/utils/velpay'
@@ -72,6 +99,7 @@ const emit = defineEmits<{
 }>()
 
 const frame = ref<HTMLIFrameElement | null>(null)
+const { contentSafeTopCss } = useSafeArea()
 
 /** The origin the page's signals must come from; null for an address that may not be shown. */
 const origin = computed(() => (props.url === null ? null : pageOrigin(props.url)))
@@ -119,17 +147,56 @@ onBeforeUnmount(() => offWindowEvent('message', onMessage))
 </script>
 
 <style scoped>
-.velpay-window__title {
-  font-family: var(--font-body);
-  color: var(--velo-text-primary);
-  margin: 0 var(--space-6) var(--space-4) 0;
+/* Fixed to the dialog's overlay, which is the whole screen. */
+.velpay-window {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-width: 480px;
+  margin-inline: auto;
+  padding-bottom: var(--velo-safe-bottom);
+  background: var(--velo-bg-card-solid);
 }
 
+/* The row of the close button. It never shrinks: nothing of the app lies over
+   the page. */
+.velpay-window__bar {
+  position: relative;
+  flex: 0 0 var(--velo-size-44);
+}
+
+/* 32px to see, 44px to touch. */
+.velpay-window__close {
+  position: absolute;
+  top: var(--velo-gap-6);
+  right: var(--velo-gap-6);
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-full);
+  background: linear-gradient(var(--velo-bg-subtle) 0 0) var(--velo-bg-card-solid);
+  color: var(--velo-text-primary);
+  cursor: pointer;
+}
+
+.velpay-window__close::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--velo-gap-6));
+}
+
+/* All that the row leaves. `min-height: 0` lets the frame go below the 150px
+   an iframe has by itself. */
 .velpay-window__frame {
-  display: block;
+  flex: 1;
+  min-height: 0;
   width: 100%;
-  height: min(64vh, 560px);
   border: 0;
-  border-radius: var(--radius-md);
 }
 </style>
