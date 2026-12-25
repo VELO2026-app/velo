@@ -41,6 +41,7 @@ import { createApp, nextTick, type App } from 'vue'
 import { ApiResponseError } from '@/api/client'
 import MasterNotificationsView from '@/views/master/MasterNotificationsView.vue'
 import { setLocale } from '@/locales'
+import { notifySessionEnd } from '@/platform/session'
 
 const back = vi.fn()
 const replace = vi.fn()
@@ -197,6 +198,8 @@ beforeEach(() => {
 
 afterEach(() => {
   unmountOnly()
+  // The write turns outlive the screen: a case that left one open must not hold the next.
+  notifySessionEnd('dropped')
   document.body.querySelectorAll('.v-sheet__overlay').forEach((el) => el.remove())
   vi.clearAllMocks()
 })
@@ -719,8 +722,40 @@ describe('MasterNotificationsView -- a switch pressed around a read (FE-528)', (
 
     expect(isOn('Напоминание')).toBe(true)
   })
+})
 
-  it('two presses in flight: the last one shows, and each rejection drops its own only', async () => {
+// Two writes of one category sent together can be taken or answered in either order.
+describe('MasterNotificationsView -- the writes of one category go in turn (FE-528)', () => {
+  it.each(['accepted', 'refused'] as const)(
+    'the second press is written after the first is %s, and stays on screen',
+    async (outcome) => {
+      const first = held()
+      prefsPut.mockReturnValueOnce(first.promise) // any later write is answered at once
+      mount()
+      await flush()
+      switchByRow('Новое бронирование').click()
+      await flush()
+      switchByRow('Отмена бронирования').click() // the same category, behind the other row
+      await flush()
+      switchByRow('Напоминание').click() // another category does not wait
+      await flush()
+
+      expect(isOn('Новое бронирование')).toBe(true)
+      expect(prefsPut.mock.calls).toEqual([
+        [{ categories: { bookings: false } }],
+        [{ categories: { reminders: false } }],
+      ])
+
+      if (outcome === 'accepted') first.answer(structuredClone(FACADE))
+      else first.reject(new Error('500'))
+      await flush()
+
+      expect(prefsPut.mock.calls[2]).toEqual([{ categories: { bookings: true } }])
+      expect(isOn('Новое бронирование')).toBe(true)
+    },
+  )
+
+  it('a refused second write returns the switch to what the first one saved', async () => {
     const first = held()
     const second = held()
     prefsPut.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
@@ -734,13 +769,61 @@ describe('MasterNotificationsView -- a switch pressed around a read (FE-528)', (
     await flush()
     expect(isOn('Напоминание')).toBe(true)
 
+    first.answer(structuredClone(FACADE))
+    await flush()
     second.reject(new Error('500'))
     await flush()
-    expect(isOn('Напоминание')).toBe(false) // the first is still being written
 
-    first.reject(new Error('500'))
+    expect(isOn('Напоминание')).toBe(false)
+  })
+
+  it('keeps the turn when the screen is left and opened again', async () => {
+    const first = held()
+    prefsPut.mockReturnValueOnce(first.promise)
+    mount()
     await flush()
-    expect(isOn('Напоминание')).toBe(true) // what the server holds
+    switchByRow('Напоминание').click() // off
+    await flush()
+    switchByRow('Напоминание').click() // on, waiting
+    await flush()
+    unmountOnly()
+    mount()
+    await flush()
+
+    switchByRow('Напоминание').click() // this screen read "on": off is the last press
+    await flush()
+    expect(prefsPut).toHaveBeenCalledTimes(1)
+
+    first.answer(structuredClone(FACADE))
+    await flush()
+    expect(prefsPut.mock.calls).toEqual(
+      [false, true, false].map((reminders) => [{ categories: { reminders } }]),
+    )
+  })
+
+  it('drops a waiting write when the session ends, and the next account does not wait for it', async () => {
+    const first = held()
+    prefsPut.mockReturnValueOnce(first.promise)
+    mount()
+    await flush()
+    switchByRow('Напоминание').click() // off, in flight
+    await flush()
+    switchByRow('Напоминание').click() // on, waiting
+    await flush()
+
+    notifySessionEnd('logout')
+    unmountOnly()
+    mount()
+    await flush()
+    switchByRow('Напоминание').click() // the next account: off
+    await flush()
+    expect(prefsPut).toHaveBeenCalledTimes(2) // sent while the old write is still in flight
+    first.answer(structuredClone(FACADE))
+    await flush()
+
+    expect(prefsPut.mock.calls).toEqual(
+      [false, false].map((reminders) => [{ categories: { reminders } }]),
+    )
   })
 })
 

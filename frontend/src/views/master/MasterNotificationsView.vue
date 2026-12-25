@@ -145,6 +145,7 @@ import {
 import { ApiResponseError } from '@/api/client'
 import { errorMessage } from '@/api/errorMessages'
 import { useToast } from '@/composables/useToast'
+import { writeInTurn } from './notificationWriteTurns'
 
 const router = useRouter()
 const toast = useToast()
@@ -359,12 +360,15 @@ function persistSchedule(): void {
 // --- Handlers --------------------------------------------------------------
 // Optimistic: the switch flips at once and, on a refusal, falls back to what the
 // server holds (the screen must not lie about whether a category is muted).
-// ONE `bookings` category is behind two rows, so they move together.
+// ONE `bookings` category is behind two rows, so they move together. The writes
+// of one category go in turn (notificationWriteTurns.ts).
 async function onToggle(key: ToggleKey, value: boolean): Promise<void> {
   const write = { category: CATEGORY_BY_KEY[key], value }
   writes.value = [...writes.value, write]
   try {
-    await updateNotificationPrefs({ categories: { [write.category]: value } })
+    await writeInTurn(write.category, () =>
+      updateNotificationPrefs({ categories: { [write.category]: value } }),
+    )
     confirmed[write.category] = value
     writtenSinceRead.add(write.category)
   } catch (error) {
