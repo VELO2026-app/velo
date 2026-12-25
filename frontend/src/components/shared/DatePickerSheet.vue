@@ -140,7 +140,8 @@ const emit = defineEmits<{
 // tz-i18n 2.2b: month names via Intl (nominative, capitalized), weekday
 // abbreviations via the shared display.weekdayAbbr keys.
 const MONTHS = Array.from({ length: 12 }, (_, m) => {
-  const name = new Intl.DateTimeFormat(getLocale(), { month: 'long' }).format(
+  // The probe is a UTC midnight: read it in UTC, or a device west of UTC names the month before.
+  const name = new Intl.DateTimeFormat(getLocale(), { month: 'long', timeZone: 'UTC' }).format(
     new Date(Date.UTC(2026, m, 1)),
   )
   return name.charAt(0).toUpperCase() + name.slice(1)
