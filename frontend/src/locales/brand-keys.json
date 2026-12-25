@@ -228,6 +228,10 @@
     "console.settings.instance.streams.load",
     "console.settings.instance.streams.loadNoLimit",
     "console.settings.instance.streams.problems",
-    "console.settings.instance.streams.empty"
+    "console.settings.instance.streams.empty",
+    "errors.practice_slot_taken",
+    "errors.series_slot_taken",
+    "errors.taxonomy_label_taken",
+    "errors.taxonomy_label_separator"
   ]
 }

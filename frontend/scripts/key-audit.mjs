@@ -376,7 +376,8 @@ const errorCodeMismatches = []
 for (const locale of localeDirs) {
   const errRoot = catalogOf(locale).errors ?? {}
   for (const code of errorCodes) {
-    if (!(code in errRoot))
+    // A brand code has no phrase in the core: 2h holds that.
+    if (!(code in errRoot) && !brandKeys.has(`errors.${code}`))
       errorCodeMismatches.push(`${locale}: errors.${code} missing (in ERROR_CODES)`)
   }
   for (const key of Object.keys(errRoot)) {
