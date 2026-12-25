@@ -130,7 +130,8 @@ const weekdayLabel = (day: number): string => weekdayAbbrUpper(day || 7)
 
 // [owner pass] Short month abbreviations -- the STATIONARY 6th chip
 // shows the month(s) of the five visible days ("Aug" / "Aug-Sep").
-const monthFormat = new Intl.DateTimeFormat(getLocale(), { month: 'short' })
+// The probe below is a UTC midnight: read it in UTC, or a device west of UTC names the month before.
+const monthFormat = new Intl.DateTimeFormat(getLocale(), { month: 'short', timeZone: 'UTC' })
 /** The short name of a month, `month` as Date.getMonth() gives it (0..11). */
 function monthAbbr(month: number): string {
   if (getLocale() === 'ru') return t(`shared.monthsShort.${month + 1}`)
