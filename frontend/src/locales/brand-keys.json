@@ -219,6 +219,15 @@
     "console.practices.detail.meeting.status.replaced",
     "console.practices.detail.meeting.status.moved",
     "console.settings.instance.option.stream.title",
-    "console.settings.instance.option.stream.hint"
+    "console.settings.instance.option.stream.hint",
+    "console.settings.instance.streams.title",
+    "console.settings.instance.streams.main",
+    "console.settings.instance.streams.reserve",
+    "console.settings.instance.streams.connected",
+    "console.settings.instance.streams.full",
+    "console.settings.instance.streams.load",
+    "console.settings.instance.streams.loadNoLimit",
+    "console.settings.instance.streams.problems",
+    "console.settings.instance.streams.empty"
   ]
 }

@@ -521,7 +521,8 @@
         "methodRemoveFailed": "Failed to remove the payout method",
         "withdrawalSent": "The withdrawal request has been sent. Await the administrator's decision.",
         "withdrawalFailed": "Failed to create the request",
-        "historyLoadFailed": "Failed to load the withdrawal history"
+        "historyLoadFailed": "Failed to load the withdrawal history",
+        "balanceRefreshFailed": "Failed to update the balance. The amount shown may be out of date."
       },
       "status": {
         "pending": "Under review",

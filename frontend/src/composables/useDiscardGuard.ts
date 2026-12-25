@@ -2,11 +2,13 @@
 // VELO Frontend -- useDiscardGuard (FE-233, package 2)
 // =============================================================================
 //
-// Glue between a form in a bottom sheet or a modal and the "Discard changes?"
-// question. While the form has unsaved edits the overlay is not dismissible: a
-// swipe, a scrim tap, Escape, the native Back button or the cancel button emit
-// `dismissAttempt`, and `ask` opens the confirm dialog instead of dropping the
-// edits silently. Both VBottomSheet and VModal have the pair.
+// Glue between a form and the "Discard changes?" question: a form in a bottom
+// sheet or a modal, or a whole screen behind its route's leave guard
+// (views/master/EditPracticeView.vue, FE-535). While the form in an overlay has
+// unsaved edits the overlay is not dismissible: a swipe, a scrim tap, Escape,
+// the native Back button or the cancel button emit `dismissAttempt`, and `ask`
+// opens the confirm dialog instead of dropping the edits silently. Both
+// VBottomSheet and VModal have the pair.
 //
 //   <VBottomSheet :dismissible="guard.dismissible.value"
 //                 @dismiss-attempt="guard.ask" @close="emit('close')">

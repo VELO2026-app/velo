@@ -10,7 +10,7 @@
   },
   "skinned": {
     "package": "velo-brand",
-    "tag": "v0.7.22",
+    "tag": "v0.7.23",
     "repo": "https://github.com/VELO2026-app/velo-brand.git",
     "entryGzip": 136560,
     "precacheBytes": 766930,

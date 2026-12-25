@@ -297,6 +297,8 @@ export type {
   MoveMeetingRequest,
   // FE-436: the instance's settings (BE-360).
   AdminSettings,
+  // FE-522: the connected stream services (BE-422).
+  AdminStreamServicesResponse,
   AppSettings,
   SettingsChange,
   BlockStudentResponse,

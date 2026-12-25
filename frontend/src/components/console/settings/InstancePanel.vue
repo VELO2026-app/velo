@@ -9,7 +9,9 @@
   from the skin package of the build (virtual:skin-brand). Nothing here is
   demo data. The design's time zone has no source in the app, so it is a dash;
   its switches are left out -- the passport sets these at rollout, not the
-  admin.
+  admin. Under the general values, with the option `stream`, the stream
+  services the passport connected and their state (StreamServicesCard.vue,
+  FE-522).
 -->
 
 <template>
@@ -19,15 +21,21 @@
     <p class="instance__note">{{ t('console.settings.instance.note') }}</p>
 
     <div class="instance__cards">
-      <ConsoleCard :title="t('console.settings.instance.general')" data-testid="instance-general">
-        <dl class="instance__facts">
-          <div v-for="fact in facts" :key="fact.key" class="instance__fact">
-            <dt>{{ t(`console.settings.instance.${fact.key}`) }}</dt>
-            <dd>{{ fact.value }}</dd>
-          </div>
-        </dl>
-        <p class="instance__hint">{{ t('console.settings.instance.noSource', { dash: DASH }) }}</p>
-      </ConsoleCard>
+      <div class="instance__column">
+        <ConsoleCard :title="t('console.settings.instance.general')" data-testid="instance-general">
+          <dl class="instance__facts">
+            <div v-for="fact in facts" :key="fact.key" class="instance__fact">
+              <dt>{{ t(`console.settings.instance.${fact.key}`) }}</dt>
+              <dd>{{ fact.value }}</dd>
+            </div>
+          </dl>
+          <p class="instance__hint">
+            {{ t('console.settings.instance.noSource', { dash: DASH }) }}
+          </p>
+        </ConsoleCard>
+
+        <StreamServicesCard v-if="hasStream" />
+      </div>
 
       <ConsoleCard :title="t('console.settings.instance.options')" data-testid="instance-options">
         <ul class="instance__options">
@@ -54,6 +62,7 @@ import { SKIN_BRAND, SKIN_SUPPORT_EMAIL } from 'virtual:skin-brand'
 import ConsoleBadge from '@/components/console/ConsoleBadge.vue'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
 import InstanceValues from '@/components/console/settings/InstanceValues.vue'
+import StreamServicesCard from '@/components/console/settings/StreamServicesCard.vue'
 import { DASH } from '@/components/console/people/peopleTable'
 import { INSTANCE, isOptionEnabled, OPTION_NAMES, type Locale } from '@/platform/instance'
 
@@ -81,6 +90,8 @@ const facts = [
   { key: 'currency', value: INSTANCE.currency.toUpperCase() },
 ]
 const options = OPTION_NAMES.map((name) => ({ name, on: isOptionEnabled(name) }))
+// Without the option nothing is connected: no card and no request.
+const hasStream = isOptionEnabled('stream')
 </script>
 
 <style scoped>
@@ -101,6 +112,13 @@ const options = OPTION_NAMES.map((name) => ({ name, on: isOptionEnabled(name) })
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
   align-items: start;
+  gap: var(--space-4);
+}
+
+.instance__column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
   gap: var(--space-4);
 }
 
