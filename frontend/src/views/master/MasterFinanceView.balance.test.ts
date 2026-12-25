@@ -177,6 +177,29 @@ describe('MasterFinanceView: the balance on entry', () => {
     expect(balance()).toBe('250,00 €')
   })
 
+  it('a read that fails after a removal leaves the payout gone and says so once', async () => {
+    vi.mocked(mastersApi.getMyMasterProfile)
+      .mockReset()
+      .mockResolvedValueOnce(profile(10000, PAYPAL))
+    await open()
+    leave()
+
+    const olderRead = heldRead()
+    vi.mocked(mastersApi.getMyMasterProfile)
+      .mockReturnValueOnce(olderRead.promise)
+      .mockRejectedValueOnce(new Error('offline'))
+    await open()
+    await removePayout()
+    olderRead.answer(profile(10000, PAYPAL))
+    await flush()
+
+    expect(card()).toBeNull()
+    expect(balance()).toBe('100,00 €')
+    expect(toastError.mock.calls).toEqual([
+      ['Не удалось обновить баланс. Сумма на экране могла устареть.'],
+    ])
+  })
+
   it('a payout removed with no read in flight asks the server nothing more', async () => {
     vi.mocked(mastersApi.getMyMasterProfile)
       .mockReset()

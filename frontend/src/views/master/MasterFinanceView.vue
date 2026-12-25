@@ -331,6 +331,9 @@ const {
 const viewerTz = useViewerTimezone()
 
 // A held sum that could not be read again must not pass for a fresh one.
+// Not onFailedRequest (queries/admin.ts): it would pull the admin chunk into
+// this screen. Its once-per-run rule has little to do here: the screen reads
+// on entry and after the master's own write, never on focus or reconnect.
 watch(profileError, (error) => {
   if (error && masterProfile.value) {
     toast.error(t('masterScreens.masterFinance.toast.balanceRefreshFailed'))

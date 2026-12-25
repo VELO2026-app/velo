@@ -23,8 +23,10 @@
 // (queries/setup.ts, the account scope).
 //
 // A failed answer: the entry keeps the last profile it had (Colada keeps
-// `data` on error), and the next reader -- a guard or a screen's mount --
-// asks again (Colada refreshes an entry in error). "No application at all"
+// `data` on error). A screen's mount asks again (Colada refreshes an entry
+// in error). A guard asks again only when no profile is held or there is no
+// application: otherwise it takes the held one, so a bad connection is not
+// waited for on every navigation. "No application at all"
 // is the 403 `master_profile_not_found` (№257 honest entry), keyed on the
 // machine code, never on a missing profile: a network error must not send a
 // real master into the apply wizard.
@@ -103,8 +105,9 @@ export function cachedMasterProfile(
  *
  * @param queryCache - The Colada query cache (the active one by default).
  * @param options - `force`: ask the server even when a profile is held.
- *   Without it, a request leaves only when none has answered yet or the last
- *   one failed; one already in flight is joined.
+ *   Without it, a held profile is served as it is, a failed re-read
+ *   included; a request leaves when none is held or the last one found no
+ *   application, and one already in flight is then joined.
  * @returns What the cache holds once the request settled. Never rejects: a
  *   failure is recorded on the entry (`missing` tells the one that matters).
  */
@@ -113,7 +116,12 @@ export async function loadMasterProfile(
   { force = false }: { force?: boolean } = {},
 ): Promise<MasterProfileSnapshot> {
   const entry = queryCache.ensure(masterProfileQuery())
-  await (force ? queryCache.fetch(entry) : queryCache.refresh(entry)).catch(() => {})
+  const { data, error } = entry.state.value
+  // refresh() goes to the network for any entry in error, data or not.
+  const heldThroughFailure = data !== undefined && error && !isMasterProfileMissing(error)
+  if (force || !heldThroughFailure) {
+    await (force ? queryCache.fetch(entry) : queryCache.refresh(entry)).catch(() => {})
+  }
   return cachedMasterProfile(queryCache)
 }
 
