@@ -414,15 +414,18 @@ describe('api.request options: timeoutMs and signal (FE-157)', () => {
   })
 
   /** Headers at once, a body that never ends and breaks off once the request is aborted. */
-  function hangingBody(): void {
-    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
-      const body = new Promise<Blob>((_resolve, reject) => {
+  function hangingBody(status = 200): ReturnType<typeof vi.fn> {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = new Promise<never>((_resolve, reject) => {
         init.signal?.addEventListener('abort', () =>
           reject(new DOMException('aborted', 'AbortError')),
         )
       })
-      return { ok: true, status: 200, headers: new Headers(), blob: () => body }
+      const read = () => body
+      return { ok: status < 300, status, headers: new Headers(), json: read, blob: read }
     })
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
   }
 
   it('blob: the timeout holds while the file is on its way, not only until the headers', async () => {
@@ -447,6 +450,47 @@ describe('api.request options: timeoutMs and signal (FE-157)', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('%PDF-')))
     await api.request('GET', '/file', { blob: true })
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  // FE-537: headers that arrived say nothing about the body. The GET is shared
+  // until it settles, so a request left pending also holds every later reader.
+  it.each([200, 409])('a %i whose body never comes times out and is let go', async (status) => {
+    vi.useFakeTimers()
+    const fetchMock = hangingBody(status)
+    const settled = vi.fn()
+    api.get('/x').then(settled, settled)
+
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(settled).toHaveBeenCalledWith(expect.any(ApiTimeoutError))
+
+    api.get('/x').catch(() => {})
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('a caller abort ends a body that never comes', async () => {
+    vi.useFakeTimers()
+    hangingBody()
+    const controller = new AbortController()
+    const settled = vi.fn()
+    api.request('GET', '/x', { signal: controller.signal }).then(settled, settled)
+    await vi.advanceTimersByTimeAsync(0) // the headers are in, the body is being read
+
+    controller.abort()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(settled).toHaveBeenCalledWith(expect.objectContaining({ name: 'AbortError' }))
+  })
+
+  it('an answered request leaves no timer and no listener on the caller signal', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(ok()))
+    const controller = new AbortController()
+    const removed = vi.spyOn(controller.signal, 'removeEventListener')
+
+    await api.request('GET', '/x', { signal: controller.signal })
+
+    expect(vi.getTimerCount()).toBe(0)
+    expect(removed).toHaveBeenCalledWith('abort', expect.any(Function))
   })
 
   it('timeoutMs replaces the default 15 seconds', async () => {
