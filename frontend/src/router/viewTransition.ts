@@ -44,7 +44,12 @@
 // =============================================================================
 
 import { nextTick } from 'vue'
-import type { RouteLocationNormalized, Router } from 'vue-router'
+import {
+  NavigationFailureType,
+  isNavigationFailure,
+  type RouteLocationNormalized,
+  type Router,
+} from 'vue-router'
 import { MASTER_TABS, USER_TABS } from '@/router/tabs'
 import {
   addRootClass,
@@ -208,6 +213,11 @@ export function installViewTransitions(router: Router): void {
   router.beforeEach(() => {
     lastWasPop = pendingPop
     pendingPop = false
+  })
+  // A refused move may never reach beforeEach (a screen's own leave guard runs
+  // first): its pop must not colour the next navigation (FE-535).
+  router.afterEach((_to, _from, failure) => {
+    if (isNavigationFailure(failure, NavigationFailureType.aborted)) pendingPop = false
   })
 
   router.beforeResolve(async (to, from) => {

@@ -28,6 +28,16 @@ describe('amountStringToCents / centsToAmountString', () => {
     ['', 0],
     ['-1', 0],
     ['abc', 0],
+    // FE-531: only digits and one point. parseInt() stopped at the first
+    // foreign character, so «1e3» read as 1.00; a number field passes it on.
+    ['1e3', 0],
+    ['1.5e3', 0],
+    ['1,5', 0],
+    // parseInt() gave -0 for the integer part, and this read as 0.50.
+    ['-0.5', 0],
+    // A point with no digits on one side is still a plain decimal.
+    ['.5', 50],
+    ['15.', 1500],
   ])('%j is %i minor units', (raw, cents) => {
     expect(amountStringToCents(raw)).toBe(cents)
   })

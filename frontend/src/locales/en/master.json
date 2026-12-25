@@ -244,6 +244,7 @@
       },
       "editLocked": "Editing is unavailable",
       "confirm": {
+        "unsavedPublish": "There are unsaved changes. Save them and publish?",
         "single": "Their booking will remain, but they will not be able to join. Save?",
         "plural": "Their bookings will remain, but they will not be able to join. Save?",
         "strandedHeadOne": "{n} {noun} will not get into this practice — they are not in the selected audience. ",
@@ -255,6 +256,7 @@
       "plural": {
         "bookedNoun": "person booked | people booked"
       },
+      "saveAndPublish": "Save and publish",
       "saveAnyway": "Save anyway",
       "toast": {
         "saveFailed": "Save error",
@@ -519,7 +521,8 @@
         "methodRemoveFailed": "Failed to remove the payout method",
         "withdrawalSent": "The withdrawal request has been sent. Await the administrator's decision.",
         "withdrawalFailed": "Failed to create the request",
-        "historyLoadFailed": "Failed to load the withdrawal history"
+        "historyLoadFailed": "Failed to load the withdrawal history",
+        "balanceRefreshFailed": "Failed to update the balance. The amount shown may be out of date."
       },
       "status": {
         "pending": "Under review",

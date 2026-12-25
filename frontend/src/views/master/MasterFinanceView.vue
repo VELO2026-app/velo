@@ -291,7 +291,7 @@
 import { backOrHome } from '@/router/backOrHome'
 import { INSTANCE } from '@/platform/instance'
 import { t } from '@/locales'
-import { ref, computed, reactive, onMounted, type Component } from 'vue'
+import { ref, computed, reactive, onMounted, watch, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import { VButton, VEmptyState, VFieldError, VLoader, VInput, VSelect } from '@/components/ui'
@@ -319,14 +319,26 @@ const LIMIT = 20
 const router = useRouter()
 const toast = useToast()
 const queryCache = useQueryCache()
-// Balances and payout details. Usually already loaded by masterStatusGuard.
+// Balances and payout details. Usually already loaded by masterStatusGuard,
+// once per session; the balance moves on the server, so every entry asks again.
 const {
   profile: masterProfile,
   reload: reloadProfile,
   loading: profileLoading,
   failed: profileFailed,
-} = useMasterProfile()
+  error: profileError,
+} = useMasterProfile(true, { refetchOnMount: 'always' })
 const viewerTz = useViewerTimezone()
+
+// A held sum that could not be read again must not pass for a fresh one.
+// Not onFailedRequest (queries/admin.ts): it would pull the admin chunk into
+// this screen. Its once-per-run rule has little to do here: the screen reads
+// on entry and after the master's own write, never on focus or reconnect.
+watch(profileError, (error) => {
+  if (error && masterProfile.value) {
+    toast.error(t('masterScreens.masterFinance.toast.balanceRefreshFailed'))
+  }
+})
 
 // ---------------------------------------------------------------------------
 // Balance (derived from the master profile)

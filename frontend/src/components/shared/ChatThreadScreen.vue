@@ -466,21 +466,28 @@ function schedulePoll(): void {
 /** Silent poll of the visible thread. Any drift (new tail, an edit-free
  *  world still allows resync/repoint) replaces the local copy; a NEW tail
  *  additionally marks read and -- only when the reader is already at the
- *  bottom (CH-3) -- follows the conversation down. */
+ *  bottom (CH-3) -- follows the conversation down.
+ *
+ *  FE-530: the answer may be older than the feed. A message that joined the
+ *  feed while the request was on the wire (a send delivered meanwhile) was
+ *  not there when the server read the page, so it stays, at the tail. */
 async function poll(): Promise<void> {
   try {
     if (isDocumentHidden() || loading.value || gone.value || sendInFlight.value > 0) return
     try {
+      const atRequest = messages.value
       const fresh = await fetchMessages()
+      const known = new Set([...atRequest, ...fresh].map((m) => m.id))
+      const next = [...fresh, ...messages.value.filter((m) => !known.has(m.id))]
       const freshNewest = newestId(fresh)
       const hasNew = freshNewest !== null && freshNewest !== newestId(messages.value)
       const changed =
         hasNew ||
-        fresh.length !== messages.value.length ||
-        translationShape(fresh) !== translationShape(messages.value)
+        next.length !== messages.value.length ||
+        translationShape(next) !== translationShape(messages.value)
       if (changed) {
         const followDown = hasNew && chatScroll.isNearBottom()
-        messages.value = fresh
+        messages.value = next
         dropDelivered()
         if (hasNew) {
           markRead()
@@ -511,10 +518,9 @@ function onVisibility(): void {
 // bubble in place marked "not sent" with a retry, and Composer puts the text
 // back into the field (toasting the error itself).
 //
-// `sendInFlight` (a counter: a bubble retry may overlap a new send) stops a
-// concurrent poll from racing the local append: a poll response that lands
-// between "sent" and "appended" would otherwise overwrite `messages.value`
-// with a copy that does not yet include the just-sent message.
+// `sendInFlight` (a counter: a bubble retry may overlap a new send) keeps a
+// poll from STARTING while a send is on the wire. A poll that was already out
+// when the send began is poll()'s own case (FE-530).
 const sendInFlight = ref(0)
 
 const toast = useToast()

@@ -343,8 +343,8 @@ class Settings(BaseSettings):
     # PROMPT №559: a duplicate practice submission (master retries after the
     # frontend's own request timeout, believing the first attempt failed --
     # MEASURED on prod: 09:56:48, 09:57:07, 10:00:30, three complete series)
-    # is treated as the SAME submission, not a new one, when another
-    # non-deleted practice already exists for the same master with the same
+    # is treated as the SAME submission, not a new one, when a practice
+    # still to come or running already exists for the same master with the same
     # title/scheduled_at/recurrence created within this many minutes.
     # NO-LITERALS: tunable here, not inline. See create_practice's docstring
     # for exactly what this window does and does not cover.

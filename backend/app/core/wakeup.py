@@ -12,6 +12,16 @@
 # name in THIS process wake at once; a rollback wakes nobody (the work is
 # not there).
 #
+# THE SESSION'S TRANSACTION, NOT ITS SAVEPOINTS (BE-430). SQLAlchemy fires
+# after_commit at the release of a begin_nested() too. A release is not a
+# commit: the worker rung by it reads a database without the work and falls
+# asleep again. So a release rings nobody, and the names are dropped at one
+# moment alone -- the end of the outer transaction, whatever ended it: a
+# commit (they have rung by then), a rollback, a session closed without
+# either. The rollback of a savepoint drops nothing, a name given inside that
+# savepoint included: after the commit it costs the worker one empty cycle.
+# The names are not counted by savepoint for the sake of that cycle.
+#
 # IN THE PROCESS, NOT ACROSS PROCESSES (gate В4). Every process of velo runs
 # its own workers (main.py), so the one next to the act is woken; a worker
 # of another process finds the work on its next cycle, as before. Postgres'
@@ -29,7 +39,7 @@ from collections import defaultdict
 
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, SessionTransaction
 
 _WAKE_KEY = "wake_after_commit"
 
@@ -89,11 +99,16 @@ def ring(*names: str) -> None:
 
 @event.listens_for(Session, "after_commit")
 def _after_commit(session: Session) -> None:
+    if session.in_nested_transaction():
+        return
     names = session.info.pop(_WAKE_KEY, None)
     if names:
         ring(*names)
 
 
-@event.listens_for(Session, "after_rollback")
-def _after_rollback(session: Session) -> None:
-    session.info.pop(_WAKE_KEY, None)
+@event.listens_for(Session, "after_transaction_end")
+def _after_transaction_end(
+    session: Session, transaction: SessionTransaction
+) -> None:
+    if transaction.parent is None:
+        session.info.pop(_WAKE_KEY, None)

@@ -110,8 +110,8 @@ async def _create_practice(
     tests in this file deliberately create multiple practices for the SAME
     master at the SAME scheduled_at (to exercise period-window counting) --
     a shared hardcoded title would collide with the new partial unique index
-    the moment two such rows are both non-deleted. The counter suffix keeps
-    every row unique on the index key without touching scheduled_at (which
+    the moment two such rows both hold the slot (SLOT_HOLDING_STATUSES).
+    The counter suffix keeps every row unique on the index key without touching scheduled_at (which
     the period-window assertions depend on). No test asserts an exact title.
 
     The `status` default is COMPLETED on purpose, and after GT-20 that is the

@@ -1,6 +1,7 @@
 # =============================================================================
 # VELO Backend -- comms 3.0.0: Idempotency-Key on the calls that create,
-# refusals read by class (items 25-26)
+# refusals read by class (items 25-26); every refusal an object of its own
+# (BE-426)
 # =============================================================================
 #
 # telegram_id band: 88400-88499 (student 88401, other student 88402,
@@ -21,9 +22,13 @@
 # layer the claim lives on.
 # =============================================================================
 
+import ast
+import builtins
 import hashlib
-from collections.abc import AsyncGenerator
+import traceback
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 from uuid import UUID, uuid4
@@ -35,9 +40,11 @@ from httpx import AsyncClient
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.comms import comms_request
+from app.core import comms
+from app.core.comms import comms_login_request, comms_request
 from app.core.config import settings
 from app.core.events.models import OutboxEvent
+from app.modules.auth.comms_telegram import COMPLETE_PATH
 from app.modules.chats.models import ChatThread
 from app.modules.masters.models import MasterProfile
 from app.modules.support.models import SupportThread, SupportTicket
@@ -484,3 +491,158 @@ class TestRefusals:
         )
         assert resp.status_code == 422
         assert "Idempotency-Key" in resp.text
+
+
+# ===========================================================================
+# 3. Every refusal is an object of its own (BE-426)
+# ===========================================================================
+
+
+class _Fails:
+    """httpx.AsyncClient whose every request ends in `error`."""
+
+    def __init__(self, error: type[httpx.TransportError]) -> None:
+        self.error = error
+
+    def __call__(self, **_: Any) -> "_Fails":
+        return self
+
+    async def __aenter__(self) -> "_Fails":
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+    async def request(self, *_: Any, **__: Any) -> None:
+        raise self.error("no answer")
+
+    post = request
+
+
+def _frames(error: BaseException) -> int:
+    return len(traceback.extract_tb(error.__traceback__))
+
+
+async def _refused(call: Callable[[], Awaitable[Any]]) -> HTTPException:
+    with pytest.raises(HTTPException) as caught:
+        await call()
+    return caught.value
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error", "status", "detail"),
+    [
+        (httpx.ConnectError, 502, "Notification service is unavailable"),
+        (httpx.ReadTimeout, 504, "Notification service timed out"),
+    ],
+)
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda: comms_request("GET", _ROUTE),
+        lambda: comms_login_request(COMPLETE_PATH, {"state": "s" * 43, "code": "c"}),
+    ],
+    ids=["comms_request", "comms_login_request"],
+)
+async def test_two_failures_are_two_objects(
+    call: Callable[[], Awaitable[Any]],
+    error: type[httpx.TransportError],
+    status: int,
+    detail: str,
+) -> None:
+    """One object raised by every request kept the frames of all of them, and
+    the last one's error as its cause."""
+    with (
+        patch.object(settings, "comms_api_url", "http://comms-test.invalid"),
+        patch("app.core.comms.httpx.AsyncClient", _Fails(error)),
+    ):
+        first = await _refused(call)
+        frames, cause = _frames(first), first.__cause__
+        second = await _refused(call)
+    assert (first.status_code, first.detail) == (status, detail)
+    assert (second.status_code, second.detail) == (status, detail)
+    assert first is not second
+    assert 0 < _frames(second) <= frames
+    assert _frames(first) == frames
+    assert isinstance(cause, error)
+    assert first.__cause__ is cause
+    assert second.__cause__ is not cause
+
+
+@pytest.mark.asyncio
+async def test_two_unreadable_refusals_are_two_objects(wire: _Wire) -> None:
+    """The refusals `_refusal` returns and its caller raises."""
+    wire.refusal = (401, _refusal("unauthorized"))
+    first = await _refused(lambda: comms_request("GET", _ROUTE))
+    frames = _frames(first)
+    second = await _refused(lambda: comms_request("GET", _ROUTE))
+    assert first.status_code == second.status_code == 502
+    assert first is not second
+    assert 0 < _frames(second) <= frames
+
+
+def _name(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return node.id if isinstance(node, ast.Name) else None
+
+
+def _shared_exceptions(sources: dict[str, str]) -> list[str]:
+    """Where `sources` make an exception outside a function body -- at the
+    level of a module or a class, or as a default of an argument: one object
+    for every raise."""
+    trees = {path: ast.parse(source) for path, source in sources.items()}
+    exceptions = {"HTTPException"} | {
+        name
+        for name, value in vars(builtins).items()
+        if isinstance(value, type) and issubclass(value, BaseException)
+    }
+    classes = [
+        node
+        for tree in trees.values()
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ClassDef)
+    ]
+    known = 0
+    while known != len(exceptions):
+        known = len(exceptions)
+        exceptions |= {
+            node.name
+            for node in classes
+            if any(_name(base) in exceptions for base in node.bases)
+        }
+    found = []
+    for path, tree in trees.items():
+        per_call: set[ast.AST] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+                per_call.update(n for part in node.body for n in ast.walk(part))
+            elif isinstance(node, ast.Lambda):
+                per_call.update(ast.walk(node.body))
+        found += [
+            f"{path}:{node.lineno}"
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and _name(node.func) in exceptions
+            and node not in per_call
+        ]
+    return found
+
+
+def test_no_exception_of_the_app_is_shared_between_raises() -> None:
+    app = Path(comms.__file__).parents[1]
+    sources = {
+        str(path.relative_to(app)): path.read_text(encoding="utf-8")
+        for path in app.rglob("*.py")
+    }
+    assert "core/comms.py" in sources
+    assert _shared_exceptions(sources) == []
+    # The pair: what it looks for, it finds.
+    assert _shared_exceptions(
+        {
+            "own.py": "class Own(ValueError): ...\nGONE = Own()\n",
+            "default.py": "def f(e=HTTPException(502)):\n    raise e\n",
+            "fresh.py": "def f():\n    raise HTTPException(502)\n",
+        }
+    ) == ["own.py:2", "default.py:1"]

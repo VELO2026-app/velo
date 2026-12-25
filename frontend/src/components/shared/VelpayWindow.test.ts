@@ -1,5 +1,5 @@
 // =============================================================================
-// VELO Frontend -- VelpayWindow tests (FE-379, velpay contract 3.5)
+// VELO Frontend -- VelpayWindow tests (FE-379, FE-524; velpay contract 3.3a, 3.5)
 // =============================================================================
 //
 // The window believes a signal only when BOTH the origin and the source
@@ -7,12 +7,19 @@
 // platform only for a listed host. Seams: the platform's openLink; the iframe
 // has no real window in happy-dom, so its `contentWindow` is a stand-in the
 // test also uses as `event.source`.
+//
+// The size bounds of contract 3.3a are read from the styles: happy-dom lays
+// nothing out. The boxes themselves are measured in a browser,
+// e2e/velpay-window-size.spec.ts.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, defineComponent, h, nextTick, reactive, type App } from 'vue'
 import VelpayWindow from '@/components/shared/VelpayWindow.vue'
+import { declarationsOf } from '@/styles/declarationsOf.test.fixture'
 
 const openLink = vi.fn()
 vi.mock('@/platform', () => ({ platform: { openLink: (url: string) => openLink(url) } }))
@@ -22,6 +29,12 @@ const holdKeyboardLayout = vi.fn(() => releaseKeyboardLayout)
 vi.mock('@/composables/useViewportGeometry', () => ({
   holdKeyboardLayout: () => holdKeyboardLayout(),
 }))
+
+// The height of Telegram's controls in fullscreen.
+vi.mock('@/composables/useSafeArea', async () => {
+  const { ref } = await import('vue')
+  return { useSafeArea: () => ({ contentSafeTopCss: ref('70px') }) }
+})
 
 const PAGE = 'https://pay.example.com/#signed.token'
 const ORIGIN = 'https://pay.example.com'
@@ -104,6 +117,37 @@ describe('the window', () => {
     expect(frame()?.getAttribute('title')).toBe('Страница оплаты')
   })
 
+  it('names the dialog, which shows no title of its own', async () => {
+    mount()
+    await flush()
+
+    expect(document.body.querySelector('[role="dialog"]')?.getAttribute('aria-label')).toBe(
+      'Оплата',
+    )
+    expect(document.body.querySelector('h1, h2')).toBeNull()
+  })
+
+  it('has one close button of its own, which asks the owner to close', async () => {
+    mount()
+    await flush()
+
+    const buttons = document.body.querySelectorAll<HTMLButtonElement>('button')
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0]?.getAttribute('aria-label')).toBe('Закрыть')
+    buttons[0]?.click()
+
+    expect(closed).toHaveBeenCalledTimes(1)
+  })
+
+  it("starts below the platform's controls at the top of the screen", async () => {
+    mount()
+    await flush()
+
+    expect(document.body.querySelector<HTMLElement>('.velpay-window')?.style.paddingTop).toBe(
+      '70px',
+    )
+  })
+
   it('shows nothing when closed', async () => {
     props.open = false
     mount()
@@ -118,6 +162,29 @@ describe('the window', () => {
     await flush()
 
     expect(frame()).toBeNull()
+  })
+})
+
+describe('the size bounds (contract 3.3a)', () => {
+  const sfc = readFileSync(resolve(process.cwd(), 'src/components/shared/VelpayWindow.vue'), 'utf8')
+  const frameRule = declarationsOf(sfc, '.velpay-window__frame')
+
+  it('never gives the row of the close button up, so the button is not over the page', () => {
+    const [, shrink] = (declarationsOf(sfc, '.velpay-window__bar')['flex'] ?? '').split(' ')
+
+    expect(shrink).toBe('0')
+  })
+
+  it('gives the page all the row leaves, however little that is', () => {
+    expect(frameRule).toMatchObject({ flex: '1', 'min-height': '0' })
+  })
+
+  it('takes the whole screen, never narrower than 320px', () => {
+    const windowRule = declarationsOf(sfc, '.velpay-window')
+
+    expect(windowRule).toMatchObject({ position: 'fixed', inset: '0' })
+    expect(parseInt(windowRule['max-width'] ?? '', 10)).toBeGreaterThanOrEqual(320)
+    expect(frameRule['width']).toBe('100%')
   })
 })
 

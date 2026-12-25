@@ -101,8 +101,7 @@ from app.modules.practices.taxonomy_models import TaxonomyDirection, TaxonomySty
 # read or written. Confirmed empirically: importing this module alone reaches
 # Settings() (a separate, known, unrelated local-only blocker) instead of
 # raising ModuleNotFoundError, so this is not a packaging/namespace issue.
-# Also used directly below for readable log lines (telegram_id), matching
-# the same pattern already followed by repair_orphaned_debits.py.
+# Also used directly below for readable log lines (telegram_id).
 from app.modules.users.models import User
 
 # Byte-for-byte identical to frontend/src/utils/methodTaxonomy.ts's SEP and

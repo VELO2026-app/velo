@@ -67,12 +67,21 @@ from app.core.middleware import REQUEST_ID_HEADER, request_id_scope
 
 logger = structlog.get_logger()
 
-_UNAVAILABLE = HTTPException(
-    status_code=502, detail="Notification service is unavailable",
-)
-_TIMEOUT = HTTPException(
-    status_code=504, detail="Notification service timed out",
-)
+
+# A new object at every refusal (BE-426). One object raised again and again
+# grows its traceback with every raise and holds, as its cause, the last
+# request's frames -- the service token in the headers among them.
+def _unavailable() -> HTTPException:
+    return HTTPException(
+        status_code=502, detail="Notification service is unavailable",
+    )
+
+
+def _timed_out() -> HTTPException:
+    return HTTPException(
+        status_code=504, detail="Notification service timed out",
+    )
+
 
 # comms 3.0.0's refusal classes and the status each one travels with
 # (app/api/errors.py ErrorClass / _HTTP_CLASSES, conflict_class). The
@@ -186,12 +195,12 @@ def _refusal(
             error_class=error_class if isinstance(error_class, str) else None,
             body_type=type(body).__name__,
         )
-        return _UNAVAILABLE
+        return _unavailable()
     if error_class == "unauthorized" or (
         error_class == "forbidden" and not forward_403
     ):
         logger.error("comms_auth_error", path=path, status=status)
-        return _UNAVAILABLE
+        return _unavailable()
     if error_class in _FORWARDABLE_CLASSES or error_class == "forbidden":
         return HTTPException(
             status_code=status,
@@ -205,7 +214,7 @@ def _refusal(
         "comms_unexpected_refusal", path=path, status=status,
         error_class=error_class,
     )
-    return _UNAVAILABLE
+    return _unavailable()
 
 
 async def comms_request(
@@ -277,7 +286,7 @@ async def _comms_request(
         # Local dev has no comms stack; the proxy degrades loudly
         # instead of crashing at import time.
         logger.warning("comms_api_url_not_configured", path=path)
-        raise _UNAVAILABLE
+        raise _unavailable()
 
     url = f"{base_url}{path}"
     headers = {
@@ -295,12 +304,12 @@ async def _comms_request(
             )
     except httpx.TimeoutException as exc:
         logger.warning("comms_request_timeout", path=path, error=str(exc))
-        raise _TIMEOUT from exc
+        raise _timed_out() from exc
     except httpx.HTTPError as exc:
         # ConnectError, network errors, protocol errors -- the pipe is
         # down, not the request.
         logger.warning("comms_request_failed", path=path, error=str(exc))
-        raise _UNAVAILABLE from exc
+        raise _unavailable() from exc
 
     if response.status_code >= 500:
         logger.warning(
@@ -308,7 +317,7 @@ async def _comms_request(
             path=path,
             status=response.status_code,
         )
-        raise _UNAVAILABLE
+        raise _unavailable()
 
     # 4xx: read by class (_refusal). 401 there is always OUR service
     # token -- an infra fault, never the end user's: the frontend treats
@@ -328,7 +337,7 @@ async def _comms_request(
         return response.json()
     except ValueError as exc:
         logger.warning("comms_response_not_json", path=path)
-        raise _UNAVAILABLE from exc
+        raise _unavailable() from exc
 
 
 def read_comms_page(payload: Any, *, path: str) -> tuple[list[Any], str | None]:
@@ -380,7 +389,7 @@ def read_comms_page(payload: Any, *, path: str) -> tuple[list[Any], str | None]:
             else None
         ),
     )
-    raise _UNAVAILABLE
+    raise _unavailable()
 
 
 def read_comms_counter(payload: Any, key: str, *, path: str) -> int:
@@ -405,7 +414,7 @@ def read_comms_counter(payload: Any, key: str, *, path: str) -> int:
             else None
         ),
     )
-    raise _UNAVAILABLE
+    raise _unavailable()
 
 
 # ---------------------------------------------------------------------------
@@ -486,7 +495,7 @@ async def comms_login_request(
     base_url = settings.comms_api_url.rstrip("/")
     if not base_url:
         logger.warning("comms_api_url_not_configured", path=path)
-        raise _UNAVAILABLE
+        raise _unavailable()
     with request_id_scope() as request_id:
         headers = {
             "Authorization": f"Bearer {settings.comms_service_token}",
@@ -504,10 +513,10 @@ async def comms_login_request(
                 )
         except httpx.TimeoutException as exc:
             logger.warning("comms_request_timeout", path=path, error=str(exc))
-            raise _TIMEOUT from exc
+            raise _timed_out() from exc
         except httpx.HTTPError as exc:
             logger.warning("comms_request_failed", path=path, error=str(exc))
-            raise _UNAVAILABLE from exc
+            raise _unavailable() from exc
 
     status = response.status_code
     if status >= 400:
@@ -523,14 +532,14 @@ async def comms_login_request(
         ):
             if status >= 500:
                 logger.warning("comms_upstream_error", path=path, status=status)
-                raise _UNAVAILABLE
+                raise _unavailable()
             logger.error(
                 "comms_login_refusal_unexpected",
                 path=path,
                 status=status,
                 error_class=error_class if isinstance(error_class, str) else None,
             )
-            raise _UNAVAILABLE
+            raise _unavailable()
         attempts_left = error.get("attempts_left")
         raise CommsLoginRefusalError(
             error_class,
@@ -541,7 +550,7 @@ async def comms_login_request(
         return response.json()
     except ValueError as exc:
         logger.warning("comms_response_not_json", path=path)
-        raise _UNAVAILABLE from exc
+        raise _unavailable() from exc
 
 
 def comms_answer_unexpected(path: str, payload: Any) -> NoReturn:
@@ -558,4 +567,4 @@ def comms_answer_unexpected(path: str, payload: Any) -> NoReturn:
             else None
         ),
     )
-    raise _UNAVAILABLE
+    raise _unavailable()

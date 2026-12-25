@@ -161,10 +161,25 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
     () => user.value?.master_application ?? null,
   )
 
+  // The token this page last read from storage or put there. It outlives the
+  // session: one end can run twice (a logout answered 401).
+  let heldToken: string | null = null
+
+  /**
+   * Set the session's token, or drop it (null). In the browser the tabs share
+   * the carrier (platform/session-token.ts): a token there that is not this
+   * page's own is another tab's newer sign-in and stays. A page that has held
+   * none (a refused initData sign-in) removes whatever is saved.
+   */
   function _setToken(newToken: string | null): void {
     token.value = newToken
     setAuthToken(newToken)
-    platform.writeSessionToken(newToken)
+    if (newToken) {
+      heldToken = newToken
+      platform.writeSessionToken(newToken)
+    } else if (heldToken === null || platform.readSessionToken() === heldToken) {
+      platform.writeSessionToken(null)
+    }
   }
 
   function _setUser(newUser: UserResponse | null): void {

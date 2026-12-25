@@ -156,6 +156,7 @@ async def reset_complete(
     """Finish a reset: the new password; every session of the account is
     closed; no new one -- the person signs in."""
     check_password(body.password)
+    await email_login.admit_reset(body.attempt)
     password_hash = await hash_password(body.password)
     await email_login.reset_complete(
         session, token=body.attempt, code=body.code, password_hash=password_hash,

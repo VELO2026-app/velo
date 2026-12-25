@@ -56,6 +56,7 @@ import type { UserRole } from '@/api/types'
 import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
 import { isOptionEnabled, type OptionName } from '@/platform/instance'
 import { userZoneClosed } from '@/utils/masterWeb'
+import { onSessionEnd } from '@/platform/session'
 
 /**
  * The master-profile queries, imported on first use (FE-157): only the
@@ -507,6 +508,11 @@ export const masterStatusGuard: AccessCheck = async () => {
 
   return true
 }
+
+// The applicant marker masterPendingGuard reads belongs to the account that
+// sent the application. Dropped here, not by the master store: this module
+// loads at startup, the store exists only once the master dashboard was opened.
+onSessionEnd(() => sessionStorage.removeItem(MASTER_APPLIED_KEY))
 
 /**
  * Gate the standalone `master-pending` route.
