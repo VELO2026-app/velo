@@ -154,6 +154,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
+import { DateTime } from 'luxon'
 import { getLocale, t } from '@/locales'
 import { weekdayAbbrUpper } from '@/utils/displayHelpers'
 import {
@@ -312,7 +313,8 @@ function nextDayKey(dayKey: string): string {
 // shows) instead of a fixed Russian array; weekday abbreviations from the
 // shared display.weekdayAbbr keys, upper-cased like the design grid.
 const MONTH_LABELS = Array.from({ length: 12 }, (_, m) => {
-  const name = new Intl.DateTimeFormat(getLocale(), { month: 'long' }).format(
+  // The probe is a UTC midnight: read it in UTC, or a device west of UTC names the month before.
+  const name = new Intl.DateTimeFormat(getLocale(), { month: 'long', timeZone: 'UTC' }).format(
     new Date(Date.UTC(2026, m, 1)),
   )
   return name.charAt(0).toUpperCase() + name.slice(1)
@@ -399,8 +401,11 @@ watch(
     draft.value = [...props.categories]
     draftFrom.value = props.dateFrom ? extractDatePart(props.dateFrom) : null
     draftTo.value = props.dateTo ? extractDatePart(props.dateTo) : null
-    // Open the grid on the selected from-date's month, else current month.
-    viewMonth.value = startOfMonth(draftFrom.value ? new Date(draftFrom.value) : new Date())
+    // Open the grid on the selected from-date's month, else current month. luxon reads a day key
+    // as a local day; `new Date(key)` would read it as UTC midnight, a day earlier west of UTC.
+    viewMonth.value = startOfMonth(
+      draftFrom.value ? DateTime.fromISO(draftFrom.value).toJSDate() : new Date(),
+    )
     dateExpanded.value = false
   },
   { immediate: true },

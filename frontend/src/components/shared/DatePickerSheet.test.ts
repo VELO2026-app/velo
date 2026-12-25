@@ -396,3 +396,36 @@ describe('DatePickerSheet: a saved date is real and inside the bounds (FE-461)',
     expect(emitted).toEqual(['2026-12-15'])
   })
 })
+
+describe('DatePickerSheet month names west of UTC (FE-525)', () => {
+  beforeEach(() => {
+    vi.stubEnv('TZ', 'America/New_York')
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('names the viewed month and every wheel row by its own month', async () => {
+    mount({ modelValue: '2027-01-15' })
+    await flush()
+
+    expect(monthLabel()).toContain('Январь')
+
+    await openWheels()
+    const months = document.body.querySelector('.v-wheel')?.querySelectorAll('.v-wheel__item')
+    expect(Array.from(months ?? [], (row) => row.textContent?.trim())).toEqual([
+      'Январь',
+      'Февраль',
+      'Март',
+      'Апрель',
+      'Май',
+      'Июнь',
+      'Июль',
+      'Август',
+      'Сентябрь',
+      'Октябрь',
+      'Ноябрь',
+      'Декабрь',
+    ])
+  })
+})
