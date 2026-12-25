@@ -219,6 +219,10 @@
     "console.practices.detail.meeting.status.replaced",
     "console.practices.detail.meeting.status.moved",
     "console.settings.instance.option.stream.title",
-    "console.settings.instance.option.stream.hint"
+    "console.settings.instance.option.stream.hint",
+    "errors.practice_slot_taken",
+    "errors.series_slot_taken",
+    "errors.taxonomy_label_taken",
+    "errors.taxonomy_label_separator"
   ]
 }

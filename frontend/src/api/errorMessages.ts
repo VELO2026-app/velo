@@ -74,7 +74,8 @@
 // errorMessage()/extractApiError() look the key up and fall back to
 // errors.generic for a code the catalog does not know. ERROR_CODES below is
 // the machine-readable list of what the catalog must contain; the CI key
-// audit (tz-i18n §4.4) checks catalog <-> list.
+// audit (tz-i18n §4.4) checks catalog <-> list. A listed code whose key is in
+// locales/brand-keys.json is the exception: its phrase is the brands'.
 // =============================================================================
 
 import i18n from '@/locales'
@@ -113,6 +114,14 @@ export const ERROR_CODES = [
   'not_in_audience',
   'practice_completed',
   'practice_not_found',
+  // BE-424: 409 on a practice, or a series being published, taking the slot of
+  // another living practice of the master (same title and time). BE-428: 409 /
+  // 422 on a rename in the admin's catalog. Their words are the brands'
+  // (locales/brand-keys.json): none in the core catalogs.
+  'practice_slot_taken',
+  'series_slot_taken',
+  'taxonomy_label_taken',
+  'taxonomy_label_separator',
   'role_not_allowed',
   'no_active_booking',
   'checkin_window_closed',
