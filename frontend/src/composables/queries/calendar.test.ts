@@ -310,8 +310,12 @@ describe('useCalendarWeek -- a week bigger than a page (FE-529)', () => {
     expect(shownIds()).toEqual(all.map((p) => p.id))
   })
 
-  it('gets past an instant that holds more than a page', async () => {
-    const all = [...many(120, 120), practice('z-next-day', '2026-06-17T10:00:00Z')]
+  it('gets past an instant that holds more than two pages, then reads on by time', async () => {
+    const later = Array.from({ length: 150 }, (_, i) => {
+      const at = Date.parse('2026-06-17T00:00:00Z') + i * 10 * 60_000
+      return practice(`q${String(i).padStart(3, '0')}`, new Date(at).toISOString())
+    })
+    const all = [...many(220, 220), ...later]
     serveFeed(all)
     mount()
     await flush()
@@ -325,7 +329,8 @@ describe('useCalendarWeek -- a week bigger than a page (FE-529)', () => {
     await flush()
 
     expect(practicesApi.getPractices).toHaveBeenCalledTimes(5)
-    expect(week.weekPractices.value.length).toBeLessThanOrEqual(500)
+    // 100 rows, then 98 new ones a page: the two of the boundary instant come twice.
+    expect(week.weekPractices.value).toHaveLength(492)
   })
 
   it('stops at an empty page', async () => {
@@ -351,10 +356,15 @@ describe('useCalendarWeek -- a week bigger than a page (FE-529)', () => {
     expect(week.weekPractices.value).toEqual([])
   })
 
-  it('keeps a home week of more than one page off the device', async () => {
-    serveFeed(many(130))
+  it('keeps a home week that outgrew one page off the device, the smaller copy too', async () => {
+    serveFeed(many(90))
     setPersistOwner('u1')
     mount()
+    await flush()
+    flushPersisted()
+
+    serveFeed(many(130))
+    await week.refetch()
     await flush()
     flushPersisted()
     app?.unmount()
@@ -365,6 +375,30 @@ describe('useCalendarWeek -- a week bigger than a page (FE-529)', () => {
     await nextTick()
 
     expect(week.weekPractices.value).toEqual([])
+  })
+
+  it('a week left in the middle of the read is whole when the reader steps back', async () => {
+    const all = many(130)
+    let answer!: () => void
+    vi.mocked(practicesApi.getPractices)
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = () => resolve({ items: all.slice(0, 100), total: 130, limit: 100, offset: 0 })
+        }),
+      )
+      .mockResolvedValueOnce(page([]))
+      .mockResolvedValueOnce({ items: all.slice(99), total: 31, limit: 100, offset: 0 })
+    mount()
+    await nextTick()
+    const store = useCalendarStore()
+    store.shiftDays(1) // the first week loses its only reader
+    await flush()
+    answer()
+    await flush()
+    store.shiftDays(-1)
+    await flush()
+
+    expect(shownIds()).toEqual(all.map((p) => p.id))
   })
 
   it("finds a school's session of a master beyond the first page", async () => {

@@ -26,7 +26,9 @@ import {
 } from '@pinia/colada'
 import { getPractices } from '@/api/practices'
 import { getSchoolPractices } from '@/api/schools'
+import { removePersisted } from '@/composables/persistedCache'
 import { keys } from '@/composables/queries/keys'
+import { persistSlot } from '@/composables/queries/persist'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import {
   calendarDateInTz,
@@ -79,6 +81,10 @@ function isHomeWeek(params: CalendarFeedParams): boolean {
  * place between two requests, and a session that starts in between shifts
  * every offset. The rows of that instant come twice and are kept once. An
  * offset is used only to get past an instant that holds more than a page.
+ *
+ * The read does not stop on an aborted signal: when the last reader leaves a
+ * week, Colada aborts the signal but still stores the answer, so a read cut
+ * short there would be shown as the whole week on the way back.
  */
 async function readWeek(
   query: PracticeFilters & { date_from: string },
@@ -115,8 +121,9 @@ async function readWeek(
  * practice details (stores/practices.ts), so a tap opens the detail with
  * content -- unless the request was cancelled (the session ended, the key
  * left the screen), whose answer must seed nothing. A home week of more than
- * one page is not persisted: past the size budget it would push every other
- * screen's copy out (composables/persistedCache.ts).
+ * one page is not persisted, and the copy it left while it was smaller is
+ * dropped: past the size budget it would push every other screen's copy out
+ * (composables/persistedCache.ts).
  */
 export const calendarWeekQuery = defineQueryOptions((params: CalendarFeedParams) => ({
   key: keys.practices.calendarWeek(params),
@@ -133,7 +140,9 @@ export const calendarWeekQuery = defineQueryOptions((params: CalendarFeedParams)
       sort_order: 'asc' as const,
     }
     const items = await readWeek(query)
-    entry.meta.persist = isHomeWeek(params) && items.length <= WEEK_FEED_PAGE
+    const onePage = items.length <= WEEK_FEED_PAGE
+    entry.meta.persist = isHomeWeek(params) && onePage
+    if (!onePage) removePersisted(persistSlot(entry.keyHash))
     if (!signal.aborted) seedPractices(items)
     // School-context master scope (owner 2026-10-03): keep only the master's
     // practices in THAT school; personal ones (school_id null) and other
