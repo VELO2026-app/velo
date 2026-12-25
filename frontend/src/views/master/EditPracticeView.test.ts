@@ -83,6 +83,7 @@ import {
   type Router,
 } from 'vue-router'
 import EditPracticeView from '@/views/master/EditPracticeView.vue'
+import { heldByLeaveGate } from '@/composables/useLeaveGate'
 import * as practicesApi from '@/api/practices'
 import * as groupsApi from '@/api/groups'
 import * as cgApi from '@/api/schools'
@@ -3249,8 +3250,8 @@ describe('EditPracticeView: leaving with unsaved edits (FE-535)', () => {
   }
 
   /** The edit screen of `p`, opened from the practice screen, as in the app. */
-  async function openEdit(p: PracticeResponse = practice()): Promise<void> {
-    masterState.practices = [p]
+  async function openEdit(p: PracticeResponse = practice(), cached = true): Promise<void> {
+    masterState.practices = cached ? [p] : []
     // The `{}` state the file's hooks leave would read as the router's own, without positions.
     window.history.replaceState(null, '')
     router = createRouter({
@@ -3346,8 +3347,11 @@ describe('EditPracticeView: leaving with unsaved edits (FE-535)', () => {
 
     browserBack()
     await settle()
+    const question = document.body.querySelector('.v-modal__overlay')
     browserBack()
     await settle()
+    // The question stays the one on show, not a new copy of it.
+    expect(document.body.querySelector('.v-modal__overlay')).toBe(question)
     await answer('keepEditing')
 
     expect(where()).toBe(EDIT)
@@ -3452,5 +3456,155 @@ describe('EditPracticeView: leaving with unsaved edits (FE-535)', () => {
 
     expect(asked()).toBe(false)
     expect(where()).toBe(DETAIL)
+  })
+
+  /** An edit screen with the audience changed: a save asks the server about it first. */
+  async function openWithPendingCheck(p: PracticeResponse) {
+    let pass: (v: { stranded_count: number }) => void = () => {}
+    let fail: (e: Error) => void = () => {}
+    vi.mocked(practicesApi.previewAudienceChange).mockReturnValue(
+      new Promise((resolve, reject) => {
+        pass = resolve
+        fail = reject
+      }),
+    )
+    vi.mocked(practicesApi.getPractice).mockResolvedValue(p)
+    await openEdit(p)
+    button('Все мои ученики')?.click()
+    await flush()
+    return { pass, fail }
+  }
+
+  async function pressSave(): Promise<void> {
+    button('Сохранить')?.click()
+    await flush()
+  }
+
+  async function pressPublish(): Promise<void> {
+    button('Опубликовать')?.click()
+    await flush()
+    confirmDialogConfirm('Сохранить и опубликовать')?.click()
+    await flush()
+  }
+
+  it.each([
+    ['Save', 'scheduled', pressSave],
+    ['Publish', 'draft', pressPublish],
+  ] as const)(
+    '«discard» while %s still checks the audience stops it',
+    async (_name, status, press) => {
+      const check = await openWithPendingCheck(practice({ status }))
+      await press()
+
+      headerBack()
+      await settle()
+      await answer('confirm')
+      check.pass({ stranded_count: 0 })
+      await settle()
+
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+      expect(toastSuccess).not.toHaveBeenCalled()
+      expect(where()).toBe(DETAIL)
+    },
+  )
+
+  it.each([
+    ['keepEditing', 1],
+    ['confirm', 0],
+  ] as const)(
+    'a check answering over the open question writes nothing before «%s»',
+    async (choice, writes) => {
+      vi.mocked(practicesApi.updatePractice).mockResolvedValue(practice())
+      const check = await openWithPendingCheck(practice())
+      await pressSave()
+      headerBack()
+      await settle()
+
+      check.pass({ stranded_count: 0 })
+      await settle()
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+
+      await answer(choice)
+      expect(practicesApi.updatePractice).toHaveBeenCalledTimes(writes)
+    },
+  )
+
+  it('a check that fails after «discard» says nothing', async () => {
+    const check = await openWithPendingCheck(practice())
+    await pressSave()
+    headerBack()
+    await settle()
+    await answer('confirm')
+
+    check.fail(new Error('offline'))
+    await settle()
+
+    expect(toastError).not.toHaveBeenCalled()
+  })
+
+  it('after a refused save the edits are still there: leaving asks', async () => {
+    vi.mocked(practicesApi.updatePractice).mockRejectedValue(new Error('offline'))
+    await openEdited()
+    await pressSave()
+    await settle()
+
+    headerBack()
+    await settle()
+
+    expect(asked()).toBe(true)
+  })
+
+  it('a refusal that lands after the screen is left is still said', async () => {
+    let refuse: (e: Error) => void = () => {}
+    vi.mocked(practicesApi.updatePractice).mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject
+      }),
+    )
+    await openEdited()
+    await pressSave()
+    headerBack()
+    await settle()
+
+    // A catalog refusal: on the screen it reads at its field, with no toast.
+    const detail = "direction 'meditation' is not an active direction of the catalog"
+    refuse(new ApiResponseError(400, detail, 'bad_request'))
+    await settle()
+
+    expect(toastError).toHaveBeenCalledTimes(1)
+  })
+
+  it('the question covers a dialog that is already open', async () => {
+    const draft = practice({ status: 'draft' })
+    vi.mocked(practicesApi.getPractice).mockResolvedValue(draft)
+    // Not cached: the screen's own dialogs mount after its first frame.
+    await openEdit(draft, false)
+    await editTitle()
+    button('Удалить черновик')?.click()
+    await flush()
+
+    browserBack()
+    await settle()
+
+    const overlays = [...document.body.querySelectorAll('.v-modal__overlay')]
+    expect(overlays).toHaveLength(2)
+    expect(overlays.at(-1)?.textContent).toContain(t('shared.discardChanges.title'))
+  })
+
+  it('an action that would leave waits for the answer', async () => {
+    await openEdited()
+    const proceed = vi.fn()
+
+    expect(heldByLeaveGate(proceed)).toBe(true)
+    await flush()
+    await answer('keepEditing')
+    expect(proceed).not.toHaveBeenCalled()
+
+    heldByLeaveGate(proceed)
+    await flush()
+    await answer('confirm')
+
+    expect(proceed).toHaveBeenCalledTimes(1)
+    expect(heldByLeaveGate(proceed)).toBe(false)
   })
 })
