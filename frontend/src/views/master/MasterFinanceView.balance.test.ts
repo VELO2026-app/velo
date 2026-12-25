@@ -74,6 +74,13 @@ function leave(): void {
   app = null
 }
 
+/** A read of the profile the test answers by hand. */
+function heldRead() {
+  let answer!: (value: MasterProfileResponse) => void
+  const promise = new Promise<MasterProfileResponse>((resolve) => (answer = resolve))
+  return { promise, answer }
+}
+
 async function flush(): Promise<void> {
   for (let i = 0; i < 6; i++) await nextTick()
 }
@@ -113,17 +120,15 @@ describe('MasterFinanceView: the balance on entry', () => {
     expect(balance()).toBe('100,00 €')
     leave()
 
-    let answer!: (value: MasterProfileResponse) => void
-    vi.mocked(mastersApi.getMyMasterProfile).mockImplementationOnce(
-      () => new Promise((resolve) => (answer = resolve)),
-    )
+    const read = heldRead()
+    vi.mocked(mastersApi.getMyMasterProfile).mockReturnValueOnce(read.promise)
     await open()
 
     expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(2)
     expect(balance()).toBe('100,00 €')
     expect(host?.querySelector('.finance-view__loader')).toBeNull()
 
-    answer(profile(25000))
+    read.answer(profile(25000))
     await flush()
     expect(balance()).toBe('250,00 €')
     expect(toastError).not.toHaveBeenCalled()
@@ -158,14 +163,14 @@ describe('MasterFinanceView: the balance on entry', () => {
     await open()
     leave()
 
-    let answerOlderRead!: (value: MasterProfileResponse) => void
+    const olderRead = heldRead()
     vi.mocked(mastersApi.getMyMasterProfile)
-      .mockImplementationOnce(() => new Promise((resolve) => (answerOlderRead = resolve)))
+      .mockReturnValueOnce(olderRead.promise)
       .mockResolvedValueOnce(profile(25000))
     await open()
     await removePayout()
     // The server answers the older read with what it held before the removal.
-    answerOlderRead(profile(10000, PAYPAL))
+    olderRead.answer(profile(10000, PAYPAL))
     await flush()
 
     expect(card()).toBeNull()
