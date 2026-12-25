@@ -11,6 +11,7 @@
 
 import { ref, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { heldByLeaveGate } from '@/composables/useLeaveGate'
 import { useToast } from '@/composables/useToast'
 import { t } from '@/locales'
 import { useAuthStore } from '@/stores/auth'
@@ -41,6 +42,8 @@ export function useRoleSwitch(): {
 
   async function switchTo(target: UserRole): Promise<void> {
     if (switching.value) return
+    // The server changes the role before the screen is left: ask first (FE-535).
+    if (heldByLeaveGate(() => void switchTo(target))) return
     switching.value = true
     try {
       // MA3: a role='user' account that just gained master capability (verified
