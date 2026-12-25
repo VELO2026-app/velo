@@ -20,6 +20,11 @@ onSessionEnd(() => {
   turns.clear()
 })
 
+/** Settles once every write queued so far has; a write queued later is not waited for. */
+export function queuedWritesSettled(): Promise<unknown> {
+  return Promise.all(turns.values())
+}
+
 /**
  * Run `write` once the earlier writes of `category` have settled.
  *

@@ -130,7 +130,7 @@
 <script setup lang="ts">
 import { backOrHome } from '@/router/backOrHome'
 import { t } from '@/locales'
-import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, onMounted, onScopeDispose, reactive, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import { VSwitch, VDayPicker, VFieldError, VLoader } from '@/components/ui'
@@ -145,7 +145,7 @@ import {
 import { ApiResponseError } from '@/api/client'
 import { errorMessage } from '@/api/errorMessages'
 import { useToast } from '@/composables/useToast'
-import { writeInTurn } from './notificationWriteTurns'
+import { queuedWritesSettled, writeInTurn } from './notificationWriteTurns'
 
 const router = useRouter()
 const toast = useToast()
@@ -332,7 +332,19 @@ async function loadPrefs(): Promise<void> {
     console.warn('notification prefs load failed', error)
   }
 }
-onMounted(loadPrefs)
+
+// FE-528: a write an earlier visit left in the queue would land after this read, and
+// this screen knows nothing of it, so the first read waits for the queue. Retry does
+// not: by then the queue holds this screen's own writes, which it tracks.
+let isLeft = false
+onScopeDispose(() => {
+  isLeft = true
+})
+onMounted(async () => {
+  await queuedWritesSettled()
+  // Left while waiting (a sign-out too): a read now could only toast over another screen.
+  if (!isLeft) await loadPrefs()
+})
 
 // FE-76 §3.1: the proxy refuses from == to with 400 `delivery_window_empty`.
 // That answer is ABOUT the times, so it goes to the from/to row as a

@@ -790,7 +790,7 @@ describe('MasterNotificationsView -- the writes of one category go in turn (FE-5
     mount()
     await flush()
 
-    switchByRow('Напоминание').click() // this screen read "on": off is the last press
+    switchByRow('Напоминание').click() // this screen shows "on": off is the last press
     await flush()
     expect(prefsPut).toHaveBeenCalledTimes(1)
 
@@ -815,6 +815,7 @@ describe('MasterNotificationsView -- the writes of one category go in turn (FE-5
     unmountOnly()
     mount()
     await flush()
+    expect(prefsGet).toHaveBeenCalledTimes(2) // its read does not wait either
     switchByRow('Напоминание').click() // the next account: off
     await flush()
     expect(prefsPut).toHaveBeenCalledTimes(2) // sent while the old write is still in flight
@@ -824,6 +825,63 @@ describe('MasterNotificationsView -- the writes of one category go in turn (FE-5
     expect(prefsPut.mock.calls).toEqual(
       [false, false].map((reminders) => [{ categories: { reminders } }]),
     )
+  })
+
+  it('sends no read for a screen that was left while it waited for the queue', async () => {
+    const first = held()
+    prefsPut.mockReturnValueOnce(first.promise)
+    mount()
+    await flush()
+    switchByRow('Напоминание').click()
+    await flush()
+    unmountOnly()
+    mount()
+    await flush()
+    unmountOnly()
+
+    first.answer(structuredClone(FACADE))
+    await flush()
+
+    expect(prefsGet).toHaveBeenCalledTimes(1) // the first screen's own
+  })
+
+  // Review of PR #519: a read sent between the two writes of a double press is answered with the
+  // older one, and the new screen knows nothing of the newer.
+  it('a reopened screen reads after the queued writes, so it shows what the server holds', async () => {
+    // A slow server: it takes the requests in the order they were sent, each as it answers it.
+    let reminders = true
+    const unanswered: (() => void)[] = []
+    const later = (handle: () => unknown): Promise<unknown> => {
+      const request = held()
+      unanswered.push(() => request.answer(handle()))
+      return request.promise
+    }
+    const answerNext = async (): Promise<void> => {
+      unanswered.shift()?.()
+      await flush()
+    }
+    prefsGet.mockImplementation(() => later(() => withReminders(reminders)))
+    prefsPut.mockImplementation((patch: { categories: { reminders: boolean } }) =>
+      later(() => (reminders = patch.categories.reminders)),
+    )
+    mount()
+    await flush()
+    await answerNext() // the first screen's read
+    switchByRow('Напоминание').click() // off
+    await flush()
+    switchByRow('Напоминание').click() // on again, waiting for the first write
+    await flush()
+    unmountOnly()
+
+    mount() // before either write is answered
+    await flush()
+    await answerNext() // the first write
+    await answerNext()
+    await answerNext()
+
+    expect(unanswered).toHaveLength(0)
+    expect(reminders).toBe(true)
+    expect(isOn('Напоминание')).toBe(true)
   })
 })
 
