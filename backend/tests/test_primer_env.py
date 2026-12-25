@@ -903,13 +903,19 @@ def test_the_domain_pay_and_its_route_go_into_velpays_app() -> None:
     """The page of velpay is on a domain of its own (contract 1.6, DM-264):
     pay, under payments -- the option of the dependency the route goes
     into (R38.route-when); the route goes into velpay's `app` on 8000, its
-    stacks.velpay.app at v0.9.0 (service and port of its compose), with the
-    machine's own body limit. The frontend and the API stay always on.
+    stacks.velpay.app at v0.9.0 (service and port of its compose), with a
+    body limit of its own. The frontend and the API stay always on.
 
     Until BE-327 the route was exactly `{"to": "velpay/app:8000"}` -- the
     whole of velpay on the domain, all machine 0.1.21 could say. BE-327
     opens the public paths alone (`only` and `paths`, held by the next
-    test); the target and the body limit stay as they were."""
+    test); the target stays as it was.
+
+    Until BE-423 the keys were exactly `to`, `only` and `paths`: the route
+    had no body limit of its own, and nginx's default (1 MiB) held. A body
+    between velpay's own bound (65 536 bytes) and that default reached
+    velpay, and some clients got a 502. BE-423 sets the bound on the route.
+    The API's limit is held beside it: the two are separate."""
     primer = _primer()
     assert _domain_when(primer) == {
         "frontend": None,
@@ -919,7 +925,9 @@ def test_the_domain_pay_and_its_route_go_into_velpays_app() -> None:
     }
     routes = primer["host"]["routes"]
     assert routes["pay"]["to"] == "velpay/app:8000"
-    assert set(routes["pay"]) == {"to", "only", "paths"}
+    assert set(routes["pay"]) == {"to", "max_body", "only", "paths"}
+    assert routes["pay"]["max_body"] == "64k"
+    assert routes["api"]["max_body"] == "11M"
     dependency, _, _ = routes["pay"]["to"].partition("/")
     assert primer["dependencies"][dependency]["when"] == _domain_when(primer)["pay"]
 

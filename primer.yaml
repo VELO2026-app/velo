@@ -361,6 +361,9 @@ egress:
 # exact address; no path has a knob of its own. The list is the
 # contract's: a new public path of velpay comes with a new version of the
 # contract and a new line here.
+# `max_body` is velpay's own bound of a request body, 65 536 bytes: a larger
+# one is refused by the proxy before velpay. The client knows the refusal by
+# the status 413 -- the body is the proxy's page, not an answer of velpay.
 # The domain auth (BE-325, DM-264 alike): comms-auth, the door of the AI
 # clients -- its sign-in and consent pages, /authorize, /token, /revoke and
 # its metadata, every path comms-auth has (it answers 404 to the rest
@@ -375,6 +378,7 @@ host:
     api:      { to: "app:8000", max_body: 11M }
     pay:
       to: "velpay/app:8000"
+      max_body: 64k
       only: true
       paths:
         "/": {}
