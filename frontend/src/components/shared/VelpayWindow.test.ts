@@ -169,17 +169,14 @@ describe('the size bounds (contract 3.3a)', () => {
   const sfc = readFileSync(resolve(process.cwd(), 'src/components/shared/VelpayWindow.vue'), 'utf8')
   const frameRule = declarationsOf(sfc, '.velpay-window__frame')
 
-  it('keeps the frame 568px high at least, and all of a lower window', () => {
-    const [, shrink, ...basis] = (frameRule['flex'] ?? '').split(' ')
-
-    expect(shrink).toBe('0')
-    expect(basis.join(' ')).toBe('min(568px, 100%)')
-  })
-
-  it('gives the row of the close button up before the frame', () => {
+  it('never gives the row of the close button up, so the button is not over the page', () => {
     const [, shrink] = (declarationsOf(sfc, '.velpay-window__bar')['flex'] ?? '').split(' ')
 
-    expect(Number(shrink)).toBeGreaterThan(0)
+    expect(shrink).toBe('0')
+  })
+
+  it('gives the page all the row leaves, however little that is', () => {
+    expect(frameRule).toMatchObject({ flex: '1', 'min-height': '0' })
   })
 
   it('takes the whole screen, never narrower than 320px', () => {
