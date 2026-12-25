@@ -25,8 +25,8 @@
 # preview -- and a reset only with the server's name.
 #
 # DIRECTLY (inside the app container):
-#   python scripts/seed.py --dir DIR --profile NAME [--reset | --reset-only]
-#                          [--dry-run]
+#   python scripts/seed.py --dir DIR --profile NAME
+#                          [--reset | --reset-only | --dry-run]
 #   python scripts/seed.py --dir DIR --reset-all
 #   python scripts/seed.py --dir DIR --list
 #   python scripts/seed.py --validate DIR       -- the package check, alone
@@ -1225,6 +1225,9 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "--reset-all stands alone "
             "(no --profile, --reset, --reset-only, --dry-run)"
         )
+    if args.dry_run and (args.reset or args.reset_only):
+        # BE-429: the reset deletes and commits before the plan is printed.
+        parser.error("--dry-run writes nothing: no --reset, no --reset-only")
     if args.list and one_profile:
         parser.error("--list stands alone (no --profile)")
     if not (args.reset_all or args.list or one_profile):

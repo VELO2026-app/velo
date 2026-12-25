@@ -19,6 +19,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
+import { setLocale } from '@/locales'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import WeekStrip from './WeekStrip.vue'
@@ -287,5 +288,28 @@ describe('WeekStrip -- day ribbon', () => {
     mount(7, straddle)
     expect(lines()).toEqual(['Авг', 'Сен'])
     unmount()
+  })
+})
+
+describe('WeekStrip -- month chip west of UTC (FE-525)', () => {
+  // ru reads its month names from the catalog; every other locale asks Intl.
+  beforeEach(async () => {
+    vi.stubEnv('TZ', 'America/New_York')
+    await setLocale('en')
+  })
+  afterEach(async () => {
+    unmount()
+    vi.unstubAllEnvs()
+    await setLocale('ru')
+  })
+
+  it('names a January window January', () => {
+    mount(
+      0,
+      [11, 12, 13, 14, 15, 16, 17].map((d) => new Date(2027, 0, d)),
+    )
+
+    const months = root().querySelectorAll('.week-strip__month-chip-months span')
+    expect(Array.from(months, (m) => m.textContent)).toEqual(['Jan'])
   })
 })
