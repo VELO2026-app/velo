@@ -165,11 +165,13 @@ from app.modules.practices.enrichment_service import (
 )
 from app.modules.practices.late_changes import Change, check_late_changes
 from app.modules.practices.models import (
+    SLOT_HOLDING_STATUSES,
     AudienceKind,
     Practice,
     PracticeAudienceGroup,
     PracticeStatus,
     PracticeType,
+    is_slot_taken,
 )
 from app.modules.practices.schemas import (
     CreatePracticeRequest,
@@ -1701,8 +1703,9 @@ async def _assert_master_confirmed_taxonomy(
     toward values instead of building a label to search for, which also
     sidesteps parseMethods' label-drift limitation on this comparison (we
     never resolve a STORED label into a value; we only ever check whether it
-    still equals the CURRENT label of the specific direction/style being
-    requested).
+    equals the CURRENT label of the specific direction/style being
+    requested -- a rename in the catalog rewrites the stored ones with it,
+    admin/taxonomy/renames.py).
 
     A composite entry ("Направление — Вид") is confirmation for that EXACT
     style only -- it does NOT also confirm the bare parent direction (no
@@ -1713,8 +1716,8 @@ async def _assert_master_confirmed_taxonomy(
     strict split.
 
     A STORED entry that resolves to nothing recognizable (neither half
-    matches the requested value or label representation -- a stale/custom
-    entry, or one written against a since-deactivated/renamed catalog row)
+    matches the requested value or label representation -- a custom
+    entry, or one written against a since-deactivated catalog row)
     simply confirms nothing: it is skipped, not an error, and does not by
     itself cause a reject -- the request is rejected only if NO entry in the
     whole list confirms it. If the REQUESTED direction itself has no active
@@ -2035,9 +2038,12 @@ async def _find_duplicate_practice(
     """Shared match logic behind _find_recent_duplicate_practice (the
     pre-insert, WINDOWED check below) and create_practice's post-race
     lookup (A4 V7, since=None -- called only after losing the INSERT race
-    to uq_practice_master_title_scheduled_recurrence, where a matching row
-    is now guaranteed to exist regardless of when it was created, so no
-    window applies).
+    to uq_practice_master_title_scheduled_recurrence, where the row that won
+    counts regardless of when it was created, so no window applies).
+
+    Only a practice that HOLDS the slot is a repeat's original (BE-424,
+    SLOT_HOLDING_STATUSES): created again after a cancellation, a practice is
+    a new one.
 
     Match key: (master_id, title, scheduled_at, recurrence). Compared in
     Python (not a JSONB query) since recurrence needs a value-equality
@@ -2047,7 +2053,7 @@ async def _find_duplicate_practice(
         Practice.master_id == user_id,
         Practice.title == body.title,
         Practice.scheduled_at == body.scheduled_at,
-        Practice.status != PracticeStatus.DELETED.value,
+        Practice.status.in_(SLOT_HOLDING_STATUSES),
     )
     if since is not None:
         stmt = stmt.where(Practice.created_at >= since)
@@ -2104,7 +2110,8 @@ async def _find_recent_duplicate_practice(
     body: CreatePracticeRequest,
     session: AsyncSession,
 ) -> Practice | None:
-    """PROMPT №559 idempotency check: a non-deleted practice this SAME master
+    """PROMPT №559 idempotency check: a practice holding its slot (BE-424:
+    not a cancelled, a completed or a deleted one) that this SAME master
     created within the last practice_duplicate_submit_window_minutes, with
     the identical title, scheduled_at, AND recurrence spec, is treated as
     the master's earlier submission having already gone through -- not a
@@ -2226,6 +2233,73 @@ async def managed_practice_response(
     )
 
 
+async def _insert_or_winner(
+    practice: Practice,
+    master_id: UUID,
+    body: CreatePracticeRequest,
+    school_id: UUID | None,
+    session: AsyncSession,
+) -> Practice | None:
+    """INSERT the practice; or the one that holds its slot, when a concurrent
+    request got there first (create_practice, A4 V7).
+
+    Two rounds, because the slot can come free under the loser: its INSERT
+    waited for the winner's commit and failed, and the winner was cancelled
+    or deleted before the SELECT here (BE-424). Nobody to return and the slot
+    free -- the INSERT is repeated. Losing the second round the same way
+    takes another create and another cancellation in between: 409, not a
+    third round.
+    """
+    for _ in range(2):
+        try:
+            async with session.begin_nested():
+                session.add(practice)
+                await session.flush()
+            return None
+        except IntegrityError as exc:
+            if is_slot_taken(exc):
+                winner = await _find_duplicate_practice(
+                    master_id, body, session, since=None,
+                )
+                if winner is not None:
+                    return winner
+                continue
+            # BE-74: the OTHER constraint this INSERT can fail. The school was
+            # validated above, and delete_school may have deleted it
+            # since: the INSERT waited on the school row's lock (the FK check
+            # takes KEY SHARE) and then failed the FK. That used to fall
+            # through to the bare `raise` below -- a 500 because somebody
+            # deleted a school. It is the very fact the validation refuses, so
+            # it gets the validation's 400. Told apart by READING the school
+            # again: a school that is gone is the FK.
+            # The other order of the same race does not land here: an INSERT
+            # that commits before the school's DELETE succeeds, and the DELETE's
+            # FK action then turns the practice public and schoolless (trigger
+            # of migration be74a1b2c3d4).
+            # A SELECT, not session.get: get answers from the identity map,
+            # and a school object loaded earlier in this session would still
+            # be there after the row was deleted.
+            if school_id is not None and (
+                await session.execute(
+                    select(School.id).where(
+                        School.id == school_id,
+                    )
+                )
+            ).scalar_one_or_none() is None:
+                raise BadRequestError(
+                    _SCHOOL_NOT_USABLE, code=_SCHOOL_NOT_USABLE_CODE,
+                ) from None
+            raise
+    raise _slot_taken()
+
+
+def _slot_taken() -> ConflictError:
+    return ConflictError(
+        "The master already has a practice with this title at this time",
+        code="practice_slot_taken",
+    )
+
+
 async def create_practice(
     user: User,
     body: CreatePracticeRequest,
@@ -2273,9 +2347,12 @@ async def create_practice(
     SAVEPOINT, PROMPT №525): a plain try/except around the flush is not
     enough by itself to keep the CALLER's own transaction usable after a
     database-level abort (PendingRollbackError) -- something has to roll
-    back TO. On IntegrityError, the race was LOST: look up the winning row
-    (unwindowed -- it is guaranteed to exist and match exactly) and return
-    it, exactly like the window check's own duplicate-return path.
+    back TO. On a taken slot, the race was LOST: look up the winning row
+    (unwindowed) and return it, exactly like the window check's own
+    duplicate-return path. The winner may have been cancelled or deleted
+    between the two statements (BE-424): the slot is free then, and the
+    INSERT is made once more; lost again with nobody to return -- 409
+    practice_slot_taken.
 
     BE-102: THE PRACTICE'S MASTER IS master_id, NOT ALWAYS THE CALLER. A
     school curator may create a practice for a master of their school
@@ -2458,56 +2535,19 @@ async def create_practice(
         data["recurrence"] = body.recurrence.model_dump(mode="json")
     practice.set_jsonb("data", data)
 
-    try:
-        async with session.begin_nested():
-            session.add(practice)
-            await session.flush()
-    except IntegrityError:
-        winner = await _find_duplicate_practice(
-            master_id, body, session, since=None,
+    winner = await _insert_or_winner(
+        practice, master_id, body, effective_school_id, session,
+    )
+    if winner is not None:
+        await _same_school_or_409(winner, body, session)
+        logger.info(
+            "practice_create_race_lost",
+            master_id=str(master_id),
+            actor_id=str(user.id),
+            existing_practice_id=str(winner.id),
+            title=body.title,
         )
-        if winner is not None:
-            await _same_school_or_409(winner, body, session)
-            logger.info(
-                "practice_create_race_lost",
-                master_id=str(master_id),
-                actor_id=str(user.id),
-                existing_practice_id=str(winner.id),
-                title=body.title,
-            )
-            return winner, True
-        # BE-74: the OTHER constraint this INSERT can fail. The school was
-        # validated above, and delete_school may have deleted it
-        # since: the INSERT waited on the school row's lock (the FK check
-        # takes KEY SHARE) and then failed the FK. That used to fall
-        # through to the bare `raise` below -- a 500 because somebody
-        # deleted a school. It is the very fact the validation refuses, so
-        # it gets the validation's 400. Told apart by READING the school
-        # again rather than by parsing the error: no winner was found, so
-        # the unique index did not fire; a school that is gone is the FK.
-        # The other order of the same race does not land here: an INSERT
-        # that commits before the school's DELETE succeeds, and the DELETE's
-        # FK action then turns the practice public and schoolless (trigger
-        # of migration be74a1b2c3d4).
-        # A SELECT, not session.get: get answers from the identity map,
-        # and a school object loaded earlier in this session would still
-        # be there after the row was deleted.
-        if effective_school_id is not None and (
-            await session.execute(
-                select(School.id).where(
-                    School.id == effective_school_id,
-                )
-            )
-        ).scalar_one_or_none() is None:
-            raise BadRequestError(
-                _SCHOOL_NOT_USABLE, code=_SCHOOL_NOT_USABLE_CODE,
-            ) from None
-        # Practically unreachable: uq_practice_master_title_scheduled_
-        # recurrence only fires on an exact (master_id, title,
-        # scheduled_at, recurrence) collision, so the winner must exist.
-        # Re-raise rather than silently returning nothing a caller isn't
-        # prepared to handle.
-        raise
+        return winner, True
 
     # BE-368: the addressee of a «Личная» (path 1) -- one of the master's
     # «Мои ученики», reachable by his practices. After the INSERT, before
@@ -2910,6 +2950,8 @@ async def update_practice(
         if status transition is invalid,
         if pricing invariant is violated,
         or if price is changed with active bookings (CQ-05).
+    Raises ConflictError (practice_slot_taken) if the new title or time is
+        the slot of another practice of the master (BE-424).
 
     Calendar taxonomy (direction / difficulty / style) is handled in a
     separate JSONB branch (data.taxonomy) -- see _TAXONOMY_FIELDS. These keys
@@ -3250,6 +3292,15 @@ async def update_practice(
     # Apply only provided column fields.
     for field, value in update_data.items():
         setattr(practice, field, value)
+    # BE-424: written HERE, not by whichever later query flushes first: the
+    # title or the time may be another living practice's slot, and that is an
+    # answer (409), given before anybody is told of the edit.
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        if is_slot_taken(exc):
+            raise _slot_taken() from None
+        raise
 
     # BE-368: the addressee, on the practice as it now stands.
     await one_on_one_service.finish_update(

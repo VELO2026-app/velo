@@ -19,7 +19,8 @@
 
   State machine action buttons (below form):
     draft      -> publish (i18n:masterScreens.editPractice.actions.publish)
-                  -- PATCH status=scheduled
+                  -- PATCH status=scheduled. With unsaved edits it asks first:
+                  save them and publish (one PATCH), or stay (FE-527)
                   delete draft (i18n:masterScreens.editPractice.actions.deleteDraft)
                   -- DELETE (soft-delete, draft only)
     scheduled  -> cancel (i18n:masterScreens.editPractice.actions.cancelPractice)
@@ -316,7 +317,7 @@
             block
             :loading="saving"
             :disabled="anyLoading"
-            @click="save"
+            @click="save(false)"
           >
             {{ t('ui.save') }}
           </VButton>
@@ -393,6 +394,16 @@
         :loading="confirmDialog.loading"
         @confirm="confirmDialog.onConfirm"
         @cancel="confirmDialog.visible = false"
+      />
+
+      <!-- FE-527: compact -- at md the long confirm label overflows a 320px screen. -->
+      <VConfirmDialog
+        :open="publishQuestionOpen"
+        :message="t('masterScreens.editPractice.confirm.unsavedPublish')"
+        :confirm-label="t('masterScreens.editPractice.saveAndPublish')"
+        compact-actions
+        @confirm="saveAndPublish"
+        @cancel="publishQuestionOpen = false"
       />
 
       <!-- Branded cancel-practice modal (replaces the generic confirm for cancel;
@@ -519,6 +530,9 @@ const lockedTextId = useId()
 const transitioning = ref(false)
 const cancelling = ref(false)
 const deleting = ref(false)
+
+/** FE-527: Publish was pressed over unsaved edits, and the question is on show. */
+const publishQuestionOpen = ref(false)
 
 // Branded cancel modal (Q3=A, 2026-06-12).
 const cancelModalOpen = ref(false)
@@ -824,7 +838,11 @@ function audienceChanged(): boolean {
 }
 
 // -- Save --
-async function save(): Promise<void> {
+/** Set by `save`: Publish asked for this save, so its PATCH carries the status too. */
+let publishOnSave = false
+
+async function save(publish: boolean): Promise<void> {
+  publishOnSave = publish
   if (!validate()) {
     await revealFirstFieldError()
     return
@@ -912,13 +930,17 @@ async function commitSave(word?: LateChangeConfirmation): Promise<void> {
   confirmDialog.loading = true
   clearRefusals()
   clearServiceKindRefusal()
+  const publish = publishOnSave
   let body: ReturnType<typeof toPracticePatch> = null
   try {
-    body = baseline ? toPracticePatch(form, baseline, audienceChanged()) : null
-    if (body === undefined) {
+    const patch = baseline ? toPracticePatch(form, baseline, audienceChanged()) : null
+    if (patch === undefined) {
       toast.error(invalidScheduleText())
       return
     }
+    // The edits and the status travel in one PATCH: the backend applies it
+    // whole or not at all, so a refused edit is never published (FE-527).
+    body = publish ? { ...patch, status: 'scheduled' } : patch
     if (body === null) {
       // Nothing differs from the server record: no request, no lost-update risk.
       closeConfirms()
@@ -933,8 +955,10 @@ async function commitSave(word?: LateChangeConfirmation): Promise<void> {
     practice.value = updated
     baseline = sent
     closeConfirms()
-    toast.success(t('ui.saved'))
+    if (publish) toast.success(t('masterScreens.editPractice.toast.published'))
+    else toast.success(t('ui.saved'))
     await myPracticesChanged(queryCache)
+    if (publish) void router.push({ name: 'master-practices' })
   } catch (e) {
     if (lateMove.demanded(e)) {
       closeConfirms()
@@ -950,7 +974,10 @@ async function commitSave(word?: LateChangeConfirmation): Promise<void> {
       closeConfirms()
       toast.error(t('practice.price.locked'))
     } else {
-      toast.error(practiceSaveErrorText(e, t('masterScreens.editPractice.toast.saveFailed')))
+      const fallback = publish
+        ? t('masterScreens.editPractice.toast.publishFailed')
+        : t('masterScreens.editPractice.toast.saveFailed')
+      toast.error(practiceSaveErrorText(e, fallback))
     }
   } finally {
     saving.value = false
@@ -972,8 +999,24 @@ async function bookedMeanwhile(e: unknown): Promise<boolean> {
 }
 
 // -- Publish: draft -> scheduled --
+/** Whether the form holds something the server record does not. */
+function hasUnsavedEdits(): boolean {
+  return baseline !== null && toPracticePatch(form, baseline, audienceChanged()) !== null
+}
+
+function saveAndPublish(): void {
+  // Closed before the save: a field that fails validation must be seen.
+  publishQuestionOpen.value = false
+  void save(true)
+}
+
 async function publish(): Promise<void> {
   if (anyLoading.value) return
+  // The status alone would drop what is typed: ask before the edits travel with it.
+  if (hasUnsavedEdits()) {
+    publishQuestionOpen.value = true
+    return
+  }
   transitioning.value = true
   try {
     const updated = await updatePractice(practiceId, { status: 'scheduled' })
