@@ -413,6 +413,86 @@ describe('ChatThreadScreen', () => {
     expect(host?.querySelectorAll('[data-state="failed"]')).toHaveLength(1)
   })
 
+  // FE-530: the poll checks for a send only BEFORE it asks. An answer read by
+  // the server before the send, landing after it, must not erase the message.
+  /** The next read stays on the wire until the test answers it. */
+  function holdNextRead(): (page: ReturnType<typeof feed>) => void {
+    let answer!: (page: ReturnType<typeof feed>) => void
+    vi.mocked(chatsApi.listChatMessages).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+    )
+    return answer
+  }
+
+  async function sendOwn(text: string): Promise<void> {
+    vi.mocked(chatsApi.sendChatMessage).mockResolvedValueOnce(
+      msg({ id: 'm-9', sender: MY_ID, body: text }),
+    )
+    await type(text)
+    sendBtn().click()
+    await vi.advanceTimersByTimeAsync(0)
+  }
+
+  it('FE-530: a poll answer read before a send does not erase the delivered message', async () => {
+    vi.useFakeTimers()
+    vi.mocked(chatsApi.listChatMessages).mockResolvedValue(feed([msg()]))
+    mount()
+    await vi.advanceTimersByTimeAsync(0)
+
+    const answer = holdNextRead()
+    await vi.advanceTimersByTimeAsync(12_000)
+    await sendOwn('моё')
+    expect(bodies()).toEqual(['привет', 'моё'])
+
+    answer(feed([msg()]))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(bodies()).toEqual(['привет', 'моё'])
+  })
+
+  it('FE-530: that late answer still delivers the peer message and the translation it carries', async () => {
+    vi.useFakeTimers()
+    vi.mocked(chatsApi.listChatMessages).mockResolvedValue(
+      feed([msg({ id: 'm-1', body: null, translation: 'translating' })]),
+    )
+    mount()
+    await vi.advanceTimersByTimeAsync(0)
+
+    const answer = holdNextRead()
+    await vi.advanceTimersByTimeAsync(3_000)
+    await sendOwn('моё')
+    vi.mocked(chatsApi.markChatRead).mockClear()
+
+    answer(
+      feed([
+        msg({ id: 'm-2', body: 'чужое' }),
+        msg({ id: 'm-1', body: 'вот перевод', translation: null }),
+      ]),
+    )
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(bodies()).toEqual(['вот перевод', 'чужое', 'моё'])
+    expect(chatsApi.markChatRead).toHaveBeenCalledWith(THREAD_ID)
+  })
+
+  it('FE-530: a late answer that already holds the sent message does not draw it twice', async () => {
+    vi.useFakeTimers()
+    vi.mocked(chatsApi.listChatMessages).mockResolvedValue(feed([msg()]))
+    mount()
+    await vi.advanceTimersByTimeAsync(0)
+
+    const answer = holdNextRead()
+    await vi.advanceTimersByTimeAsync(12_000)
+    await sendOwn('моё')
+
+    answer(feed([msg({ id: 'm-9', sender: MY_ID, body: 'моё' }), msg()]))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(bodies()).toEqual(['привет', 'моё'])
+  })
+
   // PROMPT №740 (track 2, B48) used to make the send control ABSENT while
   // empty (v-if, not :disabled). [owner pass] That is superseded: the disc is
   // ALWAYS rendered, Telegram-style -- an empty/whitespace tap is a guarded

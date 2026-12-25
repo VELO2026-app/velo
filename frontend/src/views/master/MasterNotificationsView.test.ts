@@ -41,6 +41,7 @@ import { createApp, nextTick, type App } from 'vue'
 import { ApiResponseError } from '@/api/client'
 import MasterNotificationsView from '@/views/master/MasterNotificationsView.vue'
 import { setLocale } from '@/locales'
+import { notifySessionEnd } from '@/platform/session'
 
 const back = vi.fn()
 const replace = vi.fn()
@@ -147,6 +148,43 @@ function sheetSaveBtn(): HTMLButtonElement | null {
   return liveSheet()?.querySelector<HTMLButtonElement>('.v-sheet__save') ?? null
 }
 
+/** The Retry button of a failed read, when the screen draws one. */
+function retryButton(): HTMLButtonElement | null {
+  return host?.querySelector<HTMLButtonElement>('[data-testid="screen-error"] button') ?? null
+}
+
+/** Every way the screen offers right now to change the delivery schedule: a day and both times. */
+async function tryScheduleEdits(): Promise<void> {
+  host?.querySelector<HTMLButtonElement>('.v-day-picker__day')?.click()
+  await flush()
+  for (const field of timeFields()) {
+    field.click()
+    await flush()
+    sheetSaveBtn()?.click()
+    await flush()
+  }
+}
+
+/** A request the test answers, or rejects, by hand. */
+function held(): {
+  promise: Promise<unknown>
+  answer: (value: unknown) => void
+  reject: (error: Error) => void
+} {
+  let answer!: (value: unknown) => void
+  let reject!: (error: Error) => void
+  const promise = new Promise<unknown>((res, rej) => {
+    answer = res
+    reject = rej
+  })
+  return { promise, answer, reject }
+}
+
+/** The preferences as read, with the reminders category muted or not. */
+function withReminders(on: boolean): typeof FACADE {
+  return { ...structuredClone(FACADE), categories: { ...FACADE.categories, reminders: on } }
+}
+
 // -----------------------------------------------------------------------------
 
 beforeEach(() => {
@@ -160,6 +198,8 @@ beforeEach(() => {
 
 afterEach(() => {
   unmountOnly()
+  // The write turns outlive the screen: a case that left one open must not hold the next.
+  notifySessionEnd('dropped')
   document.body.querySelectorAll('.v-sheet__overlay').forEach((el) => el.remove())
   vi.clearAllMocks()
 })
@@ -290,15 +330,6 @@ describe('MasterNotificationsView', () => {
 
       expect(prefsPut).toHaveBeenCalled()
       expect(toastError).not.toHaveBeenCalled()
-    })
-
-    it('a failed load (comms down / recipient unsynced) leaves the defaults on screen -- degrade, never crash', async () => {
-      prefsGet.mockRejectedValueOnce(new Error('502'))
-      mount()
-      await flush()
-
-      expect(isOn('Новое бронирование')).toBe(true) // defaults intact
-      expect(dayOn('ПН')).toBe(true)
     })
   })
 
@@ -567,6 +598,290 @@ describe('MasterNotificationsView', () => {
         schedule: { from: '21:00', to: '00:00', days: ['mon', 'tue'] },
       })
     })
+  })
+})
+
+// The screen's defaults are not the master's schedule, and a schedule write replaces it whole.
+describe('MasterNotificationsView -- an unread schedule is never written (FE-528)', () => {
+  it('after a failed read nothing writes the schedule, while a category switch stays live (FE-258)', async () => {
+    prefsGet.mockRejectedValueOnce(new Error('502'))
+    mount()
+    await flush()
+
+    await tryScheduleEdits()
+
+    expect(prefsPut).not.toHaveBeenCalled()
+    expect(retryButton()).not.toBeNull()
+
+    switchByRow('Напоминание').click()
+    await flush()
+    expect(prefsPut.mock.calls).toEqual([[{ categories: { reminders: false } }]])
+  })
+
+  it('nothing writes the schedule before the read answers', async () => {
+    prefsGet.mockReturnValueOnce(new Promise(() => {}))
+    mount()
+    await flush()
+
+    await tryScheduleEdits()
+
+    expect(prefsPut).not.toHaveBeenCalled()
+    expect(host?.querySelector('.v-loader')).not.toBeNull()
+  })
+
+  it('Retry shows a loader, then the saved schedule, and an edit saves that one', async () => {
+    let answer: (prefs: unknown) => void = () => {}
+    prefsGet.mockRejectedValueOnce(new Error('502'))
+    prefsGet.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    mount()
+    await flush()
+
+    retryButton()?.click()
+    await flush()
+
+    // The retry is a read in flight as well: no second Retry, nothing to write.
+    expect(host?.querySelector('.v-loader')).not.toBeNull()
+    expect(retryButton()).toBeNull()
+
+    answer({
+      ...structuredClone(FACADE),
+      schedule: { from: '09:00', to: '21:00', days: ['mon'] },
+    })
+    await flush()
+
+    expect(fromField().textContent?.trim()).toBe('09:00')
+    expect(toField().textContent?.trim()).toBe('21:00')
+    dayBtn('ВТ').click()
+    await flush()
+    expect(prefsPut.mock.calls).toEqual([
+      [{ schedule: { from: '09:00', to: '21:00', days: ['mon', 'tue'] } }],
+    ])
+  })
+})
+
+// The switches stay live around a read (FE-258), so a read and a write can answer in any order.
+describe('MasterNotificationsView -- a switch pressed around a read (FE-528)', () => {
+  it.each(['before', 'after'] as const)(
+    'a press made while Retry reads stays, when the write answers %s the read',
+    async (order) => {
+      const read = held()
+      const write = held()
+      prefsGet.mockRejectedValueOnce(new Error('502'))
+      prefsGet.mockReturnValueOnce(read.promise)
+      prefsPut.mockReturnValueOnce(write.promise)
+      mount()
+      await flush()
+      retryButton()?.click()
+      await flush()
+
+      switchByRow('Напоминание').click()
+      await flush()
+      if (order === 'before') write.answer(structuredClone(FACADE))
+      await flush()
+      // Served before the write reached the server: the read still says "on".
+      read.answer(withReminders(true))
+      await flush()
+      expect(isOn('Напоминание')).toBe(false)
+
+      write.answer(structuredClone(FACADE))
+      await flush()
+      expect(isOn('Напоминание')).toBe(false)
+    },
+  )
+
+  it('a rejected write returns the switch to what Retry read, not to the default', async () => {
+    const write = held()
+    prefsGet.mockRejectedValueOnce(new Error('502'))
+    prefsGet.mockResolvedValueOnce(withReminders(false))
+    prefsPut.mockReturnValueOnce(write.promise)
+    mount()
+    await flush()
+    switchByRow('Напоминание').click()
+    await flush()
+
+    retryButton()?.click()
+    await flush()
+    write.reject(new Error('500'))
+    await flush()
+
+    expect(isOn('Напоминание')).toBe(false)
+  })
+
+  it('a write accepted before Retry does not hide what Retry reads', async () => {
+    prefsGet.mockRejectedValueOnce(new Error('502'))
+    prefsGet.mockResolvedValueOnce(withReminders(true))
+    mount()
+    await flush()
+    switchByRow('Напоминание').click()
+    await flush()
+    expect(isOn('Напоминание')).toBe(false)
+
+    // Switched back on elsewhere in the meantime.
+    retryButton()?.click()
+    await flush()
+
+    expect(isOn('Напоминание')).toBe(true)
+  })
+})
+
+// Two writes of one category sent together can be taken or answered in either order.
+describe('MasterNotificationsView -- the writes of one category go in turn (FE-528)', () => {
+  it.each(['accepted', 'refused'] as const)(
+    'the second press is written after the first is %s, and stays on screen',
+    async (outcome) => {
+      const first = held()
+      prefsPut.mockReturnValueOnce(first.promise) // any later write is answered at once
+      mount()
+      await flush()
+      switchByRow('Новое бронирование').click()
+      await flush()
+      switchByRow('Отмена бронирования').click() // the same category, behind the other row
+      await flush()
+      switchByRow('Напоминание').click() // another category does not wait
+      await flush()
+
+      expect(isOn('Новое бронирование')).toBe(true)
+      expect(prefsPut.mock.calls).toEqual([
+        [{ categories: { bookings: false } }],
+        [{ categories: { reminders: false } }],
+      ])
+
+      if (outcome === 'accepted') first.answer(structuredClone(FACADE))
+      else first.reject(new Error('500'))
+      await flush()
+
+      expect(prefsPut.mock.calls[2]).toEqual([{ categories: { bookings: true } }])
+      expect(isOn('Новое бронирование')).toBe(true)
+    },
+  )
+
+  it('a refused second write returns the switch to what the first one saved', async () => {
+    const first = held()
+    const second = held()
+    prefsPut.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+    mount()
+    await flush()
+    switchByRow('Напоминание').click()
+    await flush()
+    expect(isOn('Напоминание')).toBe(false)
+    expect(isOn('Сообщения учеников')).toBe(true) // the write is the reminders' own
+    switchByRow('Напоминание').click()
+    await flush()
+    expect(isOn('Напоминание')).toBe(true)
+
+    first.answer(structuredClone(FACADE))
+    await flush()
+    second.reject(new Error('500'))
+    await flush()
+
+    expect(isOn('Напоминание')).toBe(false)
+  })
+
+  it('keeps the turn when the screen is left and opened again', async () => {
+    const first = held()
+    prefsPut.mockReturnValueOnce(first.promise)
+    mount()
+    await flush()
+    switchByRow('Напоминание').click() // off
+    await flush()
+    switchByRow('Напоминание').click() // on, waiting
+    await flush()
+    unmountOnly()
+    mount()
+    await flush()
+
+    switchByRow('Напоминание').click() // this screen shows "on": off is the last press
+    await flush()
+    expect(prefsPut).toHaveBeenCalledTimes(1)
+
+    first.answer(structuredClone(FACADE))
+    await flush()
+    expect(prefsPut.mock.calls).toEqual(
+      [false, true, false].map((reminders) => [{ categories: { reminders } }]),
+    )
+  })
+
+  it('drops a waiting write when the session ends, and the next account does not wait for it', async () => {
+    const first = held()
+    prefsPut.mockReturnValueOnce(first.promise)
+    mount()
+    await flush()
+    switchByRow('Напоминание').click() // off, in flight
+    await flush()
+    switchByRow('Напоминание').click() // on, waiting
+    await flush()
+
+    notifySessionEnd('logout')
+    unmountOnly()
+    mount()
+    await flush()
+    expect(prefsGet).toHaveBeenCalledTimes(2) // its read does not wait either
+    switchByRow('Напоминание').click() // the next account: off
+    await flush()
+    expect(prefsPut).toHaveBeenCalledTimes(2) // sent while the old write is still in flight
+    first.answer(structuredClone(FACADE))
+    await flush()
+
+    expect(prefsPut.mock.calls).toEqual(
+      [false, false].map((reminders) => [{ categories: { reminders } }]),
+    )
+  })
+
+  it('sends no read for a screen that was left while it waited for the queue', async () => {
+    const first = held()
+    prefsPut.mockReturnValueOnce(first.promise)
+    mount()
+    await flush()
+    switchByRow('Напоминание').click()
+    await flush()
+    unmountOnly()
+    mount()
+    await flush()
+    unmountOnly()
+
+    first.answer(structuredClone(FACADE))
+    await flush()
+
+    expect(prefsGet).toHaveBeenCalledTimes(1) // the first screen's own
+  })
+
+  // Review of PR #519: a read sent between the two writes of a double press is answered with the
+  // older one, and the new screen knows nothing of the newer.
+  it('a reopened screen reads after the queued writes, so it shows what the server holds', async () => {
+    // A slow server: it takes the requests in the order they were sent, each as it answers it.
+    let reminders = true
+    const unanswered: (() => void)[] = []
+    const later = (handle: () => unknown): Promise<unknown> => {
+      const request = held()
+      unanswered.push(() => request.answer(handle()))
+      return request.promise
+    }
+    const answerNext = async (): Promise<void> => {
+      unanswered.shift()?.()
+      await flush()
+    }
+    prefsGet.mockImplementation(() => later(() => withReminders(reminders)))
+    prefsPut.mockImplementation((patch: { categories: { reminders: boolean } }) =>
+      later(() => (reminders = patch.categories.reminders)),
+    )
+    mount()
+    await flush()
+    await answerNext() // the first screen's read
+    switchByRow('Напоминание').click() // off
+    await flush()
+    switchByRow('Напоминание').click() // on again, waiting for the first write
+    await flush()
+    unmountOnly()
+
+    mount() // before either write is answered
+    await flush()
+    await answerNext() // the first write
+    await answerNext()
+    await answerNext()
+
+    expect(unanswered).toHaveLength(0)
+    expect(reminders).toBe(true)
+    expect(isOn('Напоминание')).toBe(true)
   })
 })
 

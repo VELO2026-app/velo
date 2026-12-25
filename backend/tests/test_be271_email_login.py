@@ -198,7 +198,7 @@ async def cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
 
 async def _clear_limits() -> None:
     redis = get_redis()
-    for pattern in ("email_start*", "email_login*", "email_flow*"):
+    for pattern in ("email_start*", "email_login*", "email_reset*", "email_flow*"):
         keys = [k async for k in redis.scan_iter(match=pattern)]
         if keys:
             await redis.delete(*keys)
