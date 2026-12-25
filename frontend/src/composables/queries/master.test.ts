@@ -168,6 +168,48 @@ describe('loadMasterProfile (the guards)', () => {
       missing: false,
     })
   })
+
+  it('a held profile is served after a failed re-read, with no request in the way', async () => {
+    vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValueOnce(fakeProfile())
+    await loadMasterProfile()
+    vi.mocked(mastersApi.getMyMasterProfile).mockRejectedValueOnce(new Error('network down'))
+    await loadMasterProfile(undefined, { force: true })
+
+    vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(fakeProfile({ status: 'pending' }))
+    expect(await loadMasterProfile()).toEqual({ profile: fakeProfile(), missing: false })
+    expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(2)
+    expect((await loadMasterProfile(undefined, { force: true })).profile?.status).toBe('pending')
+  })
+
+  it('with no profile held, a network failure is asked again by the next reader', async () => {
+    vi.mocked(mastersApi.getMyMasterProfile).mockRejectedValueOnce(new Error('network down'))
+    await loadMasterProfile()
+
+    vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(fakeProfile())
+    expect(await loadMasterProfile()).toEqual({ profile: fakeProfile(), missing: false })
+  })
+
+  it('a held profile whose application is gone is asked for again', async () => {
+    vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValueOnce(fakeProfile())
+    await loadMasterProfile()
+    vi.mocked(mastersApi.getMyMasterProfile).mockRejectedValueOnce(
+      new ApiResponseError(403, 'Профиль мастера не найден', 'master_profile_not_found'),
+    )
+    await loadMasterProfile(undefined, { force: true })
+
+    vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(fakeProfile())
+    expect(await loadMasterProfile()).toEqual({ profile: fakeProfile(), missing: false })
+    expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(3)
+  })
+
+  it('a held profile marked stale is asked for again', async () => {
+    vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(fakeProfile())
+    await loadMasterProfile()
+    await useQueryCache().invalidateQueries({ key: keys.masters.profile() })
+
+    await loadMasterProfile()
+    expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('useMasterProfile (the screens)', () => {
@@ -292,8 +334,8 @@ describe('useMyPractices (the practice lists)', () => {
 
     expect(mastersApi.getMyPractices).toHaveBeenCalledTimes(1)
     expect(mastersApi.getMyPractices).toHaveBeenCalledWith('upcoming', 20, 0)
-    expect(lists.upcoming!.practices.value).toEqual(items)
-    expect(lists.upcoming!.total.value).toBe(2)
+    expect(lists.upcoming?.practices.value).toEqual(items)
+    expect(lists.upcoming?.total.value).toBe(2)
   })
 
   it('a list turned off is not asked for until it is turned on (the past tab)', async () => {
@@ -307,7 +349,7 @@ describe('useMyPractices (the practice lists)', () => {
     await flush()
 
     expect(mastersApi.getMyPractices).toHaveBeenCalledWith('past', 20, 0)
-    expect(lists.past!.practices.value.map((p) => p.id)).toEqual(['p1'])
+    expect(lists.past?.practices.value.map((p) => p.id)).toEqual(['p1'])
   })
 
   it('a remount within the staleness window asks nothing -- even for zero practices (W-4)', async () => {
@@ -333,12 +375,12 @@ describe('useMyPractices (the practice lists)', () => {
     mountLists([['upcoming', { refetchOnMount: 'always' }]])
     await flush()
     expect(mastersApi.getMyPractices).toHaveBeenCalledTimes(2)
-    expect(lists.upcoming!.practices.value.map((p) => p.id)).toEqual(['old'])
-    expect(lists.upcoming!.loading.value).toBe(false)
+    expect(lists.upcoming?.practices.value.map((p) => p.id)).toEqual(['old'])
+    expect(lists.upcoming?.loading.value).toBe(false)
 
     answer(page([fakePractice('fresh')]))
     await flush()
-    expect(lists.upcoming!.practices.value.map((p) => p.id)).toEqual(['fresh'])
+    expect(lists.upcoming?.practices.value.map((p) => p.id)).toEqual(['fresh'])
   })
 
   it('a failed refetch keeps the list on screen (no error state)', async () => {
@@ -350,8 +392,8 @@ describe('useMyPractices (the practice lists)', () => {
     mountLists([['upcoming', { refetchOnMount: 'always' }]])
     await flush()
 
-    expect(lists.upcoming!.practices.value.map((p) => p.id)).toEqual(['kept'])
-    expect(lists.upcoming!.failed.value).toBe(false)
+    expect(lists.upcoming?.practices.value.map((p) => p.id)).toEqual(['kept'])
+    expect(lists.upcoming?.failed.value).toBe(false)
   })
 
   it('a failed first load is the error state', async () => {
@@ -359,8 +401,8 @@ describe('useMyPractices (the practice lists)', () => {
     mountLists([['upcoming']])
     await flush()
 
-    expect(lists.upcoming!.failed.value).toBe(true)
-    expect(lists.upcoming!.error.value).toBeInstanceOf(Error)
+    expect(lists.upcoming?.failed.value).toBe(true)
+    expect(lists.upcoming?.error.value).toBeInstanceOf(Error)
   })
 
   it('loadMore asks the next offset and appends; a failed next page rejects and keeps the list', async () => {
@@ -368,17 +410,17 @@ describe('useMyPractices (the practice lists)', () => {
     vi.mocked(mastersApi.getMyPractices).mockResolvedValueOnce(page(first, 21))
     mountLists([['past']])
     await flush()
-    expect(lists.past!.hasMore.value).toBe(true)
+    expect(lists.past?.hasMore.value).toBe(true)
 
     vi.mocked(mastersApi.getMyPractices).mockRejectedValueOnce(new Error('page 2 down'))
-    await expect(lists.past!.loadMore()).rejects.toThrow('page 2 down')
-    expect(lists.past!.practices.value).toHaveLength(20)
+    await expect(lists.past?.loadMore()).rejects.toThrow('page 2 down')
+    expect(lists.past?.practices.value).toHaveLength(20)
 
     vi.mocked(mastersApi.getMyPractices).mockResolvedValueOnce(page([fakePractice('b0')], 21, 20))
-    await lists.past!.loadMore()
+    await lists.past?.loadMore()
     expect(mastersApi.getMyPractices).toHaveBeenLastCalledWith('past', 20, 20)
-    expect(lists.past!.practices.value).toHaveLength(21)
-    expect(lists.past!.hasMore.value).toBe(false)
+    expect(lists.past?.practices.value).toHaveLength(21)
+    expect(lists.past?.hasMore.value).toBe(false)
   })
 
   it('cachedMyPractice finds a practice in either loaded list, without a request', async () => {
@@ -439,14 +481,14 @@ describe('useMyPractices (the practice lists)', () => {
     vi.mocked(mastersApi.getMyPractices).mockReturnValueOnce(
       new Promise((resolve) => (answer = resolve)),
     )
-    const refetch = lists.upcoming!.refetch()
-    const more = lists.upcoming!.loadMore()
+    const refetch = lists.upcoming?.refetch()
+    const more = lists.upcoming?.loadMore()
     answer(page([fakePractice('fresh'), ...first.slice(1)], 40))
     await refetch
     await more
 
     // The refetch's page 1 landed (not dropped as cancelled).
-    expect(lists.upcoming!.practices.value[0]?.id).toBe('fresh')
+    expect(lists.upcoming?.practices.value[0]?.id).toBe('fresh')
   })
 
   it('myPracticesChanged never rejects when a refetch fails', async () => {

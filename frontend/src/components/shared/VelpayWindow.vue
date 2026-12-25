@@ -10,9 +10,11 @@
   header of its own in it, an agent's form fills it, and the page asks for at
   least 320 x 568 px. A window wider than a phone holds a column of 480 px.
   The one thing the app keeps is the close button, in a row above the page.
-  The row gives its height back when the screen cannot hold both it and
-  568 px of the page, and the button then lies over the page's corner. A screen
-  smaller than 320 x 568 gives the page all it has, and the page scrolls.
+  The row is never given up (FE-534): an agent's form has controls of its own
+  in that corner -- WayForPay's language switcher is one -- and a button over
+  the page would take their taps and close the window. So on a screen lower
+  than 612 px (the row plus 568) the page gets what is left under the row,
+  less than 568 px, and scrolls.
   The window has no visible title; the title names the dialog.
 
   The page talks back with `postMessage`. A message is believed only when
@@ -158,14 +160,14 @@ onBeforeUnmount(() => offWindowEvent('message', onMessage))
   background: var(--velo-bg-card-solid);
 }
 
-/* The row of the close button. It shrinks, down to nothing, before the frame
-   does; the button stays where it is, above the frame. */
+/* The row of the close button. It never shrinks: nothing of the app lies over
+   the page. */
 .velpay-window__bar {
   position: relative;
-  flex: 0 1 var(--velo-size-44);
+  flex: 0 0 var(--velo-size-44);
 }
 
-/* 32px to see, 44px to touch. The disc is opaque: it may lie over the page. */
+/* 32px to see, 44px to touch. */
 .velpay-window__close {
   position: absolute;
   top: var(--velo-gap-6);
@@ -189,10 +191,11 @@ onBeforeUnmount(() => offWindowEvent('message', onMessage))
   inset: calc(-1 * var(--velo-gap-6));
 }
 
-/* Contract 3.3a: at least 568px high wherever the window is, and all of a
-   window that is lower than that. */
+/* All that the row leaves. `min-height: 0` lets the frame go below the 150px
+   an iframe has by itself. */
 .velpay-window__frame {
-  flex: 1 0 min(568px, 100%);
+  flex: 1;
+  min-height: 0;
   width: 100%;
   border: 0;
 }

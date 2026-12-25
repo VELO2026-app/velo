@@ -11,12 +11,13 @@
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick } from 'vue'
-import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import { createApp, defineComponent, h, nextTick, type App } from 'vue'
+import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 import {
   UPDATE_TIMEOUT_MS,
   __resetViewTransitionsForTest,
   installViewTransitions,
+  lastNavigationWasPop,
   transitionKind,
 } from '@/router/viewTransition'
 
@@ -394,5 +395,83 @@ describe('the timers of a screen change outlive no document (FE-186)', () => {
     expect(vi.getTimerCount()).toBeGreaterThan(0)
     __resetViewTransitionsForTest()
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('a refused move leaves no «pop» behind (FE-535)', () => {
+  let app: App | null = null
+
+  afterEach(() => {
+    app?.unmount()
+    app = null
+    __resetViewTransitionsForTest()
+    root().remove('vt-leave', 'vt-fallback', 'vt-tab', 'vt-forward', 'vt-back')
+  })
+
+  /** A router two steps deep, on a shown screen whose own leave guard is `leave`. */
+  async function deepRouter(leave: () => boolean | Promise<boolean>): Promise<Router> {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/user/dashboard', component: Blank },
+        { path: '/user/calendar', component: Blank },
+        { path: '/user/diary', component: Blank },
+        {
+          path: '/user/practice/:id',
+          component: defineComponent({ beforeRouteLeave: leave, render: () => h('div') }),
+        },
+      ],
+    })
+    installViewTransitions(router)
+    await router.push('/user/dashboard')
+    await router.push('/user/calendar')
+    await router.push('/user/practice/1')
+    // A leave guard of a component runs only while the component is mounted.
+    app = createApp({ render: () => h(RouterView) }).use(router)
+    app.mount(document.createElement('div'))
+    await settle()
+    return router
+  }
+
+  async function quiet(): Promise<void> {
+    for (let i = 0; i < 3; i++) await macrotask()
+    await settle()
+  }
+
+  it('the push after a refused back is not read as a return', async () => {
+    let refuse = false
+    const router = await deepRouter(() => !refuse)
+
+    refuse = true
+    router.back()
+    await quiet()
+    expect(router.currentRoute.value.path).toBe('/user/practice/1')
+    refuse = false
+    await router.push('/user/diary')
+
+    expect(lastNavigationWasPop()).toBe(false)
+  })
+
+  it('a back overtaken by a second one is still a return', async () => {
+    const waiting: Array<(v: boolean) => void> = []
+    let slow = false
+    const router = await deepRouter(
+      () => !slow || new Promise<boolean>((resolve) => waiting.push(resolve)),
+    )
+
+    slow = true
+    router.back()
+    await quiet()
+    router.back()
+    await quiet()
+    expect(waiting).toHaveLength(2)
+    // The first answer comes while the second navigation still waits for its own.
+    waiting[0]?.(true)
+    await quiet()
+    waiting[1]?.(true)
+    await quiet()
+
+    expect(router.currentRoute.value.path).toBe('/user/dashboard')
+    expect(lastNavigationWasPop()).toBe(true)
   })
 })
