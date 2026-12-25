@@ -106,6 +106,14 @@ LOGIN_WINDOW_SECONDS = 15 * 60
 LOGIN_LIMIT_PER_ADDRESS = 10
 LOGIN_LIMIT_PER_SOURCE = 100
 
+# The end of a reset (admit_reset): tries per flow and per source, the
+# numbers of the sign-in. The tries of a CODE are counted apart
+# (CODE_ATTEMPTS) and only once a code was checked: requests sent at once
+# all find the flow alive, and each would pay an argon2.
+RESET_WINDOW_SECONDS = 15 * 60
+RESET_LIMIT_PER_FLOW = 10
+RESET_LIMIT_PER_SOURCE = 100
+
 ADDRESS_MAX_CHARS = 254
 
 FLOW_PREFIX = "email_flow:"
@@ -509,13 +517,42 @@ async def reset_start(session: AsyncSession, *, address: str) -> Started:
     )
 
 
+async def admit_reset(token: str) -> None:
+    """Whether the end of a reset is worth an argon2 (BE-427): called before
+    the new password is hashed. Every refusal here is a read or a count in
+    Redis.
+
+    The source first, then the flow, then the tries of that flow -- counted
+    only for a flow that exists: a token somebody made up leaves no key
+    behind. A decoy passes as a real flow does, and pays the same argon2 after
+    this: the two must not be told apart by their time.
+
+    Raises:
+        TooManyRequestsError: over the source's or the flow's limit.
+        VeloError: 410 login_expired -- no such flow, or not a reset.
+    """
+    over, _ = await over_source_limit(
+        "email_reset_src", client_ip(),
+        limit=RESET_LIMIT_PER_SOURCE, window_seconds=RESET_WINDOW_SECONDS,
+    )
+    if over:
+        raise _too_many()
+    await _load_flow(token, KIND_RESET)
+    count = await count_in_window(
+        get_redis(), f"email_reset_flow:{token}", RESET_WINDOW_SECONDS,
+    )
+    if count > RESET_LIMIT_PER_FLOW:
+        raise _too_many()
+
+
 async def reset_complete(
     session: AsyncSession, *, token: str, code: str, password_hash: str
 ) -> UUID:
     """Finish a reset: the new password, every session closed, the letter
     account.password_changed. No new session: the person signs in. The
-    caller checked the password and hashed it before this point (the row
-    lock below is not held across argon2).
+    caller admitted the request (admit_reset), checked the password and
+    hashed it before this point (the row lock below is not held across
+    argon2). The flow is read again: it may have ended while argon2 ran.
 
     The sessions are closed before the request's transaction commits: a
     commit that fails afterwards leaves the old password and no sessions --

@@ -44,11 +44,10 @@ _NOT_COUNTED = (
 )
 
 
-def _methods():
-    """The methods of the MasterProfile of the query, one row each; a
-    `methods` that is not a list has none. A function in FROM sees the tables
-    before it without the word LATERAL."""
-    stored = MasterProfile.data["profile"]["methods"]
+def method_entries(stored: ColumnElement):
+    """The strings of a stored list of methods, one row each; what is not a
+    list has none. A function in FROM sees the tables before it without the
+    word LATERAL."""
     entries = case(
         (func.jsonb_typeof(stored) == "array", stored),
         else_=literal_column("'[]'::jsonb"),
@@ -58,6 +57,11 @@ def _methods():
         .table_valued(column("entry", Text))
         .render_derived(name="method")
     )
+
+
+def _methods():
+    """The methods of the MasterProfile of the query."""
+    return method_entries(MasterProfile.data["profile"]["methods"])
 
 
 def _names_direction(entry: ColumnElement[str]) -> ColumnElement[bool]:
