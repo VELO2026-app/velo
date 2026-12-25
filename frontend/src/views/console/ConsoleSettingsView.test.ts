@@ -26,10 +26,12 @@ import { CONSOLE_MODULES } from '@/utils/console/modules'
 
 const toast = vi.hoisted(() => ({ error: vi.fn(), info: vi.fn(), success: vi.fn() }))
 vi.mock('@/composables/useToast', () => ({ useToast: () => toast }))
-// The values of the instance tab (InstanceValues.test.ts) never answer here.
+// The values of the instance tab (InstanceValues.test.ts) and its stream
+// services (StreamServicesCard.test.ts) never answer here.
 vi.mock('@/api/adminSettings', () => ({
   getAdminSettings: () => new Promise(() => {}),
   changeAdminSettings: () => new Promise(() => {}),
+  getAdminStreamServices: () => new Promise(() => {}),
 }))
 
 let app: App | null = null

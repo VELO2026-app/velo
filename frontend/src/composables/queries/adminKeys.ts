@@ -27,6 +27,8 @@ export const adminKeys = {
   stats: () => ['admin', 'stats'] as const,
   /** `GET /admin/settings` -- the instance's values the admin changes (api/adminSettings.ts). */
   settings: () => ['admin', 'settings'] as const,
+  /** `GET /admin/stream-services` -- the connected stream services (api/adminSettings.ts). */
+  streamServices: () => ['admin', 'stream-services'] as const,
   /** `GET /admin/stats/overview` -- the dashboard's stat cards for one period window. */
   overview: (period: string, offset: number) => ['admin', 'overview', { period, offset }] as const,
   /**
