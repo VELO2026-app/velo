@@ -33,10 +33,12 @@ import { getLocale } from '@/locales'
  *   `"0"      -> 0`
  *   `""       -> 0`
  *   `"abc"    -> 0`
+ *   `"1e3"    -> 0`  (anything but digits and one dot is refused, not read in part)
  */
 export function amountStringToCents(raw: string): number {
   const trimmed = raw.trim()
-  if (!trimmed) return 0
+  // parseInt() reads a prefix: «1e3» would be 1.00, not the amount typed.
+  if (!trimmed || !/^\d*(\.\d*)?$/.test(trimmed)) return 0
 
   const dotIndex = trimmed.indexOf('.')
   let intPart: string
@@ -57,7 +59,6 @@ export function amountStringToCents(raw: string): number {
   const major = parseInt(intPart || '0', 10)
   const minor = parseInt(fracPart, 10)
 
-  if (isNaN(major) || isNaN(minor) || major < 0) return 0
   return major * 100 + minor
 }
 
