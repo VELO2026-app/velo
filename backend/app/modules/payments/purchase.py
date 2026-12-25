@@ -9,6 +9,8 @@
 #      the locked row (populate_existing, BE-362)
 #   1b. Who pays -- WHO PAYS below: the company, a package of the buyer
 #      (BE-307), or the buyer's wallet.
+#   1c. A first_purchase_only promo that applies: the check of
+#      validate_promo again, now under the buyer's row (BE-425).
 #   2. Calculate discount if promo applied; the balance check (the wallet
 #      only).
 #   3. The shares of this moment (BE-302, SHARES below), and the ledgers'
@@ -161,7 +163,9 @@ from app.modules.practices.models import Practice
 from app.modules.promos.models import Promo, PromoType
 from app.modules.promos.validation import (
     calculate_discount,
+    has_standing_purchase,
     increment_promo_usage,
+    refuse_not_first_purchase,
 )
 from app.modules.schools.models import School
 from app.modules.users.models import User
@@ -271,7 +275,8 @@ async def create_purchase_for_booking(
         The created Purchase.
 
     Raises:
-        BadRequestError: If user balance is insufficient.
+        BadRequestError: If user balance is insufficient, or a
+            first_purchase_only promo meets another purchase of the buyer.
         ConflictError: If promo usage race condition occurs.
     """
     # FOR UPDATE on user row -- serialize concurrent purchases (P-07).
@@ -308,6 +313,35 @@ async def create_purchase_for_booking(
         )
         if package is not None:
             promo = None
+
+    # BE-425: the route checked the first purchase before the booking and
+    # without a lock; a booking of the same buyer made at the same time was
+    # not there to be seen. Under his row it is. This purchase does not exist
+    # yet, so any other counts.
+    #
+    # KNOWN CEILING -- the loser of two bookings at once may get a 500.
+    #   1. Mechanics: both bookings are inserted before either takes the
+    #      buyer's row (each holds its KEY SHARE through the foreign key, and
+    #      waits for the other's); Postgres ends the deadlock by rolling one
+    #      back, and it answers 500 instead of the 400 below. One discounted
+    #      booking at most passes either way.
+    #   2. Status: acknowledged by design.
+    #   3. Task: BE-419.
+    #   4. Trigger: 40P01 in the log at the creation of a booking or a
+    #      purchase of one buyer; or BE-419 closed.
+    #   5. Agreed form of the fix: the order of the locks, by BE-419; this
+    #      check stays where it is, and its place needs a test of its own
+    #      then: today the booking's insert already holds the buyer's row, so
+    #      no purchase can appear between a read before the lock and the lock.
+    #   6. Rejected: the buyer's row taken before the booking here. The
+    #      practice is taken before the buyer today; the opposite order makes
+    #      new deadlocks with the cancellations.
+    if (
+        promo
+        and promo.first_purchase_only
+        and await has_standing_purchase(user.id, session)
+    ):
+        refuse_not_first_purchase(promo, user.id)
 
     # Calculate amounts based on promo.
     if promo:
