@@ -477,6 +477,22 @@ describe('ChatThreadScreen', () => {
     expect(chatsApi.markChatRead).toHaveBeenCalledWith(THREAD_ID)
   })
 
+  it('FE-530: a late answer that already holds the sent message does not draw it twice', async () => {
+    vi.useFakeTimers()
+    vi.mocked(chatsApi.listChatMessages).mockResolvedValue(feed([msg()]))
+    mount()
+    await vi.advanceTimersByTimeAsync(0)
+
+    const answer = holdNextRead()
+    await vi.advanceTimersByTimeAsync(12_000)
+    await sendOwn('моё')
+
+    answer(feed([msg({ id: 'm-9', sender: MY_ID, body: 'моё' }), msg()]))
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(bodies()).toEqual(['привет', 'моё'])
+  })
+
   // PROMPT №740 (track 2, B48) used to make the send control ABSENT while
   // empty (v-if, not :disabled). [owner pass] That is superseded: the disc is
   // ALWAYS rendered, Telegram-style -- an empty/whitespace tap is a guarded
