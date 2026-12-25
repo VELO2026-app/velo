@@ -12,6 +12,7 @@
 // FIX CRITICAL-2: AbortController + 15s timeout on every request.
 // Timeout throws ApiTimeoutError. Network failure throws ApiNetworkError.
 // FE-157: api.request() takes its own timeout and a caller AbortSignal.
+// FE-537: both hold until the body is read, not until the headers.
 //
 // FIX F-03: Backend returns { error: string, message: string } for VeloErrors
 // and { detail: Array<...> } for 422 Pydantic errors. Previously client.ts
@@ -100,7 +101,7 @@ export class ApiNetworkError extends Error {
   }
 }
 
-/** The request exceeded the client timeout and was aborted. */
+/** The request, its body included, exceeded the client timeout and was aborted. */
 export class ApiTimeoutError extends Error {
   constructor(timeoutMs: number = REQUEST_TIMEOUT_MS) {
     super(`Request timed out after ${timeoutMs / 1000}s`)
@@ -130,7 +131,9 @@ export interface RequestOptions {
   /** Extra headers (e.g. `Idempotency-Key`); Authorization is the client's own. */
   headers?: Record<string, string>
   /**
-   * Abort after this many milliseconds and reject with ApiTimeoutError.
+   * The time for the whole request, its body included: past it the request is
+   * aborted and rejects with ApiTimeoutError. The status may have arrived by
+   * then, so a write that timed out may have been applied.
    *
    * @defaultValue 15000
    */
@@ -231,10 +234,53 @@ function abortReason(signal: AbortSignal): Error {
     : new DOMException('The request was aborted', 'AbortError')
 }
 
+/** What `send` holds around one exchange: the time limit and the caller's cancel. */
+interface Deadline {
+  /** Aborts on either of the two; the fetch and the body read listen to it. */
+  signal: AbortSignal
+  /** Whether it was the time that ran out. */
+  expired: () => boolean
+  /** The limit, named in the timeout error. */
+  timeoutMs: number
+}
+
 async function send<T>(method: HttpMethod, path: string, options: RequestOptions): Promise<T> {
-  const { body, signal, timeoutMs = REQUEST_TIMEOUT_MS } = options
+  const { signal, timeoutMs = REQUEST_TIMEOUT_MS } = options
   if (signal?.aborted) throw abortReason(signal)
 
+  // One controller serves both the timeout and the caller's signal; the
+  // flag tells them apart, so a caller's cancel never reads as a timeout.
+  const controller = new AbortController()
+  let timedOut = false
+  const timeoutId = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+  const forwardAbort = (): void => controller.abort()
+  signal?.addEventListener('abort', forwardAbort)
+
+  // Both are released only when the exchange is over, body included: a body
+  // that never comes would otherwise leave the request pending for good.
+  try {
+    return await exchange<T>(method, path, options, {
+      signal: controller.signal,
+      expired: () => timedOut,
+      timeoutMs,
+    })
+  } finally {
+    clearTimeout(timeoutId)
+    signal?.removeEventListener('abort', forwardAbort)
+  }
+}
+
+/** One fetch and the reading of its answer, under the deadline `send` holds. */
+async function exchange<T>(
+  method: HttpMethod,
+  path: string,
+  options: RequestOptions,
+  deadline: Deadline,
+): Promise<T> {
+  const { body, signal } = options
   const headers: Record<string, string> = { ...options.headers }
 
   // The token this request leaves with: a 401 tears down the session only
@@ -249,25 +295,7 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
     headers['Content-Type'] = 'application/json'
   }
 
-  // One controller serves both the timeout and the caller's signal; the
-  // flag tells them apart, so a caller's cancel never reads as a timeout.
-  const controller = new AbortController()
-  let timedOut = false
-  const timeoutId = setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, timeoutMs)
-  const forwardAbort = (): void => controller.abort()
-  signal?.addEventListener('abort', forwardAbort)
-  const release = (): void => {
-    clearTimeout(timeoutId)
-    signal?.removeEventListener('abort', forwardAbort)
-  }
-
   let response: Response
-  // A file's body is most of its way: the timeout and the cancel hold until it
-  // is read, not until the headers.
-  let fileComing = false
 
   try {
     response = await fetch(`${BASE_URL}${path}`, {
@@ -276,23 +304,17 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
       // null, not undefined: exactOptionalPropertyTypes forbids an explicit
       // undefined, and a null body sends no body (same as an absent one).
       body: form ?? (body !== undefined ? JSON.stringify(body) : null),
-      signal: controller.signal,
+      signal: deadline.signal,
     })
-    fileComing = options.blob === true && response.ok && response.status !== 204
   } catch {
     if (signal?.aborted) throw abortReason(signal)
-    if (timedOut) throw new ApiTimeoutError(timeoutMs)
+    if (deadline.expired()) throw new ApiTimeoutError(deadline.timeoutMs)
     throw new ApiNetworkError()
-  } finally {
-    if (!fileComing) release()
   }
 
   // A cancel that lands after the headers still means the caller does not
   // want the answer.
-  if (signal?.aborted) {
-    release()
-    throw abortReason(signal)
-  }
+  if (signal?.aborted) throw abortReason(signal)
 
   // W29-trimmed: read once, right after the fetch, so every ApiResponseError
   // construction below can use it. Absent for ApiNetworkError/ApiTimeoutError
@@ -320,10 +342,10 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
 
   let data: unknown
   try {
-    data = await (fileComing ? response.blob() : response.json())
+    data = await (options.blob === true && response.ok ? response.blob() : response.json())
   } catch {
     if (signal?.aborted) throw abortReason(signal)
-    if (timedOut) throw new ApiTimeoutError(timeoutMs)
+    if (deadline.expired()) throw new ApiTimeoutError(deadline.timeoutMs)
     throw withRequestId(
       requestId,
       new ApiResponseError(
@@ -331,8 +353,6 @@ async function send<T>(method: HttpMethod, path: string, options: RequestOptions
         suffixWithRequestId('Invalid response from server', requestId),
       ),
     )
-  } finally {
-    release()
   }
 
   // A cancel that lands while the body is read: the caller still gets the
