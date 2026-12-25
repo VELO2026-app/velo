@@ -1504,20 +1504,123 @@ describe('EditPracticeView', () => {
   })
 
   describe('publishing a draft', () => {
-    it('PATCHes status=scheduled and nothing else', async () => {
-      // :565. Publish must not smuggle the form's current state into the same
-      // PATCH -- a master who edited a field and hit Publish (not Save) would
-      // silently ship an edit they never confirmed.
+    async function pressPublish(): Promise<void> {
+      button('Опубликовать практику')?.click()
+      await flush()
+    }
+
+    /** Press a button of the question Publish asks over unsaved edits. */
+    async function answer(label: string): Promise<void> {
+      const choice = confirmDialogConfirm(label)
+      expect(choice, `the question offers «${label}»`).toBeDefined()
+      choice?.click()
+      await flush()
+    }
+
+    /** A draft whose title is typed over and not saved. */
+    async function mountEditedDraft(): Promise<void> {
+      mountCached(practice({ id: 'p7', status: 'draft' }))
+      await flush()
+      await editTitle()
+    }
+
+    it('with nothing unsaved, PATCHes status=scheduled and nothing else, asking nothing', async () => {
       mountCached(practice({ id: 'p7', status: 'draft' }))
       await flush()
 
-      button('Опубликовать практику')?.click()
-      await flush()
+      await pressPublish()
 
+      expect(modalShown()).toBe(false)
       expect(practicesApi.updatePractice).toHaveBeenCalledWith('p7', { status: 'scheduled' })
       expect(toastSuccess).toHaveBeenCalledWith('Практика опубликована!')
       expect(myPracticesChanged).toHaveBeenCalled()
       expect(push).toHaveBeenCalledWith({ name: 'master-practices' })
+    })
+
+    it('FE-527: an unsaved edit is neither sent nor dropped until the master answers', async () => {
+      // Publish must not smuggle the form into the PATCH (an edit nobody
+      // confirmed), and must not publish the stored record over it either.
+      await mountEditedDraft()
+
+      await pressPublish()
+
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+      expect(push).not.toHaveBeenCalled()
+      expect(document.body.textContent).toContain('Есть несохранённые изменения')
+
+      await answer('Отмена')
+
+      expect(modalShown()).toBe(false)
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+      expect(push).not.toHaveBeenCalled()
+      expect(titleField()?.value).toBe('Новое имя')
+    })
+
+    it('«Save and publish» sends the edit and the status in one PATCH, then leaves', async () => {
+      await mountEditedDraft()
+      await pressPublish()
+
+      await answer('Сохранить и опубликовать')
+
+      expect(practicesApi.updatePractice).toHaveBeenCalledTimes(1)
+      expect(sentBody()).toEqual({ title: 'Новое имя', status: 'scheduled' })
+      expect(toastSuccess).toHaveBeenCalledExactlyOnceWith('Практика опубликована!')
+      expect(myPracticesChanged).toHaveBeenCalled()
+      expect(push).toHaveBeenCalledWith({ name: 'master-practices' })
+    })
+
+    it('a refused save publishes nothing, and the next plain Save does not publish either', async () => {
+      // One request carries both: there is no status-only call to follow a
+      // refusal, and Publish's wish does not stick to the Save button.
+      vi.mocked(practicesApi.updatePractice).mockRejectedValueOnce(
+        new ApiResponseError(422, 'refused', 'unmapped_code'),
+      )
+      await mountEditedDraft()
+      await pressPublish()
+
+      await answer('Сохранить и опубликовать')
+
+      expect(practicesApi.updatePractice).toHaveBeenCalledTimes(1)
+      expect(toastError).toHaveBeenCalledWith('Не удалось опубликовать')
+      expect(toastSuccess).not.toHaveBeenCalled()
+      expect(push).not.toHaveBeenCalled()
+      expect(titleField()?.value).toBe('Новое имя')
+
+      button('Сохранить')?.click()
+      await flush()
+
+      expect(vi.mocked(practicesApi.updatePractice).mock.calls[1]?.[1]).toEqual({
+        title: 'Новое имя',
+      })
+      expect(push).not.toHaveBeenCalled()
+    })
+
+    it('an edit that does not validate is not published: the field says why', async () => {
+      mountCached(practice({ status: 'draft' }))
+      await flush()
+      await editTitle('')
+      await pressPublish()
+
+      await answer('Сохранить и опубликовать')
+
+      expect(modalShown()).toBe(false)
+      expect(openErrors()).toContain(t('masterScreens.createPractice.validation.enterTitle'))
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+      expect(push).not.toHaveBeenCalled()
+    })
+
+    it('a changed audience alone is an unsaved edit too', async () => {
+      mountCached(practice({ status: 'draft', audience_kind: 'public' }))
+      await flush()
+      button('Все мои ученики')?.click()
+      await flush()
+
+      await pressPublish()
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+
+      await answer('Сохранить и опубликовать')
+
+      expect(sentBody()).toEqual({ audience_kind: 'students', group_ids: [], status: 'scheduled' })
     })
 
     it('a FAILED publish falls back to the generic message (unmapped code) and stays put', async () => {
