@@ -35,6 +35,9 @@
     - myPracticesChanged() to refresh the master's lists
     - navigate back to master-practices
 
+  FE-535: leaving with unsaved edits (Back, a menu tab, the browser's back) asks
+  "Discard changes?" first. Deleting the draft and cancelling the practice do not.
+
   Fixes:
     W-3: anyLoading computed = saving || transitioning || cancelling || deleting
          || refreshing (the server copy still loading behind a cached placeholder).
@@ -427,14 +430,21 @@
         @cancel="lateMoveOpen = false"
       />
     </template>
+
+    <!-- FE-535: outside the `v-else`: a failed refresh drops the form, not an open question. -->
+    <DiscardChangesDialog
+      :open="leaveGuard.confirming.value"
+      @discard="leaveGuard.discard"
+      @keep-editing="leaveGuard.keepEditing"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { historyHasBack } from '@/platform/history'
+import { historyHasBack, historyPosition } from '@/platform/history'
 import { ref, reactive, computed, onMounted, useId, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { routeParam } from '@/router/routeParam'
 import { VHeader } from '@/components/layout'
 import {
@@ -448,6 +458,7 @@ import {
   VConfirmDialog,
 } from '@/components/ui'
 import CancelPracticeDialog from '@/components/shared/CancelPracticeDialog.vue'
+import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
 import MovePracticeDialog from '@/components/shared/MovePracticeDialog.vue'
 import PracticeAddresseePicker from '@/components/shared/PracticeAddresseePicker.vue'
 import PracticeAudiencePicker from '@/components/shared/PracticeAudiencePicker.vue'
@@ -457,6 +468,7 @@ import PracticeSchedulePicker from '@/components/shared/PracticeSchedulePicker.v
 import PracticePaymentFields from '@/components/shared/PracticePaymentFields.vue'
 import type { AudienceSchoolOption } from '@/components/shared/practiceAudience'
 import { useToast } from '@/composables/useToast'
+import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import { useNow } from '@/composables/useNow'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -840,6 +852,8 @@ function audienceChanged(): boolean {
 // -- Save --
 /** Set by `save`: Publish asked for this save, so its PATCH carries the status too. */
 let publishOnSave = false
+/** The PATCH is on its way: it goes on with what was typed, whoever leaves (FE-233). */
+let patching = false
 
 async function save(publish: boolean): Promise<void> {
   publishOnSave = publish
@@ -951,7 +965,13 @@ async function commitSave(word?: LateChangeConfirmation): Promise<void> {
     // server holds, so the next Save diffs against them. Taken BEFORE the
     // request: an edit made while it is in flight stays unsaved.
     const sent = snapshotPracticeForm(form)
-    const updated = await updatePractice(practiceId, word ? { ...body, late_change: word } : body)
+    patching = true
+    const updated = await updatePractice(
+      practiceId,
+      word ? { ...body, late_change: word } : body,
+    ).finally(() => {
+      patching = false
+    })
     practice.value = updated
     baseline = sent
     closeConfirms()
@@ -1031,6 +1051,39 @@ async function publish(): Promise<void> {
   }
 }
 
+// -- Leaving with unsaved edits (FE-535) --
+// Back, a menu tab and the browser's back all pass the route's leave guard. It
+// refuses the move at once and asks; "discard" makes the same move again.
+// Refusing (not holding the navigation) keeps the history on this screen, however
+// many times Back is pressed over the question.
+/** The practice is deleted or cancelled: nothing is left to keep. */
+let practiceGone = false
+const screenPosition = historyPosition()
+let leaveAgain: (() => void) | null = null
+
+function leavingDropsEdits(): boolean {
+  // No practice: a failed load dropped the form, and the edits with it.
+  return !practiceGone && !patching && practice.value !== null && hasUnsavedEdits()
+}
+
+const leaveGuard = useDiscardGuard({
+  dirty: leavingDropsEdits,
+  onDiscard: () => {
+    if (baseline) Object.assign(form, snapshotPracticeForm(baseline))
+    leaveAgain?.()
+  },
+})
+
+onBeforeRouteLeave((to) => {
+  if (!leavingDropsEdits()) return true
+  // A history step has moved the browser already (the router moves it back on a
+  // refusal); a push has not.
+  const steps = (historyPosition() ?? 0) - (screenPosition ?? 0)
+  leaveAgain = steps ? () => router.go(steps) : () => void router.push(to)
+  leaveGuard.ask()
+  return false
+})
+
 // -- Confirm cancel: open the branded modal (CancelPracticeDialog). --
 function confirmCancel(): void {
   if (practice.value) {
@@ -1046,6 +1099,7 @@ async function cancel(scope: 'this' | 'this_and_future'): Promise<void> {
   cancelling.value = true
   try {
     const updated = await cancelPractice(practiceId, scope, lateCancel.confirmation.value)
+    practiceGone = true
     practice.value = updated
     cancelModalOpen.value = false
     toast.success(t('masterScreens.editPractice.toast.cancelledRefunded'))
@@ -1081,6 +1135,7 @@ async function remove(): Promise<void> {
   confirmDialog.loading = true
   try {
     await deletePractice(practiceId)
+    practiceGone = true
     confirmDialog.visible = false
     toast.success(t('masterScreens.editPractice.toast.draftDeleted'))
     await myPracticesChanged(queryCache)

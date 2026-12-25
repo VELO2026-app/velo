@@ -74,7 +74,14 @@
 
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { computed, createApp, nextTick, reactive, type App } from 'vue'
+import { computed, createApp, h, nextTick, reactive, type App } from 'vue'
+import {
+  createRouter,
+  createWebHistory,
+  RouterView,
+  type NavigationGuard,
+  type Router,
+} from 'vue-router'
 import EditPracticeView from '@/views/master/EditPracticeView.vue'
 import * as practicesApi from '@/api/practices'
 import * as groupsApi from '@/api/groups'
@@ -161,10 +168,20 @@ function serveCatalog(catalog: TaxonomyListResponse): void {
 const push = vi.fn()
 const back = vi.fn()
 const routeParams: { id: string } = { id: 'p1' }
-vi.mock('vue-router', () => ({
-  useRouter: () => ({ push, back, replace: vi.fn() }),
-  useRoute: () => ({ params: routeParams }),
-}))
+// FE-535: the leaving tests run a real router (its history and leave guard are
+// what they check); every other test keeps the stubs.
+const live = vi.hoisted(() => ({ router: false }))
+vi.mock('vue-router', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-router')>()
+  return {
+    ...actual,
+    useRouter: () => (live.router ? actual.useRouter() : { push, back, replace: vi.fn() }),
+    useRoute: () => (live.router ? actual.useRoute() : { params: routeParams }),
+    onBeforeRouteLeave: (guard: NavigationGuard) => {
+      if (live.router) actual.onBeforeRouteLeave(guard)
+    },
+  }
+})
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
@@ -3207,5 +3224,233 @@ describe('EditPracticeView: service kind', () => {
     button('Повторить')?.click()
     await flush()
     expect(reloadKinds).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('EditPracticeView: leaving with unsaved edits (FE-535)', () => {
+  const EDIT = '/master/practices/p1'
+  const DETAIL = '/master/practices/p1/detail'
+  const LIST = '/master/practices'
+  const Blank = { render: () => null }
+  let router: Router
+
+  beforeEach(() => {
+    live.router = true
+  })
+
+  afterEach(() => {
+    live.router = false
+  })
+
+  /** A history step and the router's answer to it take a few macrotasks. */
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0))
+    await flush()
+  }
+
+  /** The edit screen of `p`, opened from the practice screen, as in the app. */
+  async function openEdit(p: PracticeResponse = practice()): Promise<void> {
+    masterState.practices = [p]
+    // The `{}` state the file's hooks leave would read as the router's own, without positions.
+    window.history.replaceState(null, '')
+    router = createRouter({
+      history: createWebHistory(),
+      routes: [
+        { path: LIST, name: 'master-practices', component: Blank },
+        { path: DETAIL, name: 'master-practice-detail', component: Blank },
+        {
+          path: '/master/practices/:id',
+          name: 'master-practice-edit',
+          component: EditPracticeView,
+        },
+      ],
+    })
+    await router.push(DETAIL)
+    await router.push(EDIT)
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    app = createApp({ render: () => h(RouterView) })
+      .use(router)
+      .use(createTestI18n())
+    app.mount(host)
+    await settle()
+  }
+
+  /** An edit screen whose title is typed over and not saved. */
+  async function openEdited(p: PracticeResponse = practice()): Promise<void> {
+    vi.mocked(practicesApi.getPractice).mockResolvedValue(p)
+    await openEdit(p)
+    await editTitle()
+  }
+
+  const headerBack = (): void => {
+    host?.querySelector<HTMLElement>(`[aria-label="${t('ui.back')}"]`)?.click()
+  }
+  const browserBack = (): void => window.history.back()
+  const menuTab = (): void => void router.push(LIST)
+
+  /** Where the person is: the screen shown and the address bar, which must agree. */
+  function where(): string {
+    const screen = router.currentRoute.value.path
+    expect(window.location.pathname).toBe(screen)
+    return screen
+  }
+
+  function asked(): boolean {
+    const shown = document.body.querySelector('.v-modal__overlay:not(.v-modal-leave-active)')
+    return shown?.textContent?.includes(t('shared.discardChanges.title')) ?? false
+  }
+
+  async function answer(label: 'keepEditing' | 'confirm'): Promise<void> {
+    const choice = confirmDialogConfirm(t(`shared.discardChanges.${label}`))
+    expect(choice, `the question offers «${label}»`).toBeDefined()
+    choice?.click()
+    await settle()
+  }
+
+  // The last column: the side of the history the left screen ends up on. A «Back» replayed
+  // as a push would put it behind, and the next Back would return to the form.
+  it.each([
+    ['Back in the header', headerBack, DETAIL, 'forward'],
+    ["the browser's back", browserBack, DETAIL, 'forward'],
+    ['a menu tab', menuTab, LIST, 'back'],
+  ] as const)(
+    '%s asks first: «keep editing» stays, «discard» goes',
+    async (_name, leave, target, side) => {
+      await openEdited()
+
+      leave()
+      await settle()
+
+      expect(asked()).toBe(true)
+      expect(where()).toBe(EDIT)
+
+      await answer('keepEditing')
+
+      expect(asked()).toBe(false)
+      expect(where()).toBe(EDIT)
+      expect(titleField()?.value).toBe('Новое имя')
+
+      leave()
+      await settle()
+      await answer('confirm')
+
+      expect(where()).toBe(target)
+      expect(window.history.state[side]).toBe(EDIT)
+      expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+    },
+  )
+
+  it("a second browser back over the question does not move the person's history", async () => {
+    await openEdited()
+
+    browserBack()
+    await settle()
+    browserBack()
+    await settle()
+    await answer('keepEditing')
+
+    expect(where()).toBe(EDIT)
+
+    headerBack()
+    await settle()
+    await answer('confirm')
+
+    expect(where()).toBe(DETAIL)
+  })
+
+  it('with nothing typed, leaving asks nothing', async () => {
+    await openEdit()
+
+    headerBack()
+    await settle()
+
+    expect(asked()).toBe(false)
+    expect(where()).toBe(DETAIL)
+  })
+
+  it('deleting the draft over unsaved edits asks nothing', async () => {
+    await openEdited(practice({ status: 'draft' }))
+
+    button('Удалить черновик')?.click()
+    await flush()
+    confirmDialogConfirm('Удалить')?.click()
+    await settle()
+
+    expect(asked()).toBe(false)
+    expect(where()).toBe(LIST)
+  })
+
+  it('cancelling the practice over unsaved edits asks nothing', async () => {
+    await openEdited()
+
+    button('Отменить практику')?.click()
+    await flush()
+    cancelModalConfirm()?.click()
+    await settle()
+
+    expect(asked()).toBe(false)
+    expect(where()).toBe(LIST)
+  })
+
+  it('after a save, leaving asks nothing', async () => {
+    await openEdited()
+    vi.mocked(practicesApi.updatePractice).mockResolvedValue(practice({ title: 'Новое имя' }))
+    button('Сохранить')?.click()
+    await settle()
+
+    headerBack()
+    await settle()
+
+    expect(asked()).toBe(false)
+    expect(where()).toBe(DETAIL)
+  })
+
+  it('while the save is on its way, leaving asks nothing: the request goes on', async () => {
+    vi.mocked(practicesApi.updatePractice).mockReturnValue(new Promise(() => {}))
+    await openEdited()
+    button('Сохранить')?.click()
+    await flush()
+
+    headerBack()
+    await settle()
+
+    expect(asked()).toBe(false)
+    expect(where()).toBe(DETAIL)
+  })
+
+  it('a save still checking the audience has sent nothing yet: leaving asks', async () => {
+    vi.mocked(practicesApi.previewAudienceChange).mockReturnValue(new Promise(() => {}))
+    await openEdit()
+    button('Все мои ученики')?.click()
+    await flush()
+    button('Сохранить')?.click()
+    await flush()
+
+    headerBack()
+    await settle()
+
+    expect(asked()).toBe(true)
+    expect(where()).toBe(EDIT)
+  })
+
+  it('a form dropped by a failed load has nothing to ask about', async () => {
+    let fail: (e: Error) => void = () => {}
+    vi.mocked(practicesApi.getPractice).mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject
+      }),
+    )
+    await openEdit()
+    await editTitle()
+    fail(new Error('offline'))
+    await settle()
+    expect(titleField()).toBeNull()
+
+    headerBack()
+    await settle()
+
+    expect(asked()).toBe(false)
+    expect(where()).toBe(DETAIL)
   })
 })
