@@ -105,14 +105,16 @@ export const SUPPORT_ATTACHMENTS_CONNECTED: boolean = false
 
 // ---------------------------------------------------------------------------
 // Master onboarding (WS-1, item 2)
-// Used by: MasterApplyView (set), master store $reset (clear), masterPendingGuard (read)
+// Used by: MasterApplyView (set), MasterPendingView (clear on withdraw),
+// router/guards.ts (masterPendingGuard reads, the session end clears)
 // ---------------------------------------------------------------------------
 
 /**
  * sessionStorage marker set on a successful master-application submit. The
  * `master-pending` route guard uses it to tell an actual applicant (who stays
  * role='user' until the backend promotes them) apart from a plain user who
- * navigated to the pending URL directly. Cleared on logout via master $reset.
+ * navigated to the pending URL directly. Cleared when the session ends
+ * (router/guards.ts).
  */
 export const MASTER_APPLIED_KEY = 'velo:master-applied'
 

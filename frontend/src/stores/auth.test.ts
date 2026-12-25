@@ -671,6 +671,59 @@ describe('useAuthStore', () => {
     })
   })
 
+  // FE-532: in the browser the tabs share the carrier, so what is saved may be
+  // a newer sign-in made in another tab.
+  describe('the saved token when a session ends', () => {
+    const revoked = new ApiResponseError(401, 'Session expired', 'unauthorized')
+
+    async function restored() {
+      localStorage.setItem('velo_token', 'tok_own')
+      vi.mocked(usersApi.getMe).mockResolvedValueOnce(fakeUser())
+      const store = useAuthStore()
+      await store.restoreSession()
+      vi.mocked(usersApi.getMe).mockRejectedValue(revoked)
+      return store
+    }
+
+    const endings: Array<[string, (store: ReturnType<typeof useAuthStore>) => Promise<unknown>]> = [
+      ['a 401', (store) => store.fetchMe()],
+      ['a logout', (store) => store.logout()],
+      // A logout with a revoked token ends the session twice: the 401 first.
+      ['a 401, then a logout', (store) => store.fetchMe().then(() => store.logout())],
+    ]
+
+    it.each(endings)("%s removes this page's own token", async (_name, end) => {
+      const store = await restored()
+
+      await end(store)
+
+      expect(store.token).toBeNull()
+      expect(localStorage.getItem('velo_token')).toBeNull()
+    })
+
+    it.each(endings)('%s leaves the newer sign-in of another tab', async (_name, end) => {
+      const store = await restored()
+      localStorage.setItem('velo_token', 'tok_newer')
+
+      await end(store)
+
+      expect(store.token).toBeNull()
+      expect(localStorage.getItem('velo_token')).toBe('tok_newer')
+    })
+
+    it('a refused restore leaves a sign-in another tab made while it was in flight', async () => {
+      localStorage.setItem('velo_token', 'tok_own')
+      vi.mocked(usersApi.getMe).mockImplementation(async () => {
+        localStorage.setItem('velo_token', 'tok_newer')
+        throw revoked
+      })
+
+      await expect(useAuthStore().restoreSession()).resolves.toBe('rejected')
+
+      expect(localStorage.getItem('velo_token')).toBe('tok_newer')
+    })
+  })
+
   describe('persisted screen data', () => {
     it('belongs to the signed-in account and is wiped on logout', async () => {
       platformName = 'telegram'

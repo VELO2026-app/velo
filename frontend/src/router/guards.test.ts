@@ -565,6 +565,29 @@ describe('router/guards', () => {
       expect(await call(masterPendingGuard)).toBe(true)
     })
 
+    // FE-532: no store of the master zone exists here, as for an applicant who
+    // never opened the dashboard.
+    it.each([
+      ['a logout', 204, (store: ReturnType<typeof useAuthStore>) => store.logout()],
+      ['a 401', 401, (store: ReturnType<typeof useAuthStore>) => store.fetchMe()],
+    ])(
+      'the marker ends with the session (%s): the next user is not an applicant',
+      async (_name, status, end) => {
+        __setReadyForTest(true)
+        setAuthUser({ role: 'user' })
+        sessionStorage.setItem(MASTER_APPLIED_KEY, '1')
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async () => new Response(null, { status })),
+        )
+
+        await end(useAuthStore())
+        setAuthUser({ id: 'user_2', role: 'user' })
+
+        expect(await call(masterPendingGuard)).toEqual({ path: '/user/dashboard' })
+      },
+    )
+
     it('user with master in allowedRoles (approved capability) -> allowed', async () => {
       __setReadyForTest(true)
       setAuthUser({ role: 'user', role_switch: { allowed_roles: ['user', 'master'] } })

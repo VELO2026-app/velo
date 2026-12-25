@@ -9,7 +9,6 @@
 
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { MASTER_APPLIED_KEY } from '@/utils/constants'
 
 /** Master-zone client state: the onboarding flag of this session. */
 export const useMasterStore = defineStore('master', () => {
@@ -23,8 +22,6 @@ export const useMasterStore = defineStore('master', () => {
   // Reset on logout (W-1, the account scope: platform/session.ts).
   function $reset(): void {
     onboardingShownThisSession.value = false
-    // Drop the applicant marker so a logged-out tab can't reach master-pending.
-    sessionStorage.removeItem(MASTER_APPLIED_KEY)
   }
 
   return { onboardingShownThisSession, $reset }
