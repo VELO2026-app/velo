@@ -255,58 +255,30 @@ function startOfMonth(d: Date): Date {
   return firstOfMonth(d)
 }
 
-/** Extract the YYYY-MM-DD date part from a YYYY-MM-DD or full ISO string. */
-function extractDatePart(s: string): string {
-  // Keep only the date part; the grid works in whole days.
-  return s.slice(0, 10)
+// The grid works in day keys of the USER'S timezone (W-1), not of UTC or of the
+// device; the applied bounds are instants. The three helpers below convert both
+// ways in that zone, DST-correct.
+
+/** The day key that an applied bound (ISO instant) falls on in IANA `zone`. */
+function dayKeyInZone(bound: string, zone: string): string | null {
+  return DateTime.fromISO(bound, { zone }).toISODate()
 }
 
-/**
- * UTC instant (ms) of local midnight for a YYYY-MM-DD day key in IANA `tz`.
- * W-1: the calendar produces local day keys, so the range bounds must be the
- * day's start/end IN THE USER'S TIMEZONE, not UTC midnight (a `...Z` suffix on
- * a local key shifts the boundary by the tz offset and clips events near
- * midnight for non-UTC users). Computed by formatting a probe instant in `tz`
- * and applying the resulting offset; DST-correct.
- */
-function startOfDayUtcMs(dayKey: string, tz: string): number {
-  const [y = 0, m = 1, d = 1] = dayKey.split('-').map(Number)
-  const guess = Date.UTC(y, m - 1, d, 0, 0, 0, 0)
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false,
-  })
-    .formatToParts(new Date(guess))
-    .filter((p) => p.type !== 'literal')
-    .reduce<Record<string, string>>((acc, p) => {
-      acc[p.type] = p.value
-      return acc
-    }, {})
-  let h = Number(parts.hour)
-  if (h === 24) h = 0
-  const tzClock = Date.UTC(
-    Number(parts.year),
-    Number(parts.month) - 1,
-    Number(parts.day),
-    h,
-    Number(parts.minute),
-    Number(parts.second),
-  )
-  return guess - (tzClock - guess)
+/** The first instant of the day `dayKey` in IANA `zone`, as ISO. */
+function dayStartIso(dayKey: string, zone: string): string {
+  // One millisecond after the day before ends: where clocks fall back over midnight,
+  // `startOf('day')` takes the second midnight and drops the day's first hour.
+  return DateTime.fromISO(dayKey, { zone })
+    .minus({ days: 1 })
+    .endOf('day')
+    .plus({ milliseconds: 1 })
+    .toJSDate()
+    .toISOString()
 }
 
-/** YYYY-MM-DD of the day after `dayKey`. */
-function nextDayKey(dayKey: string): string {
-  const [y = 0, m = 1, d = 1] = dayKey.split('-').map(Number)
-  const t = new Date(Date.UTC(y, m - 1, d))
-  t.setUTCDate(t.getUTCDate() + 1)
-  return t.toISOString().slice(0, 10)
+/** The last instant of the day `dayKey` in IANA `zone`, as ISO. */
+function dayEndIso(dayKey: string, zone: string): string {
+  return DateTime.fromISO(dayKey, { zone }).endOf('day').toJSDate().toISOString()
 }
 
 // tz-i18n 2.2a: month names from Intl (nominative, capitalized as the design
@@ -399,8 +371,9 @@ watch(
   (isOpen) => {
     if (!isOpen) return
     draft.value = [...props.categories]
-    draftFrom.value = props.dateFrom ? extractDatePart(props.dateFrom) : null
-    draftTo.value = props.dateTo ? extractDatePart(props.dateTo) : null
+    const zone = props.timezone ?? 'UTC'
+    draftFrom.value = props.dateFrom ? dayKeyInZone(props.dateFrom, zone) : null
+    draftTo.value = props.dateTo ? dayKeyInZone(props.dateTo, zone) : null
     // Open the grid on the selected from-date's month, else current month. luxon reads a day key
     // as a local day; `new Date(key)` would read it as UTC midnight, a day earlier west of UTC.
     viewMonth.value = startOfMonth(
@@ -423,16 +396,12 @@ function toggle(value: DiaryFeedCategory): void {
 }
 
 function onApply(): void {
-  // Day keys -> inclusive bounds in the USER'S timezone (W-1). The end of the
-  // range is the start of the day AFTER `to`, minus 1ms -- DST-safe and avoids
-  // clipping events near local midnight for non-UTC users.
-  const tz = props.timezone ?? 'UTC'
-  const from = draftFrom.value
-    ? new Date(startOfDayUtcMs(draftFrom.value, tz)).toISOString()
-    : undefined
+  // Day keys -> inclusive bounds in the user's timezone.
+  const zone = props.timezone ?? 'UTC'
+  const from = draftFrom.value ? dayStartIso(draftFrom.value, zone) : undefined
   // Single-day range (only `from` tapped) covers that whole day.
   const toKey = draftTo.value ?? draftFrom.value
-  const to = toKey ? new Date(startOfDayUtcMs(nextDayKey(toKey), tz) - 1).toISOString() : undefined
+  const to = toKey ? dayEndIso(toKey, zone) : undefined
   emit('apply', {
     categories: [...draft.value],
     date_from: from,
