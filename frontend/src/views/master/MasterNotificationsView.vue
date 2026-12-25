@@ -59,7 +59,7 @@
             <span v-if="row.sub" class="mn-card__sub">{{ row.sub }}</span>
           </div>
           <VSwitch
-            :model-value="toggles[row.key]"
+            :model-value="isOn(row.key)"
             :aria-label="row.label"
             @update:model-value="(v) => onToggle(row.key, v)"
           />
@@ -130,7 +130,7 @@
 <script setup lang="ts">
 import { backOrHome } from '@/router/backOrHome'
 import { t } from '@/locales'
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import { VSwitch, VDayPicker, VFieldError, VLoader } from '@/components/ui'
@@ -226,8 +226,10 @@ const groups = computed<Group[]>(() => [
   },
 ])
 
+type Category = 'bookings' | 'reminders' | 'msg_participants' | 'msg_support' | 'schools'
+
 // toggle key -> comms category (T1).
-const CATEGORY_BY_KEY: Record<ToggleKey, string> = {
+const CATEGORY_BY_KEY: Record<ToggleKey, Category> = {
   new_booking: 'bookings',
   booking_cancelled: 'bookings',
   reminder: 'reminders',
@@ -236,15 +238,29 @@ const CATEGORY_BY_KEY: Record<ToggleKey, string> = {
   schools: 'schools',
 }
 
+// What the server holds, as far as the screen knows: a read, or a write it accepted.
 // Defaults mirror the operator-approved design (all on).
-const toggles = reactive<Record<ToggleKey, boolean>>({
-  new_booking: true,
-  booking_cancelled: true,
-  reminder: true,
+const confirmed = reactive<Record<Category, boolean>>({
+  bookings: true,
+  reminders: true,
   msg_participants: true,
   msg_support: true,
   schools: true,
 })
+/** The category writes still in flight, oldest first. */
+const writes = shallowRef<readonly { category: Category; value: boolean }[]>([])
+/** Categories with a write accepted since the current read started: its answer may be older. */
+const writtenSinceRead = new Set<Category>()
+
+/** A switch shows its latest press while that is being written, else what the server holds. */
+function isOn(key: ToggleKey): boolean {
+  const category = CATEGORY_BY_KEY[key]
+  const pending = writes.value.filter((write) => write.category === category).at(-1)
+  return pending?.value ?? confirmed[category]
+}
+
+/** Where the read stands; the schedule block is drawn for `ready` only. */
+const loadStatus = ref<'loading' | 'ready' | 'failed'>('loading')
 
 // --- Outside channels (FE-286, BE-276) ---------------------------------------
 // The channels the person has an address on, from the read. Unset until a read
@@ -286,19 +302,17 @@ function onTimePicked(value: string): void {
 // category switches live on their defaults (owner decision, FE-258): each one
 // writes its own category only. The schedule block offers Retry instead, as a
 // save from its defaults would overwrite the whole saved schedule (FE-528).
-/** Where the read stands; the schedule block is drawn for `ready` only. */
-const loadStatus = ref<'loading' | 'ready' | 'failed'>('loading')
-
 async function loadPrefs(): Promise<void> {
   loadStatus.value = 'loading'
+  writtenSinceRead.clear()
   try {
     const prefs = await getNotificationPrefs()
-    for (const [key, category] of Object.entries(CATEGORY_BY_KEY)) {
+    for (const category of Object.values(CATEGORY_BY_KEY)) {
       // noUncheckedIndexedAccess: read once, narrow on the value --
       // an `in` guard does not narrow indexed access.
       const enabled = prefs.categories[category]
-      if (enabled !== undefined) {
-        toggles[key as ToggleKey] = enabled
+      if (enabled !== undefined && !writtenSinceRead.has(category)) {
+        confirmed[category] = enabled
       }
     }
     channels.value = prefs.channels
@@ -343,29 +357,22 @@ function persistSchedule(): void {
 }
 
 // --- Handlers --------------------------------------------------------------
-function onToggle(key: ToggleKey, value: boolean): void {
-  const category = CATEGORY_BY_KEY[key]
-  // Optimistic: flip now, revert on failure so the switch never shows a
-  // state the server did not accept (the screen must not lie about
-  // whether a category is muted).
-  const prev = toggles[key]
-  const prevBookingPair =
-    category === 'bookings' ? { nb: toggles.new_booking, bc: toggles.booking_cancelled } : null
-  toggles[key] = value
-  if (category === 'bookings') {
-    // ONE category behind two rows -- keep them visually in sync.
-    toggles.new_booking = value
-    toggles.booking_cancelled = value
-  }
-  updateNotificationPrefs({ categories: { [category]: value } }).catch((error) => {
-    toggles[key] = prev
-    if (prevBookingPair) {
-      toggles.new_booking = prevBookingPair.nb
-      toggles.booking_cancelled = prevBookingPair.bc
-    }
+// Optimistic: the switch flips at once and, on a refusal, falls back to what the
+// server holds (the screen must not lie about whether a category is muted).
+// ONE `bookings` category is behind two rows, so they move together.
+async function onToggle(key: ToggleKey, value: boolean): Promise<void> {
+  const write = { category: CATEGORY_BY_KEY[key], value }
+  writes.value = [...writes.value, write]
+  try {
+    await updateNotificationPrefs({ categories: { [write.category]: value } })
+    confirmed[write.category] = value
+    writtenSinceRead.add(write.category)
+  } catch (error) {
     toast.error(t('masterScreens.masterNotifications.toast.saveFailed'))
     console.warn('preference save failed', error)
-  })
+  } finally {
+    writes.value = writes.value.filter((other) => other !== write)
+  }
 }
 function onScheduleDays(days: string[]): void {
   schedule.days = days
