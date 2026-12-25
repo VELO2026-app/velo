@@ -102,7 +102,7 @@ import {
 import type { AdminMasterDocumentResponse } from '@/api/types'
 import { getUserPackages } from '@/api/adminPackages'
 import { getAdminPracticeRecord, getMasterGroupsForAdmin } from '@/api/adminPracticeActs'
-import { getAdminSettings } from '@/api/adminSettings'
+import { getAdminSettings, getAdminStreamServices } from '@/api/adminSettings'
 import {
   getFinanceAccruals,
   getFinanceInvoice,
@@ -767,6 +767,16 @@ export interface AdminCounters {
 export const adminSettingsQuery = defineQueryOptions(() => ({
   key: adminKeys.settings(),
   query: () => getAdminSettings(),
+  staleTime: 0,
+}))
+
+/**
+ * Query options for the connected stream services. Asked again on every visit
+ * and return: how many practices each one holds changes by itself.
+ */
+export const adminStreamServicesQuery = defineQueryOptions(() => ({
+  key: adminKeys.streamServices(),
+  query: () => getAdminStreamServices(),
   staleTime: 0,
 }))
 
