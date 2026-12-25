@@ -74,39 +74,46 @@
         <h2 class="mn-section__title">
           {{ t('masterScreens.masterNotifications.schedule') }}
         </h2>
-        <p class="mn-section__sub">
-          {{ t('masterScreens.masterNotifications.receiveFrom') }}
-        </p>
-        <div class="mn-sched">
-          <button
-            type="button"
-            class="mn-sched__field"
-            :aria-describedby="scheduleTimeError ? 'err-sched-time' : undefined"
-            @click="openTimePicker('from')"
-          >
-            {{ schedule.from }}
-          </button>
-          <span class="mn-sched__sep">{{ t('masterScreens.masterNotifications.to') }}</span>
-          <button
-            type="button"
-            class="mn-sched__field"
-            :aria-describedby="scheduleTimeError ? 'err-sched-time' : undefined"
-            @click="openTimePicker('to')"
-          >
-            {{ schedule.to }}
-          </button>
+        <!-- FE-528: a save replaces the whole schedule, so none of it is offered until it is read. -->
+        <div v-if="loadStatus === 'loading'" class="mn-loader">
+          <VLoader size="md" />
         </div>
-        <VFieldError id="err-sched-time" :message="scheduleTimeError" />
-        <div class="mn-days-card">
-          <VDayPicker
-            :model-value="schedule.days"
-            :aria-label="t('masterScreens.masterNotifications.deliveryDays')"
-            @update:model-value="onScheduleDays"
-          />
-        </div>
-        <p class="mn-days-hint">
-          {{ t('masterScreens.masterNotifications.daysHint') }}
-        </p>
+        <LoadErrorState v-else-if="loadStatus === 'failed'" @retry="loadPrefs" />
+        <template v-else>
+          <p class="mn-section__sub">
+            {{ t('masterScreens.masterNotifications.receiveFrom') }}
+          </p>
+          <div class="mn-sched">
+            <button
+              type="button"
+              class="mn-sched__field"
+              :aria-describedby="scheduleTimeError ? 'err-sched-time' : undefined"
+              @click="openTimePicker('from')"
+            >
+              {{ schedule.from }}
+            </button>
+            <span class="mn-sched__sep">{{ t('masterScreens.masterNotifications.to') }}</span>
+            <button
+              type="button"
+              class="mn-sched__field"
+              :aria-describedby="scheduleTimeError ? 'err-sched-time' : undefined"
+              @click="openTimePicker('to')"
+            >
+              {{ schedule.to }}
+            </button>
+          </div>
+          <VFieldError id="err-sched-time" :message="scheduleTimeError" />
+          <div class="mn-days-card">
+            <VDayPicker
+              :model-value="schedule.days"
+              :aria-label="t('masterScreens.masterNotifications.deliveryDays')"
+              @update:model-value="onScheduleDays"
+            />
+          </div>
+          <p class="mn-days-hint">
+            {{ t('masterScreens.masterNotifications.daysHint') }}
+          </p>
+        </template>
       </section>
     </div>
 
@@ -126,7 +133,8 @@ import { t } from '@/locales'
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
-import { VSwitch, VDayPicker, VFieldError } from '@/components/ui'
+import { VSwitch, VDayPicker, VFieldError, VLoader } from '@/components/ui'
+import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import TimePickerSheet from '@/components/shared/TimePickerSheet.vue'
 import NotificationChannels from '@/components/shared/NotificationChannels.vue'
 import {
@@ -248,8 +256,8 @@ const channels = ref<NotificationChannelSwitches>()
 // FE-76: ALL SEVEN days on by default. Since comms 2.0.0 an unticked day is
 // total silence (owner decision 2026-09-16), so a Mon-Fri default would mute
 // the weekend of every master who never opened this screen -- a choice nobody
-// made. Defaults only show until the load answers; a saved schedule always
-// replaces them wholesale.
+// made. The defaults are drawn only after a read that answered with no saved
+// schedule; a saved one always replaces them wholesale.
 const schedule = reactive<{ from: string; to: string; days: string[] }>({
   from: '08:00',
   to: '22:00',
@@ -275,8 +283,14 @@ function onTimePicked(value: string): void {
 // Category toggles + schedule live in comms; loading merges the server state
 // over the local defaults. A failed load
 // (comms down -> 502/504, or the recipient not yet synced -> 404) leaves the
-// defaults on screen -- the settings screen degrades, it never crashes.
+// category switches live on their defaults (owner decision, FE-258): each one
+// writes its own category only. The schedule block offers Retry instead, as a
+// save from its defaults would overwrite the whole saved schedule (FE-528).
+/** Where the read stands; the schedule block is drawn for `ready` only. */
+const loadStatus = ref<'loading' | 'ready' | 'failed'>('loading')
+
 async function loadPrefs(): Promise<void> {
+  loadStatus.value = 'loading'
   try {
     const prefs = await getNotificationPrefs()
     for (const [key, category] of Object.entries(CATEGORY_BY_KEY)) {
@@ -293,7 +307,9 @@ async function loadPrefs(): Promise<void> {
       schedule.to = prefs.schedule.to
       schedule.days = prefs.schedule.days
     }
+    loadStatus.value = 'ready'
   } catch (error) {
+    loadStatus.value = 'failed'
     // H-R2 (3.6): a silent load failure left the screen showing defaults
     // the server never confirmed -- surface it (same tone as the
     // category handler below).
@@ -429,6 +445,12 @@ function onScheduleDays(days: string[]): void {
   color: var(--velo-text-secondary);
   letter-spacing: 0.02em;
   line-height: 1.25;
+}
+
+.mn-loader {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-5) 0;
 }
 
 .mn-sched {

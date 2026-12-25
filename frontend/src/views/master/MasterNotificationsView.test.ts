@@ -147,6 +147,23 @@ function sheetSaveBtn(): HTMLButtonElement | null {
   return liveSheet()?.querySelector<HTMLButtonElement>('.v-sheet__save') ?? null
 }
 
+/** The Retry button of a failed read, when the screen draws one. */
+function retryButton(): HTMLButtonElement | null {
+  return host?.querySelector<HTMLButtonElement>('[data-testid="screen-error"] button') ?? null
+}
+
+/** Every way the screen offers right now to change the delivery schedule: a day and both times. */
+async function tryScheduleEdits(): Promise<void> {
+  host?.querySelector<HTMLButtonElement>('.v-day-picker__day')?.click()
+  await flush()
+  for (const field of timeFields()) {
+    field.click()
+    await flush()
+    sheetSaveBtn()?.click()
+    await flush()
+  }
+}
+
 // -----------------------------------------------------------------------------
 
 beforeEach(() => {
@@ -290,15 +307,6 @@ describe('MasterNotificationsView', () => {
 
       expect(prefsPut).toHaveBeenCalled()
       expect(toastError).not.toHaveBeenCalled()
-    })
-
-    it('a failed load (comms down / recipient unsynced) leaves the defaults on screen -- degrade, never crash', async () => {
-      prefsGet.mockRejectedValueOnce(new Error('502'))
-      mount()
-      await flush()
-
-      expect(isOn('Новое бронирование')).toBe(true) // defaults intact
-      expect(dayOn('ПН')).toBe(true)
     })
   })
 
@@ -567,6 +575,64 @@ describe('MasterNotificationsView', () => {
         schedule: { from: '21:00', to: '00:00', days: ['mon', 'tue'] },
       })
     })
+  })
+})
+
+// The screen's defaults are not the master's schedule, and a schedule write replaces it whole.
+describe('MasterNotificationsView -- an unread schedule is never written (FE-528)', () => {
+  it('after a failed read nothing writes the schedule, while a category switch stays live (FE-258)', async () => {
+    prefsGet.mockRejectedValueOnce(new Error('502'))
+    mount()
+    await flush()
+
+    await tryScheduleEdits()
+
+    expect(prefsPut).not.toHaveBeenCalled()
+    expect(retryButton()).not.toBeNull()
+
+    switchByRow('Напоминание').click()
+    await flush()
+    expect(prefsPut.mock.calls).toEqual([[{ categories: { reminders: false } }]])
+  })
+
+  it('nothing writes the schedule before the read answers', async () => {
+    prefsGet.mockReturnValueOnce(new Promise(() => {}))
+    mount()
+    await flush()
+
+    await tryScheduleEdits()
+
+    expect(prefsPut).not.toHaveBeenCalled()
+    expect(host?.querySelector('.v-loader')).not.toBeNull()
+  })
+
+  it('Retry shows a loader, then the saved schedule, and an edit saves that one', async () => {
+    let answer: (prefs: unknown) => void = () => {}
+    prefsGet.mockRejectedValueOnce(new Error('502'))
+    prefsGet.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    mount()
+    await flush()
+
+    retryButton()?.click()
+    await flush()
+
+    // The retry is a read in flight as well: no second Retry, nothing to write.
+    expect(host?.querySelector('.v-loader')).not.toBeNull()
+    expect(retryButton()).toBeNull()
+
+    answer({
+      ...structuredClone(FACADE),
+      schedule: { from: '09:00', to: '21:00', days: ['mon'] },
+    })
+    await flush()
+
+    expect(fromField().textContent?.trim()).toBe('09:00')
+    expect(toField().textContent?.trim()).toBe('21:00')
+    dayBtn('ВТ').click()
+    await flush()
+    expect(prefsPut.mock.calls).toEqual([
+      [{ schedule: { from: '09:00', to: '21:00', days: ['mon', 'tue'] } }],
+    ])
   })
 })
 
