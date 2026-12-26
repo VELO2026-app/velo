@@ -164,7 +164,12 @@ class World:
         async with get_session_factory()() as session:
             session.add(User(id=self.master, first_name="Майк"))
             await session.flush()
-            session.add(MasterProfile(user_id=self.master))
+            session.add(
+                MasterProfile(
+                    user_id=self.master,
+                    data={"profile": {"display_name": "Test Master"}},
+                )
+            )
             await session.commit()
 
     async def end(self) -> None:

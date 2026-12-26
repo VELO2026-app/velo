@@ -1452,7 +1452,6 @@
           "actions": "Действия"
         },
         "ownerCompany": "Компания {brand}",
-        "ownerFallback": "Пользователь",
         "percent": "{n}%",
         "usedOf": "{used} / {max}",
         "untilLine": "до {date}",

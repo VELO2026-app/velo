@@ -64,8 +64,10 @@ function master(overrides: Partial<AdminMasterListItem> = {}): AdminMasterListIt
   return {
     id: 'm1',
     telegram_id: 101,
-    first_name: 'Anna',
-    last_name: 'Lebedeva',
+    display_name: 'Anna Lebedeva',
+    // The account's name: never shown in the masters' list.
+    first_name: 'anya',
+    last_name: null,
     avatar_url: null,
     role: 'master',
     is_active: true,
@@ -83,17 +85,15 @@ function master(overrides: Partial<AdminMasterListItem> = {}): AdminMasterListIt
   }
 }
 
-const VERIFIED = master({ id: 'm1', first_name: 'Anna', last_name: 'Lebedeva' })
+const VERIFIED = master({ id: 'm1', display_name: 'Anna Lebedeva' })
 const PENDING = master({
   id: 'm2',
-  first_name: 'Boris',
-  last_name: 'Petrov',
+  display_name: 'Boris Petrov',
   master_status: 'pending',
 })
 const REJECTED = master({
   id: 'm3',
-  first_name: 'Clara',
-  last_name: 'Sokolova',
+  display_name: 'Clara Sokolova',
   master_status: 'rejected',
 })
 const BY_STATUS: Record<string, AdminMasterListItem[]> = {
@@ -366,7 +366,7 @@ describe('ConsoleMastersView', () => {
 
   it('cuts nothing: past one page the pager reaches every master (FE-260)', async () => {
     const everyone = Array.from({ length: 130 }, (_, i) =>
-      master({ id: `m_${i + 1}`, first_name: `Master${i + 1}`, last_name: null }),
+      master({ id: `m_${i + 1}`, display_name: `Master${i + 1}` }),
     )
     vi.mocked(adminApi.getMastersList).mockImplementation(
       async (_status, limit = 100, offset = 0) => ({

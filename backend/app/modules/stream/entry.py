@@ -67,7 +67,7 @@ from app.modules.stream.models import (
     PracticeMeeting,
 )
 from app.modules.stream.people import names_of
-from app.modules.users.helpers import display_name
+from app.modules.users.helpers import display_name, master_name_of
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -397,12 +397,11 @@ async def enter(
         )
     is_host = entry.kind is EntryKind.HOST
     if is_host:
-        from app.modules.masters.service import get_master_display_name
 
-        shown = await get_master_display_name(practice.master_id, session)
+        shown = await master_name_of(practice.master_id, session)
     else:
         shown = display_name(user.first_name, user.last_name)
-    first, last = names_of(user, is_host=is_host)
+    first, last = await names_of(user, is_host=is_host, session=session)
     person = Person(
         user_id=user.id,
         is_host=is_host,

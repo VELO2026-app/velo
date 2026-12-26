@@ -111,7 +111,10 @@ async def _person(
             s.add(
                 MasterProfile(
                     user_id=uid,
-                    data={"account": {"status": profile}, "profile": {"bio": "m"}},
+                    data={"account": {"status": profile}, "profile": {
+                        "display_name": f"{name} Profile",
+                        "bio": "m",
+                    }},
                 )
             )
         await s.commit()
@@ -289,7 +292,9 @@ async def test_a_move_tells_the_participants_and_the_master_once(
     assert resp.status_code == 200, resp.text
     data = resp.json()
     # The master's practice, in the master's answer form; not the owner.
-    assert (data["master_id"], data["master_name"]) == (str(w.master["id"]), "Tymur")
+    assert (data["master_id"], data["master_name"]) == (
+        str(w.master["id"]), "Tymur Profile",
+    )
     assert data.get("public_link") is None
 
     practice = await _practice(pid)

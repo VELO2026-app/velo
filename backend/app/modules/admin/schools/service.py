@@ -107,7 +107,12 @@ from app.modules.schools.service import (
     exclude_company_student,
     rotate_company_invite,
 )
-from app.modules.users.helpers import display_name, telegram_username
+from app.modules.users.helpers import (
+    display_name,
+    master_name_of,
+    master_name_sql,
+    telegram_username,
+)
 from app.modules.users.models import User
 
 _MEMBER_KIND_MASTER = "master"
@@ -195,17 +200,16 @@ def _base_query() -> Select:
     all.
     """
     return (
-        select(School, User)
+        select(School, User, master_name_sql(School.curator_user_id))
         .join(User, User.id == School.curator_user_id)
         .order_by(School.created_at.desc(), School.id)
     )
 
 
 def _full_name() -> ColumnElement[str]:
-    """ "first last" of a person -- a school's curator, a company's employee
-    -- as the school's roster searches its people (schools/service.py, the
-    member and roster lists). A person with no name is shown as
-    display_name's placeholder, and is not found by that word: the
+    """ "first last" of a company's employee, as the rosters of a company's
+    people search them (masters/groups_service.py). A person with no name is
+    shown as display_name's placeholder, and is not found by that word: the
     placeholder is not in the row."""
     return func.concat(
         func.coalesce(User.first_name, ""),
@@ -233,7 +237,10 @@ def _filters(
     needle = search_needle(search)
     if needle is not None:
         clauses.append(
-            or_(contains(School.name, needle), contains(_full_name(), needle))
+            or_(
+                contains(School.name, needle),
+                contains(master_name_sql(School.curator_user_id), needle),
+            )
         )
     if kind is not None:
         clauses.append(School.is_closed.is_(kind == AdminSchoolKind.COMPANY))
@@ -244,8 +251,8 @@ def _filters(
 
 
 async def _items(rows, session: AsyncSession) -> list[AdminSchoolListItem]:
-    """The list items of (School, curator) rows, with their counters."""
-    school_ids = [school.id for school, _curator in rows]
+    """The list items of (School, curator, his name) rows, with counters."""
+    school_ids = [school.id for school, _curator, _name in rows]
     counts = await _member_counts(school_ids, session)
     active_ids = set(
         (
@@ -265,9 +272,7 @@ async def _items(rows, session: AsyncSession) -> list[AdminSchoolListItem]:
             name=school.name,
             curator=AdminSchoolCuratorRef(
                 user_id=curator.id,
-                display_name=display_name(
-                    curator.first_name, curator.last_name
-                ),
+                display_name=curator_name,
                 telegram_username=telegram_username(
                     (curator.credentials or {}).get("telegram_username")
                 ),
@@ -281,7 +286,7 @@ async def _items(rows, session: AsyncSession) -> list[AdminSchoolListItem]:
             contract_number=school.contract_number,
             contract_date=school.contract_date,
         )
-        for school, curator in rows
+        for school, curator, curator_name in rows
     ]
 
 
@@ -305,9 +310,7 @@ async def list_schools_for_admin(
     clauses = _filters(search=search, kind=kind, is_active=is_active)
     total = (
         await session.execute(
-            select(func.count(School.id))
-            .join(User, User.id == School.curator_user_id)
-            .where(*clauses)
+            select(func.count(School.id)).where(*clauses)
         )
     ).scalar_one()
 
@@ -411,7 +414,9 @@ async def set_school_closed(
         session=session,
     )
     curator = await session.get(User, school.curator_user_id)
-    (item,) = await _items([(school, curator)], session)
+    (item,) = await _items(
+        [(school, curator, await master_name_of(curator.id, session))], session,
+    )
     return SetSchoolClosedResponse(school=item, bookings_outside=bookings_outside)
 
 
@@ -531,7 +536,9 @@ async def set_school_requisites(
             session=session,
         )
     curator = await session.get(User, school.curator_user_id)
-    (item,) = await _items([(school, curator)], session)
+    (item,) = await _items(
+        [(school, curator, await master_name_of(curator.id, session))], session,
+    )
     return item
 
 

@@ -61,8 +61,8 @@ from app.modules.diary.projections import (
     upsert_entry_event,
     upsert_feedback_event,
 )
-from app.modules.masters.service import get_master_full_name
 from app.modules.practices.models import Practice, PracticeStatus
+from app.modules.users.helpers import master_name_of
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -197,7 +197,7 @@ async def upsert_feedback(
     )
 
     # Diary feed: project the new feedback onto the user's timeline.
-    master_name = await get_master_full_name(practice.master_id, session)
+    master_name = await master_name_of(practice.master_id, session)
     await upsert_feedback_event(
         session,
         feedback=feedback,

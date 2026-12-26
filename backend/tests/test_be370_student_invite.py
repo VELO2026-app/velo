@@ -115,7 +115,10 @@ async def _person(
             s.add(
                 MasterProfile(
                     user_id=uid,
-                    data={"account": {"status": "verified"}, "profile": {"bio": "m"}},
+                    data={"account": {"status": "verified"}, "profile": {
+                        "display_name": f"{first} Profile",
+                        "bio": "m",
+                    }},
                 )
             )
         await s.commit()
@@ -404,7 +407,7 @@ async def test_a_join_makes_a_student_and_a_repeat_changes_nothing(
         == second.json()
         == {
             "master_id": str(world["m"]["id"]),
-            "master_name": "Iryna Bondar",
+            "master_name": "Iryna Profile",
         }
     )
     assert await _joins(world["m"], world["p"]) == 1

@@ -12,7 +12,7 @@
 import { t } from '@/locales'
 import { formatCalendarDay, formatTime } from '@/utils/format'
 import { formatUtcOffset } from '@/utils/practiceOptions'
-import type { PracticeResponse, UserResponse } from '@/api/types'
+import type { PracticeResponse } from '@/api/types'
 
 /**
  * What a practice's link is, its day and time, and the link.
@@ -57,16 +57,12 @@ export function practiceLinkHint(practice: Pick<PracticeResponse, 'link_access'>
  * Who invites into their students, and the link.
  *
  * @remarks
- * The name is the account's first and last name: the one the join screen shows
- * to the person who follows the link. An account with neither gets a message
- * without a name.
+ * The name is the master profile's (BE-127): the one the join screen shows to
+ * the person who follows the link. While the profile is not read the message
+ * goes without a name.
  */
-export function studentShareMessage(
-  master: Pick<UserResponse, 'first_name' | 'last_name'> | null,
-  link: string,
-): string {
-  const name = [master?.first_name, master?.last_name].filter(Boolean).join(' ').trim()
-  return name
+export function studentShareMessage(name: string | null, link: string): string {
+  return name !== null
     ? t('masterScreens.shareMessage.students', { name, link })
     : t('masterScreens.shareMessage.studentsUnnamed', { link })
 }

@@ -127,7 +127,7 @@ async def _make_verified_master(
             user_id=user_id,
             data={
                 "account": {"status": "verified", "can_create_schools": True},
-                "profile": {"bio": "m"},
+                "profile": {"display_name": "Test Master", "bio": "m"},
             },
         )
     )

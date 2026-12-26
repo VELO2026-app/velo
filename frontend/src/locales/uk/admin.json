@@ -1452,7 +1452,6 @@
           "actions": "Дії"
         },
         "ownerCompany": "Компанія {brand}",
-        "ownerFallback": "Користувач",
         "percent": "{n}%",
         "usedOf": "{used} / {max}",
         "untilLine": "до {date}",

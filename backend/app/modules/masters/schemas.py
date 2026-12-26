@@ -37,7 +37,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, EmailStr, Field, StringConstraints
 
-from app.core.text import blank_is_none, no_nul
+from app.core.text import PersonName, blank_is_none, no_nul
 from app.modules.masters.documents_schemas import PublicMasterDocument
 from app.modules.topics.schemas import TopicRef
 
@@ -80,7 +80,7 @@ TOPICS_PER_SAVE = 100
 class MasterApplyProfile(BaseModel):
     """Step 1 of master application -- basic profile."""
 
-    display_name: str = Field(min_length=1, max_length=100)
+    display_name: PersonName
     email: EmailStr | None = Field(default=None)
     phone: str | None = Field(default=None, max_length=30)
     # BE-393: required where master_gender_enabled is on (masters/service.py).
@@ -196,6 +196,14 @@ class MasterGenderUpdate(BaseModel):
     gender: Gender
 
 
+class MasterDisplayNameUpdate(BaseModel):
+    """PATCH /api/v1/masters/me/display-name -- the name of the master's
+    profile, no moderation (BE-127). The account's name (PATCH /users/me) is
+    another field and is not touched. There is no clearing it."""
+
+    display_name: PersonName
+
+
 class MasterBioUpdate(BaseModel):
     """PATCH /api/v1/masters/me/bio -- «О себе» of the master's profile, no
     moderation (BE-391). The person's own «О себе» (users.credentials.bio,
@@ -276,7 +284,7 @@ class MasterProfileResponse(BaseModel):
 
     user_id: UUID
     status: str
-    display_name: str | None = None
+    display_name: str
     bio: str | None = None
     methods: list[str] = Field(default_factory=list)
     # E16: languages the master runs practices in (freely editable, Q2=A).
@@ -333,7 +341,7 @@ class MasterPublicResponse(BaseModel):
 
     user_id: UUID
     status: str
-    display_name: str | None = None
+    display_name: str
     bio: str | None = None
     # BE-394: the auto-translation of `bio` -- of the text above, not an
     # older one -- into the viewer's interface language; null while there is

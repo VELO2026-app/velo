@@ -57,7 +57,7 @@
         <slot name="subtitle">
           <p class="practice-list-card__master">
             <span class="practice-list-card__master-avatar">{{ masterInitial }}</span>
-            <span class="practice-list-card__master-name">{{ masterName }}</span>
+            <span class="practice-list-card__master-name">{{ practice.master_name }}</span>
           </p>
         </slot>
       </div>
@@ -83,20 +83,17 @@
 </template>
 
 <script setup lang="ts">
-import { t } from '@/locales'
 import { computed } from 'vue'
 import { IconClock } from '@/components/icons'
 import { practiceIconFor } from '@/utils/displayHelpers'
-
-// tz-i18n 2.2b: master-name fallback via booking.masterFallback.
 
 interface PracticeLike {
   /** Direction picks the icon. */
   direction?: string | null
   /** Title; can be overridden via `title` prop (e.g. strip the live-broadcast suffix). */
   title?: string | null
-  /** Master name; defaults to the master fallback word (i18n:booking.masterFallback) if missing. */
-  master_name?: string | null
+  /** The master's name: every practice has one (BE-127). */
+  master_name: string
 }
 
 const props = withDefaults(
@@ -132,15 +129,8 @@ const icon = computed(() => practiceIconFor(props.practice))
 // Title: explicit prop > practice.title > empty
 const titleText = computed(() => props.title ?? props.practice.title ?? '')
 
-// Master name with sensible fallback (the fallback word/initial is the
-// localized master fallback, i18n:booking.masterFallback -- tz-i18n 2.2b)
-const masterName = computed(() => props.practice.master_name ?? t('booking.masterFallback'))
-
 // First letter of master name for the avatar placeholder
-const masterInitial = computed(() => {
-  const name = props.practice.master_name ?? t('booking.masterFallback')
-  return name.trim().charAt(0).toUpperCase()
-})
+const masterInitial = computed(() => props.practice.master_name.charAt(0).toUpperCase())
 </script>
 
 <style scoped>

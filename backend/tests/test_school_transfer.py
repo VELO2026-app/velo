@@ -111,7 +111,7 @@ async def _make_verified_master(
                     "status": "verified",
                     "can_create_schools": True,
                 },
-                "profile": {"bio": "m"},
+                "profile": {"display_name": f"{first_name} Profile", "bio": "m"},
             },
         )
     )
@@ -302,7 +302,7 @@ async def test_offering_to_a_visible_master_creates_the_row(
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body["to_user_id"] == heir["user"]["id"]
-    assert body["to_display_name"] == "Анна Петрова"
+    assert body["to_display_name"] == "Анна Profile"
     assert body["requested_at"]
 
     assert await _transfer_rows(school["id"]) == [UUID(heir["user"]["id"])]

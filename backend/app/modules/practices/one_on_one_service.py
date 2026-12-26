@@ -108,7 +108,7 @@ from app.modules.practices.one_on_one_models import (
     OneOnOneRequest,
     OneOnOneRequestStatus,
 )
-from app.modules.users.helpers import display_name
+from app.modules.users.helpers import display_name, master_name_of
 from app.modules.users.models import User, UserRole
 
 logger = structlog.get_logger()
@@ -187,14 +187,6 @@ async def _manager_or_404(
         await _relock_school_or_404(user, school_id, session)
 
 
-async def _person_name(user_id: UUID, session: AsyncSession) -> str:
-    person = await session.get(User, user_id)
-    return display_name(
-        person.first_name if person else None,
-        person.last_name if person else None,
-    )
-
-
 # ---------------------------------------------------------------------------
 # Path 1: the addressee
 # ---------------------------------------------------------------------------
@@ -260,7 +252,7 @@ async def tell_addressee(practice: Practice, session: AsyncSession) -> None:
         action_data={
             "action": "open_practice",
             "params": {"practice_id": str(practice.id)},
-            "master_name": await _person_name(practice.master_id, session),
+            "master_name": await master_name_of(practice.master_id, session),
             "practice_title": practice.title,
             "scheduled_at": format_event_time(practice.scheduled_at, zone),
         },
@@ -822,7 +814,7 @@ async def _end_request(
             correlation=one_on_one_request_correlation(str(request.id)),
             action_data={
                 **action,
-                "master_name": await _person_name(practice.master_id, session),
+                "master_name": await master_name_of(practice.master_id, session),
                 "practice_title": practice.title,
             },
         )

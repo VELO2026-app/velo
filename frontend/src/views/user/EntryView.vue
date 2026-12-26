@@ -287,7 +287,7 @@ const practiceDuration = computed(() =>
 // Muted context line linking the note to its practice (if any).
 const contextLine = computed(() => {
   if (!practice.value) return ''
-  const name = practice.value.master_name ?? t('user.screens.entry.shared.form.hostFallback')
+  const name = practice.value.master_name
   return t('user.screens.entry.relatedLine', { title: practice.value.title, name })
 })
 

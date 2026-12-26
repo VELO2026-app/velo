@@ -71,7 +71,10 @@ async def _person(client: AsyncClient, n: int, *, master: bool = False) -> dict:
             s.add(
                 MasterProfile(
                     user_id=uid,
-                    data={"account": {"status": "verified"}, "profile": {"bio": "m"}},
+                    data={"account": {"status": "verified"}, "profile": {
+                        "display_name": "Test Master",
+                        "bio": "m",
+                    }},
                 )
             )
         else:

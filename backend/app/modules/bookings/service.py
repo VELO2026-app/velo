@@ -92,6 +92,7 @@ from app.modules.promos.models import Promo
 from app.modules.stream.entry import recording_of
 from app.modules.stream.models import MeetingPresence, PracticeMeeting
 from app.modules.stream.people import person_comes, person_leaves
+from app.modules.users.helpers import master_name_of
 from app.modules.users.models import User
 
 if TYPE_CHECKING:
@@ -405,9 +406,8 @@ async def announce_booking_confirmed(
         schedule_booking_reminders,
     )
     from app.modules.diary.projections import project_booking_confirmed
-    from app.modules.masters.service import get_master_display_name
 
-    master_name = await get_master_display_name(practice.master_id, session)
+    master_name = await master_name_of(practice.master_id, session)
     await project_booking_confirmed(
         session,
         booking=booking,
@@ -650,8 +650,7 @@ async def cancel_booking(
     # occurred_at is the cancellation instant (set above). Lazy import keeps
     # the dependency one-way (bookings -> diary).
     from app.modules.diary.projections import project_booking_cancelled
-    from app.modules.masters.service import get_master_display_name
-    master_name = await get_master_display_name(practice.master_id, session)
+    master_name = await master_name_of(practice.master_id, session)
     await project_booking_cancelled(
         session,
         booking=booking,
@@ -1009,8 +1008,7 @@ async def _finalize_practice_core(
     # timeline (attended -> Done, no_show -> "Не состоялась"). occurred_at is
     # the finalization instant. Lazy import keeps the dependency one-way.
     from app.modules.diary.projections import project_practice_outcome
-    from app.modules.masters.service import get_master_display_name
-    master_name = await get_master_display_name(practice.master_id, session)
+    master_name = await master_name_of(practice.master_id, session)
     await project_practice_outcome(
         session,
         practice=practice,

@@ -92,7 +92,7 @@ async def _user(
     if status is not None:
         user = await db_session.get(User, user_id)
         user.role = UserRole.MASTER
-        profile: dict = {"bio": "m"}
+        profile: dict = {"display_name": f"{first_name} Profile", "bio": "m"}
         if methods is not None:
             profile["methods"] = methods
         db_session.add(
@@ -321,7 +321,7 @@ async def test_curator_creates_a_published_practice_led_by_a_master_of_the_schoo
     assert resp.status_code == 201, resp.text
     data = resp.json()
     assert data["master_id"] == s.id("target")
-    assert data["master_name"] == "Тимур"
+    assert data["master_name"] == "Тимур Profile"
     assert data["school_id"] == str(s.school)
     assert data["status"] == PracticeStatus.SCHEDULED.value
     assert data["deduplicated"] is False
@@ -386,7 +386,7 @@ async def test_curator_creates_a_published_practice_led_by_a_master_of_the_schoo
     assert action["action"] == "open_practice"
     assert action["params"] == {"practice_id": data["id"]}
     assert action["school_name"] == "Школа А"
-    assert action["actor_name"] == "Кира"
+    assert action["actor_name"] == "Кира Profile"
     assert action["practice_title"] == "Утренняя практика"
     assert action["scheduled_at"]
 
@@ -408,7 +408,7 @@ async def test_own_practice_paths_write_no_audit_and_no_notification(
     assert resp.status_code == 201, resp.text
     data = resp.json()
     assert data["master_id"] == s.id("curator")
-    assert data["master_name"] == "Кира"
+    assert data["master_name"] == "Кира Profile"
     assert await _audit_rows(data["id"]) == []
     assert await _notifications_to(s.id("curator")) == []
 
@@ -563,7 +563,7 @@ async def test_dedup_is_by_the_master_and_announces_nothing_new(
     data = resp.json()
     assert data["id"] == str(existing)
     assert data["deduplicated"] is True
-    assert data["master_name"] == "Тимур"
+    assert data["master_name"] == "Тимур Profile"
     assert data["public_link"] is None
     assert await _audit_rows(data["id"]) == []
     assert await _notifications_to(s.id("target")) == []

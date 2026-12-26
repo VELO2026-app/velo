@@ -189,7 +189,7 @@ describe('SchoolJoinView -- preview states', () => {
           id: 'g1',
           name: 'Тихая школа',
           description: null,
-          curator_name: null,
+          curator_name: 'Мария Иванова',
           masters_count: 0,
           students_count: 0,
         },

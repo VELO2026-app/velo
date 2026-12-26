@@ -239,7 +239,7 @@ const facts = computed(() => {
   })
   const common = [
     fact('type', t(`console.companies.kind.${s.kind}`)),
-    fact('curator', s.curator.display_name || DASH),
+    fact('curator', s.curator.display_name),
     fact('telegram', telegramHandle(s.curator.telegram_username) || DASH),
   ]
   const masters = fact('masters', String(s.masters_count))

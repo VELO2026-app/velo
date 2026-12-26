@@ -86,7 +86,7 @@ from app.modules.schools.models import (
     SchoolMember,
     SchoolMemberKind,
 )
-from app.modules.users.helpers import display_name
+from app.modules.users.helpers import display_name, master_name_of
 from app.modules.users.models import User
 from app.modules.waitlist.models import Waitlist
 
@@ -1450,10 +1450,6 @@ async def join_group_by_token(
         # exactly like an unknown token rather than 500ing.
         raise NotFoundError("Invite not found")
 
-    master = await session.get(User, group.master_id)
-    if master is None:
-        raise NotFoundError("Invite not found")
-
     blocked = (
         await session.execute(
             select(MasterStudent.blocked_at).where(
@@ -1486,7 +1482,7 @@ async def join_group_by_token(
     return {
         "group_id": group.id,
         "group_name": group.name,
-        "master_name": display_name(master.first_name, master.last_name),
+        "master_name": await master_name_of(group.master_id, session),
     }
 
 
@@ -1682,11 +1678,6 @@ async def join_student_invite(
     )
     return {
         "master_id": master_id,
-        "master_name": await _master_name(master_id, session),
+        # "Вы теперь ученик <имя>" (BE-387).
+        "master_name": await master_name_of(master_id, session),
     }
-
-
-async def _master_name(master_id: UUID, session: AsyncSession) -> str:
-    """The joiner's answer names the master ("Вы теперь ученик <имя>")."""
-    master = await session.get(User, master_id)
-    return display_name(master.first_name, master.last_name)

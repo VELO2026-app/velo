@@ -383,10 +383,11 @@ async def test_a_profile_without_methods(
     client: AsyncClient, boss: dict, sea: UUID,
 ) -> None:
     who = await person(
-        client, BAND_MIN + 1, "Bare", role=UserRole.MASTER, profile={"bio": "b"},
+        client, BAND_MIN + 1, "Bare", role=UserRole.MASTER,
+        profile={"display_name": "Bare", "bio": "b"},
     )
     await _rename(client, boss, "directions", sea, "Океан")
-    assert await _profile(who) == {"bio": "b"}
+    assert await _profile(who) == {"display_name": "Bare", "bio": "b"}
 
 
 async def _audited(key: UUID) -> list[dict]:

@@ -39,7 +39,7 @@ from app.modules.admin.withdrawals.schemas import (
 )
 from app.modules.payments.models import CompanyLedgerType
 from app.modules.payments.service import record_company_ledger, record_master_ledger
-from app.modules.practices.service import master_full_name
+from app.modules.users.helpers import master_names_of
 from app.modules.users.models import User
 from app.modules.withdrawals.models import Withdrawal, WithdrawalStatus
 from app.modules.withdrawals.schemas import WithdrawalResponse
@@ -234,16 +234,7 @@ async def named_withdrawals(
     """The withdrawals with their masters' names (BE-226), one query."""
     if not withdrawals:
         return []
-    names = {
-        user_id: master_full_name(first, last)
-        for user_id, first, last in (
-            await session.execute(
-                select(User.id, User.first_name, User.last_name).where(
-                    User.id.in_({w.user_id for w in withdrawals})
-                )
-            )
-        ).all()
-    }
+    names = await master_names_of({w.user_id for w in withdrawals}, session)
     return [
         AdminWithdrawalResponse(
             **WithdrawalResponse.model_validate(w, from_attributes=True).model_dump(),

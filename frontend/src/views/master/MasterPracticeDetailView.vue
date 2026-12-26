@@ -296,7 +296,7 @@
               <template v-else>{{ initials(item) }}</template>
             </span>
             <div class="pd-prow__who">
-              <span class="pd-prow__name">{{ displayName(item) }}</span>
+              <span class="pd-prow__name">{{ item.user_display_name }}</span>
               <ClientEmail :email="item.email" />
               <ClientRequest :request="item.request" class="pd-prow__request" />
             </div>
@@ -824,12 +824,8 @@ const hiddenRosterCount = computed((): number =>
   Math.max(0, rosterItems.value.length - ROSTER_PREVIEW),
 )
 
-function displayName(item: AttendanceItemResponse): string {
-  return item.user_display_name || `#${item.user_id.slice(0, 8)}`
-}
 function initials(item: AttendanceItemResponse): string {
-  const name = (item.user_display_name || item.user_id).trim()
-  return (name.charAt(0) || '?').toUpperCase()
+  return item.user_display_name.charAt(0).toUpperCase()
 }
 
 // 2026-07-14: this roster paints <img> directly instead of going through

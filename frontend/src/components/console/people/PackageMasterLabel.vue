@@ -25,10 +25,5 @@ const props = defineProps<{
 }>()
 
 const query = useQuery(() => adminMasterQuery(props.masterId))
-const name = computed(() => {
-  const master = query.data.value
-  if (!master) return props.fallback
-  const own = [master.first_name, master.last_name].filter(Boolean).join(' ')
-  return master.display_name || own || props.fallback
-})
+const name = computed(() => query.data.value?.display_name ?? props.fallback)
 </script>

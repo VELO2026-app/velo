@@ -246,10 +246,10 @@ const columns = computed<ConsoleTableColumn[]>(() => [
 
 // -- What a row says --
 function owner(row: PromoRow): string {
-  if (row.type === 'company')
-    return t('console.finance.promos.ownerCompany', { brand: t('common.brandName') })
-  const name = [row.master_first_name, row.master_last_name].filter(Boolean).join(' ')
-  return name || t('console.finance.promos.ownerFallback')
+  // Null for a company promo alone: it has no master.
+  return (
+    row.master_name ?? t('console.finance.promos.ownerCompany', { brand: t('common.brandName') })
+  )
 }
 function used(row: PromoRow): string {
   return row.max_uses === null

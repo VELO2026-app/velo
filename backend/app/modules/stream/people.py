@@ -32,6 +32,7 @@ from app.modules.stream.models import (
     ParticipantStatus,
     PracticeMeeting,
 )
+from app.modules.users.helpers import master_name_of
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -42,13 +43,23 @@ NO_ADDRESS = "@users.velo.invalid"
 
 # A part of the name a person has not filled in is a word of his ROLE, never a
 # brand's name (BE-234, owner ruling): every instance's meetings carry these.
-_ROLE_NAMES = {True: ("Host", "Master"), False: ("Student", "User")}
+_STUDENT_NAMES = ("Student", "User")
+# The last name of a master whose name is one word: Zoom asks for two parts,
+# and this one is the owner's word for him (BE-234).
+_HOST_LAST_NAME = "Master"
 
 
-def names_of(user: User, *, is_host: bool) -> tuple[str, str]:
-    """The first and last name a person is registered under. Each part is
-    replaced on its own; neither is ever empty."""
-    first, last = _ROLE_NAMES[is_host]
+async def names_of(
+    user: User, *, is_host: bool, session: AsyncSession
+) -> tuple[str, str]:
+    """The first and last name a person is registered under; neither is ever
+    empty. The host is there as a master, under the name of his application
+    (users/helpers.py): its first word, then the rest. A student's parts are
+    the account's, each replaced on its own."""
+    if is_host:
+        first, _, rest = (await master_name_of(user.id, session)).partition(" ")
+        return first, rest.strip() or _HOST_LAST_NAME
+    first, last = _STUDENT_NAMES
     return user.first_name or first, user.last_name or last
 
 
@@ -57,10 +68,12 @@ def address_of(user: User) -> str:
     return user.email or f"user-{user.id}{NO_ADDRESS}"
 
 
-def person_of(registration: MeetingParticipant, user: User) -> Person:
+async def person_of(
+    registration: MeetingParticipant, user: User, session: AsyncSession
+) -> Person:
     """The person as he is registered: under the address frozen in his row."""
     is_host = registration.role == ParticipantRole.HOST.value
-    first, last = names_of(user, is_host=is_host)
+    first, last = await names_of(user, is_host=is_host, session=session)
     return Person(
         user_id=user.id,
         is_host=is_host,

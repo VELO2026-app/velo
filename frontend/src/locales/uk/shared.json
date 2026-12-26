@@ -65,7 +65,6 @@
       "removeFailed": "Не вдалося видалити з групи",
       "moodEmpty": "Поки немає позначок",
       "moodOf": "{n} з {total}",
-      "masterFallback": "Майстер",
       "temporarilyHidden": "Тимчасово недоступний"
     },
     "discardChanges": {
@@ -84,10 +83,13 @@
     "limit": "Можна обрати не більше 20 підходів."
   },
   "masterCard": {
+    "masterName": {
+      "label": "Ім'я Прізвище",
+      "required": "Будь ласка, уведіть ім'я та прізвище"
+    },
     "profileUnavailable": "Профіль майстра недоступний"
   },
   "admin": {
-    "fallbackUserName": "Користувач",
     "masterStatus": {
       "pending": "Очікує",
       "verified": "Верифікований",

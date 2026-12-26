@@ -97,6 +97,7 @@ from app.modules.mcp.comms_access import (
 )
 from app.modules.mcp.models import McpScope, McpTokenKind
 from app.modules.mcp.service import TOKEN_LITERAL, verify_mcp_token
+from app.modules.users.helpers import master_name_of
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -653,7 +654,6 @@ def _register_tools(server: MCPServer) -> None:
         include_past: bool = False,
     ) -> CallToolResult:
         from app.modules.bookings.service import list_user_bookings
-        from app.modules.masters.service import get_master_display_name
 
         async def body(user: User, session: AsyncSession) -> dict:
             zone = _zone(user)
@@ -680,7 +680,7 @@ def _register_tools(server: MCPServer) -> None:
             items = []
             for booking, practice, has_fb, has_ci, has_refl in rows:
                 if practice.master_id not in names:
-                    names[practice.master_id] = await get_master_display_name(
+                    names[practice.master_id] = await master_name_of(
                         practice.master_id, session
                     )
                 items.append(
@@ -1078,7 +1078,6 @@ def _register_write_tools(server: MCPServer) -> None:
     )
     async def book_practice(ctx: Context, practice_id: UUID) -> CallToolResult:
         from app.modules.bookings.service import create_booking
-        from app.modules.masters.service import get_master_display_name
         from app.modules.payments.models import Purchase
         from app.modules.practices.audience_service import (
             assert_viewer_can_access_practice,
@@ -1142,7 +1141,7 @@ def _register_write_tools(server: MCPServer) -> None:
                     "id": str(practice.id),
                     "title": practice.title,
                     "scheduled_at": _when(practice.scheduled_at, zone),
-                    "master_name": await get_master_display_name(
+                    "master_name": await master_name_of(
                         practice.master_id, session
                     ),
                 },

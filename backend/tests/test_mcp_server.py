@@ -57,6 +57,7 @@ from app.modules.bookings.service import list_user_bookings
 from app.modules.diary.models import DiaryEvent
 from app.modules.masters.models import MasterProfile
 from app.modules.mcp import server as mcp_server
+from app.modules.mcp.models import McpScope
 from app.modules.mcp.server import MCP_PATH, McpGate, build_mcp_app
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.users.models import User, UserRole
@@ -204,7 +205,10 @@ async def _master(client: AsyncClient, db: AsyncSession, tid: int) -> UUID:
     db.add(
         MasterProfile(
             user_id=user_id,
-            data={"account": {"status": "verified"}, "profile": {"bio": "b"}},
+            data={"account": {"status": "verified"}, "profile": {
+                "display_name": "Test Master",
+                "bio": "b",
+            }},
         )
     )
     await db.flush()
@@ -631,6 +635,52 @@ _CORE_KEYS = {
     "is_booked",
     "is_paid",
 }
+
+
+async def test_every_tool_names_the_master_by_his_application(
+    client: AsyncClient, mcp, db_session: AsyncSession
+) -> None:
+    """BE-127: his name in Telegram, in the account and in the application are
+    three, and each tool that names him gives the last. Against REST alone
+    (below) both could be wrong alike."""
+    master_id = await _master(client, db_session, 89091)
+    await db_session.execute(
+        update(User)
+        .where(User.id == master_id)
+        .values(first_name="Ira", last_name="Account")
+    )
+    profile = await db_session.get(MasterProfile, master_id)
+    profile.data = {
+        **profile.data,
+        "profile": {**profile.data["profile"], "display_name": "Studio Quillon"},
+    }
+    _, _, token = await _student(client, 89092, scopes=[s.value for s in McpScope])
+    now = datetime.now(UTC)
+    practice = await _practice(
+        db_session, master_id, scheduled_at=now + timedelta(days=1)
+    )
+    await db_session.commit()
+
+    pid = {"practice_id": str(practice.id)}
+    days = {
+        "date_from": now.isoformat(),
+        "date_to": (now + timedelta(days=7)).isoformat(),
+    }
+    named = {}
+    for tool, args in (
+        ("search_practices", days),
+        ("get_practice", pid),
+        ("book_practice", pid),
+        ("get_my_calendar", {}),
+    ):
+        is_error, body = await _call(client, token, tool, args)
+        assert not is_error, (tool, body)
+        if tool == "search_practices":
+            [body] = [i for i in body["items"] if i["id"] == str(practice.id)]
+        elif tool == "get_my_calendar":
+            [body] = body["items"]
+        named[tool] = (body.get("practice") or body)["master_name"]
+    assert set(named.values()) == {"Studio Quillon"}, named
 
 
 async def test_the_search_is_the_apps_feed_without_master_texts(

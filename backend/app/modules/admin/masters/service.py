@@ -82,6 +82,7 @@ from app.modules.schools.service import (
     close_pending_master_offers,
 )
 from app.modules.topics.service import resolve_topic_ids
+from app.modules.users.helpers import master_name_in
 from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import (
     credentials_without_admin_home,
@@ -666,7 +667,7 @@ async def list_pending_method_changes(
     items = [
         AdminMethodChangeItem(
             user_id=user.id,
-            display_name=profile.data.get("profile", {}).get("display_name"),
+            display_name=master_name_in(profile.data),
             first_name=user.first_name,
             last_name=user.last_name,
             avatar_url=user.avatar_url,

@@ -122,7 +122,10 @@ async def _make_master(
     db_session.add(
         MasterProfile(
             user_id=user_id,
-            data={"account": {"status": "verified"}},
+            data={
+                "account": {"status": "verified"},
+                "profile": {"display_name": "Test Master"},
+            },
         )
     )
     await db_session.execute(
@@ -785,9 +788,9 @@ class TestPeerEnrichment:
         assert resp.status_code == 200
         peer = resp.json()["peer"]
         assert peer["user_id"] == master["user"]["id"]
-        # login_user creates first_name-only users; the name convention is
-        # get_master_full_name's ("First Last" from Telegram fields).
-        assert peer["name"] == "Master"
+        # The operator is the master: the name of his profile, not the
+        # account's "Master" (BE-127; it used to be the account's).
+        assert peer["name"] == "Test Master"
         assert "avatar_url" in peer
         # The seam detail stays a seam detail even with the block added.
         assert "created" not in resp.json()
@@ -830,7 +833,7 @@ class TestPeerEnrichment:
         assert resp.status_code == 200
         (thread,) = resp.json()["threads"]
         assert thread["peer"]["user_id"] == master["user"]["id"]
-        assert thread["peer"]["name"] == "Master"
+        assert thread["peer"]["name"] == "Test Master"
         assert fake.await_count == 1
 
     async def test_master_list_is_enriched_and_a_stray_client_survives(

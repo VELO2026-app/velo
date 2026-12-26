@@ -99,7 +99,7 @@ async def _master(
                     "status": "verified",
                     "can_create_schools": True,
                 },
-                "profile": {"bio": "m"},
+                "profile": {"display_name": "Test Master", "bio": "m"},
             },
         )
     )

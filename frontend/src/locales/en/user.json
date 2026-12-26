@@ -288,11 +288,6 @@
         "titleAria": "Entry title",
         "textAria": "Entry text",
         "titleFallback": "Entry",
-        "shared": {
-          "form": {
-            "hostFallback": "the master"
-          }
-        },
         "relatedLine": "Related to the practice: {title} with {name}"
       },
       "externalActivityCreate": {

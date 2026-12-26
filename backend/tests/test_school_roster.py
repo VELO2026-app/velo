@@ -81,7 +81,7 @@ async def _master(
             user_id=user.id,
             data={
                 "account": {"status": status, "can_create_schools": True},
-                "profile": {"bio": "m"},
+                "profile": {"display_name": f"{first_name} Profile", "bio": "m"},
             },
         )
     )
@@ -239,7 +239,9 @@ async def test_a_master_reads_everyone_but_the_suspended_without_curator_fields(
     ).json()
 
     # Newest membership first; Сергей (suspended) is not there.
-    assert [i["name"] for i in roster["items"]] == ["Борис", "Анна", "Вера", "Марк"]
+    assert [i["name"] for i in roster["items"]] == [
+        "Борис Profile", "Анна", "Вера", "Марк",
+    ]
     assert roster["total"] == 4
     assert {i["kind"] for i in roster["items"]} == {"master", "student"}
     # Exactly the member fields -- the pair: rows exist and carry values.
@@ -252,7 +254,7 @@ async def test_a_master_reads_everyone_but_the_suspended_without_curator_fields(
         await _get(client, MEMBERS_URL.format(school_id=w["school"].id), w["curator"])
     ).json()
     assert members["total"] == 5
-    sergey = next(i for i in members["items"] if i["name"] == "Сергей")
+    sergey = next(i for i in members["items"] if i["name"] == "Сергей Profile")
     assert sergey["is_visible"] is False
 
 
@@ -278,19 +280,25 @@ async def test_filters_search_and_paging_match_the_curators_list(
         ["Анна", "Вера", "Марк"],
         3,
     )
-    assert await names("boris", ROSTER_URL, kind="master") == (["Борис"], 1)
+    assert await names("boris", ROSTER_URL, kind="master") == (
+        ["Борис Profile"],
+        1,
+    )
     assert await names("curator", MEMBERS_URL, kind="master") == (
-        ["Борис", "Сергей"],
+        ["Борис Profile", "Сергей Profile"],
         2,
     )
     # search (ilike over the name), and a search with no hits
     assert await names("boris", ROSTER_URL, search="ер") == (["Вера"], 1)
-    assert await names("curator", MEMBERS_URL, search="ер") == (["Сергей", "Вера"], 2)
+    assert await names("curator", MEMBERS_URL, search="ер") == (
+        ["Сергей Profile", "Вера"],
+        2,
+    )
     assert await names("boris", ROSTER_URL, search="zzz") == ([], 0)
     # paging: two pages, no repeat, no gap, total unchanged
     first = await names("boris", ROSTER_URL, limit=2, offset=0)
     second = await names("boris", ROSTER_URL, limit=2, offset=2)
-    assert first == (["Борис", "Анна"], 4)
+    assert first == (["Борис Profile", "Анна"], 4)
     assert second == (["Вера", "Марк"], 4)
 
 
@@ -312,7 +320,7 @@ async def test_a_lone_master_reads_himself(
     await _set_status(db_session, gone, "suspended")
 
     body = (await _get(client, ROSTER_URL.format(school_id=school.id), me)).json()
-    assert [i["name"] for i in body["items"]] == ["Я"]
+    assert [i["name"] for i in body["items"]] == ["Я Profile"]
     assert body["total"] == 1
 
 

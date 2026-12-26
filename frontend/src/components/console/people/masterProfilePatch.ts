@@ -34,7 +34,8 @@ export interface ProfileDrafts {
 }
 
 /** Why a draft cannot be sent (the screen turns it into text). */
-export type PatchProblem = 'displayNameRequired' | 'experienceRange' | 'genderRequired'
+export type PatchProblem =
+  'displayNameRequired' | 'accountNameRequired' | 'experienceRange' | 'genderRequired'
 
 /**
  * Build the PATCH body of one field from its drafts.
@@ -61,13 +62,13 @@ export function buildProfilePatch(
         ? { patch: { experience_years: n } }
         : { problem: 'experienceRange' }
     }
-    case 'account_name':
-      return {
-        patch: {
-          first_name: drafts.first.trim() || null,
-          last_name: drafts.last.trim() || null,
-        },
-      }
+    case 'account_name': {
+      // BE-127: an account keeps a first name -- the server refuses to clear it.
+      const first = drafts.first.trim()
+      return first
+        ? { patch: { first_name: first, last_name: drafts.last.trim() || null } }
+        : { problem: 'accountNameRequired' }
+    }
     case 'gender':
       // BE-393: never null -- the server refuses to clear it.
       return drafts.gender ? { patch: { gender: drafts.gender } } : { problem: 'genderRequired' }

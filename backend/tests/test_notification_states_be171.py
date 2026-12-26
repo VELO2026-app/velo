@@ -86,7 +86,10 @@ async def _master(client: AsyncClient, db_session: AsyncSession, offset: int) ->
     db_session.add(
         MasterProfile(
             user_id=user.id,
-            data={"account": {"status": "verified"}, "profile": {"bio": "m"}},
+            data={"account": {"status": "verified"}, "profile": {
+                "display_name": "Test Master",
+                "bio": "m",
+            }},
         )
     )
     await db_session.commit()
@@ -436,7 +439,7 @@ async def test_a_curator_act_revokes_the_earlier_act_first(
     db_session: AsyncSession,
 ) -> None:
     master = await _master(client, db_session, 11)
-    curator_auth = await login_user(client, telegram_id=BAND_MIN + 12, first_name="C")
+    curator_auth = await _master(client, db_session, 12)
     practice_id = await _publish(client, master)
     curator = await db_session.get(User, UUID(curator_auth["user"]["id"]))
     # A curator acts on a practice of their school.

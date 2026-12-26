@@ -123,7 +123,15 @@ def _apply_body(*, full: bool = True) -> dict:
 
 
 async def _user(client: AsyncClient, tid: int, name: str = "Applicant") -> dict:
-    return await login_user(client, telegram_id=tid, first_name=name)
+    """The account outlives a test here, and a sign-in no longer writes the
+    name over (BE-127): it is written here."""
+    auth = await login_user(client, telegram_id=tid, first_name=name)
+    async with get_session_factory()() as s:
+        await s.execute(
+            update(User).where(User.telegram_id == tid).values(first_name=name)
+        )
+        await s.commit()
+    return auth
 
 
 async def _admin(

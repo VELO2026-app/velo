@@ -47,6 +47,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, computed_field, field_validator
 
 from app.core.config import settings
+from app.core.text import PersonName
 from app.core.timezones import UnknownTimezoneError, canonical_timezone
 from app.modules.masters.schemas import TOPICS_PER_SAVE
 from app.modules.users.models import UserRole
@@ -412,8 +413,9 @@ class UserUpdate(BaseModel):
     All fields are optional. Only provided fields are updated.
     avatar_url is excluded — managed by Telegram (future: Bot API).
 
-    Empty strings are rejected (min_length=1). To clear a field,
-    send null explicitly: {"last_name": null}.
+    Empty strings are rejected (min_length=1), a name of blanks too. To clear
+    a field, send null explicitly: {"last_name": null}. first_name is not
+    cleared: null is a 422 (BE-127), an account keeps a name.
 
     timezone and language are NOT NULL in DB — sending null for them
     is rejected by _reject_null_for_required_fields (mode="before").
@@ -430,8 +432,8 @@ class UserUpdate(BaseModel):
     service (dropped), so use "" (not null) to clear.
     """
 
-    first_name: str | None = Field(default=None, min_length=1, max_length=100)
-    last_name: str | None = Field(default=None, min_length=1, max_length=100)
+    first_name: PersonName = Field(default=None)
+    last_name: PersonName | None = Field(default=None)
     timezone: str | None = Field(default=None, min_length=1, max_length=50)
     language: str | None = Field(default=None, min_length=1, max_length=5)
     onboarding_completed: bool | None = Field(default=None)

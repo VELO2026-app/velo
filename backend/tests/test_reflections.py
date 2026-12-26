@@ -86,7 +86,7 @@ async def _master(
             user_id=user_id,
             data={
                 "account": {"status": "verified"},
-                "profile": {"bio": "Test master"},
+                "profile": {"display_name": "Test Master", "bio": "Test master"},
             },
         )
     )

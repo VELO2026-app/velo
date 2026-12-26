@@ -132,7 +132,10 @@ async def _make_verified_master(
     db_session.add(
         MasterProfile(
             user_id=user_id,
-            data={"account": account, "profile": {"bio": "m"}},
+            data={"account": account, "profile": {
+                "display_name": "Test Master",
+                "bio": "m",
+            }},
         )
     )
     await db_session.flush()

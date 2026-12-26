@@ -18,10 +18,10 @@
 
 <template>
   <button type="button" class="master-card master-card--clickable" @click="onMore">
-    <VAvatar :url="avatarUrl ?? ''" :name="masterName ?? t('booking.masterFallback')" size="xl" />
+    <VAvatar :url="avatarUrl ?? ''" :name="masterName" size="xl" />
     <div class="master-card__info">
       <div class="master-card__name">
-        {{ masterName ?? t('shared.components.masterFallback') }}
+        {{ masterName }}
       </div>
       <div v-if="methods?.length" class="master-card__tags">
         <VTag
@@ -48,7 +48,7 @@ import { methodChipFor } from '@/utils/methodChips'
 
 const props = withDefaults(
   defineProps<{
-    masterName?: string | null | undefined
+    masterName: string
     methods?: string[] | null | undefined
     /** Master avatar URL (User.avatar_url). `Null -> placeholder glyph.` */
     avatarUrl?: string | null | undefined
@@ -56,7 +56,6 @@ const props = withDefaults(
     masterId?: string | null
   }>(),
   {
-    masterName: null,
     methods: null,
     avatarUrl: null,
     masterId: null,

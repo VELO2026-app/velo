@@ -335,7 +335,6 @@ describe('MasterProfileForm', () => {
   })
 
   it.each([
-    ['Имя-визитка', 'input'],
     ['О себе', 'textarea'],
     ['Почта', 'input'],
     ['Телефон', 'input'],
@@ -343,7 +342,6 @@ describe('MasterProfileForm', () => {
     mount(
       withoutExperience(
         master({
-          display_name: null,
           bio: null,
           email: null,
           phone: null,

@@ -152,7 +152,7 @@ async def _make_verified_master(
                     "status": "verified",
                     "can_create_schools": True,
                 },
-                "profile": {"bio": "m"},
+                "profile": {"display_name": f"{first_name} Profile", "bio": "m"},
             },
         )
     )
@@ -319,8 +319,8 @@ async def test_a_new_school_has_a_journal_with_one_entry_in_it(
     item = body["items"][0]
     assert item["event"] == SchoolEventKind.SCHOOL_CREATED.value
     assert item["actor"]["user_id"] == curator["user"]["id"]
-    assert item["actor"]["display_name"] == "Мария"
-    assert item["data"] == {"actor_name": "Мария"}
+    assert item["actor"]["display_name"] == "Мария Profile"
+    assert item["data"] == {"actor_name": "Мария Profile"}
     assert UUID(item["id"])
     assert item["created_at"]
 
@@ -970,9 +970,9 @@ async def test_accepting_a_transfer_records_two_different_people(
         if e["event"] == SchoolEventKind.TRANSFER_ACCEPTED.value
     )
     assert event["actor"]["user_id"] == heir["user"]["id"]
-    assert event["actor"]["display_name"] == "Пётр"
+    assert event["actor"]["display_name"] == "Пётр Profile"
     assert event["data"]["target_user_id"] == curator["user"]["id"]
-    assert event["data"]["target_name"] == "Мария"
+    assert event["data"]["target_name"] == "Мария Profile"
     assert event["actor"]["user_id"] != event["data"]["target_user_id"]
 
 
@@ -1082,7 +1082,7 @@ async def test_declining_an_offer_names_the_curator_who_made_it(
     )
     assert event["actor"]["user_id"] == heir["user"]["id"]
     assert event["data"]["target_user_id"] == curator["user"]["id"]
-    assert event["data"]["target_name"] == "Мария"
+    assert event["data"]["target_name"] == "Мария Profile"
 
     offer_event = next(
         e
@@ -1090,7 +1090,7 @@ async def test_declining_an_offer_names_the_curator_who_made_it(
         if e["event"] == SchoolEventKind.TRANSFER_OFFERED.value
     )
     assert offer_event["data"]["target_user_id"] == heir["user"]["id"]
-    assert offer_event["data"]["target_name"] == "Пётр"
+    assert offer_event["data"]["target_name"] == "Пётр Profile"
 
 
 @pytest.mark.asyncio
@@ -1160,7 +1160,7 @@ async def test_cancelling_an_offer_is_recorded_and_cancelling_nothing_is_not(
     ]
     assert len(cancelled) == 1
     assert cancelled[0]["data"]["target_user_id"] == heir["user"]["id"]
-    assert cancelled[0]["data"]["target_name"] == "Пётр"
+    assert cancelled[0]["data"]["target_name"] == "Пётр Profile"
 
 
 @pytest.mark.asyncio

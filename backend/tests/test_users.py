@@ -4,10 +4,17 @@
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.users.models import User
 from tests.comms_tokens import install_fake_connections
-from tests.helpers import auth_headers, full_cleanup_range, login_user
+from tests.helpers import (
+    auth_headers,
+    fresh_execute,
+    full_cleanup_range,
+    login_user,
+)
 
 # telegram_id range for this test file (T-58).
 #
@@ -322,7 +329,11 @@ async def test_onboarding_completed_survives_relogin(
 async def test_onboarding_completed_relogin_refreshes_telegram_fields(
     client: AsyncClient,
 ) -> None:
-    """Merge keeps the flag AND refreshes Telegram-sourced fields on re-login."""
+    """Merge keeps the flag AND refreshes Telegram's own fields on re-login.
+
+    The refreshed field used to be the name; since BE-127 the name is the
+    account's and stays, so the username stands for them here.
+    """
     first = await login_user(
         client, telegram_id=89462, first_name="Before", username="before",
     )
@@ -333,7 +344,7 @@ async def test_onboarding_completed_relogin_refreshes_telegram_fields(
         json={"onboarding_completed": True},
     )
 
-    # Re-login with a changed first_name (Telegram profile updated).
+    # Re-login with a changed name and username (Telegram profile updated).
     second = await login_user(
         client, telegram_id=89462, first_name="After", username="after",
     )
@@ -343,8 +354,12 @@ async def test_onboarding_completed_relogin_refreshes_telegram_fields(
     body = me.json()
     # Flag preserved from credentials...
     assert body["onboarding_completed"] is True
-    # ...and the column field synced from the fresh Telegram payload.
-    assert body["first_name"] == "After"
+    # ...the username synced from the fresh Telegram payload, the name kept.
+    credentials = await fresh_execute(
+        select(User.credentials).where(User.telegram_id == 89462)
+    )
+    assert credentials.scalar_one()["telegram_username"] == "after"
+    assert body["first_name"] == "Before"
 
 
 async def test_onboarding_completed_null_does_not_reset_flag(

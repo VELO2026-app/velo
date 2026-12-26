@@ -330,7 +330,6 @@
     "masterApply": {
       "title": "Application",
       "fields": {
-        "name": "First and last name",
         "gender": "Gender *",
         "experience": "Teaching experience *",
         "about": "About *",
@@ -371,7 +370,6 @@
         "over10": "More than 10 years"
       },
       "validation": {
-        "enterName": "Please enter your first and last name",
         "chooseGender": "Choose a gender",
         "chooseDirection": "Choose at least one direction",
         "chooseTopic": "Choose at least one topic",

@@ -71,7 +71,7 @@
         <h2 class="waitlist-confirm__title">{{ entry.practice.title }}</h2>
         <p class="waitlist-confirm__meta">
           {{ formatFeedDateTime(entry.practice.scheduled_at, viewerTz) }}
-          <template v-if="entry.practice.master_name"> · {{ entry.practice.master_name }}</template>
+          · {{ entry.practice.master_name }}
         </p>
       </VCard>
 

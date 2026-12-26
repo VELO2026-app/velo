@@ -82,7 +82,6 @@ import {
 } from '@/composables/queries/admin'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
-import { masterDisplayName } from '@/utils/adminHelpers'
 
 const props = defineProps<{
   /** The verified master. */
@@ -142,7 +141,7 @@ const revokeAdvisory = computed<RevokeMasterAdvisory | null>(() =>
 
 const revokeMessage = computed<string>(() => {
   const base = t('adminScreens.adminMasterReview.revokeMessage', {
-    name: masterDisplayName(props.master),
+    name: props.master.display_name,
   })
   const a = revokeAdvisory.value
   // A failed preview must not read as "no warnings": say the check did not run.

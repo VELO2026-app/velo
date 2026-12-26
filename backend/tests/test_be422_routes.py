@@ -108,7 +108,10 @@ async def people(client: AsyncClient) -> Callable:
                 if role == UserRole.MASTER.value:
                     session.add(
                         MasterProfile(
-                            user_id=user, data={"account": {"status": "verified"}}
+                            user_id=user, data={
+                                "account": {"status": "verified"},
+                                "profile": {"display_name": "Test Master"},
+                            }
                         )
                     )
                 await session.commit()

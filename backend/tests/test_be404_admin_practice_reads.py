@@ -92,7 +92,10 @@ async def _person(
             s.add(
                 MasterProfile(
                     user_id=uid,
-                    data={"account": {"status": profile}, "profile": {"bio": "m"}},
+                    data={"account": {"status": profile}, "profile": {
+                        "display_name": f"{name} Profile",
+                        "bio": "m",
+                    }},
                 )
             )
         await s.commit()
@@ -308,7 +311,9 @@ async def test_t1_the_record_of_a_practice_the_admin_is_no_audience_of(
     data = first.json()
     assert data == second.json()
     assert (data["id"], data["status"]) == (pid, status)
-    assert (data["master_id"], data["master_name"]) == (str(w.master["id"]), "Tymur")
+    assert (data["master_id"], data["master_name"]) == (
+        str(w.master["id"]), "Tymur Profile",
+    )
     assert data["audience_kind"] == "students"
     # Not the owner: no public link; not per viewer: no booking flags.
     assert data["public_link"] is None
@@ -654,8 +659,8 @@ async def test_t9_the_drafts_of_every_master_newest_created_first(
     assert not {published, cancelled, deleted} & set(ids)
     assert [i for i in ids if i in {early, middle, late}] == [late, middle, early]
     mine = {i["id"]: i for i in drafts}
-    assert mine[early]["master_name"] == "Tymur"
-    assert mine[late]["master_name"] == "Andriy"
+    assert mine[early]["master_name"] == "Tymur Profile"
+    assert mine[late]["master_name"] == "Andriy Profile"
     assert mine[middle]["booked"] == 0
 
     for scope in ("all", "upcoming", "past"):

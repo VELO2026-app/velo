@@ -108,7 +108,7 @@ async def _person(
     async with get_session_factory()() as s:
         (await s.get(User, uid)).role = role.value
         if profile is not None:
-            data: dict = {"bio": "m"}
+            data: dict = {"display_name": f"{name} Profile", "bio": "m"}
             if methods is not None:
                 data["methods"] = methods
             s.add(
@@ -288,7 +288,7 @@ async def test_the_admin_creates_a_published_practice_of_the_master(
 ) -> None:
     data = _ok(await _admin_post(client, w.admin, w.target))
     assert (data["master_id"], data["master_name"], data["status"]) == (
-        str(w.target["id"]), "Tymur", PracticeStatus.SCHEDULED.value,
+        str(w.target["id"]), "Tymur Profile", PracticeStatus.SCHEDULED.value,
     )
     assert data["deduplicated"] is False
     # Not the owner: no public link in the admin's answer.

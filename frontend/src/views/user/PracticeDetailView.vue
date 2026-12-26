@@ -202,7 +202,7 @@
         <WriteToMasterButton
           class="detail__write"
           :master-id="practice.master_id"
-          :name="practice.master_name ?? t('booking.masterFallback')"
+          :name="practice.master_name"
           :variant="hasPrimaryAction ? 'secondary' : 'primary'"
         />
       </section>
@@ -335,7 +335,7 @@
       <PracticeRequestActions
         v-else-if="requestStage"
         :stage="requestStage"
-        :master-name="practice.master_name ?? t('booking.masterFallback')"
+        :master-name="practice.master_name"
         :held="oneOnOne.held.value"
         :refresh-failed="oneOnOne.refreshFailed.value"
         @book="onBook"

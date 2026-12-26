@@ -24,9 +24,9 @@ from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.diary.models import Checkin, CheckType
 from app.modules.diary.notify_master import notify_master_of_checkin
 from app.modules.diary.projections import upsert_checkin_event
-from app.modules.masters.service import get_master_full_name
 from app.modules.practices.audience_service import assert_viewer_not_blocked
 from app.modules.practices.models import Practice
+from app.modules.users.helpers import master_name_of
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -215,7 +215,7 @@ async def upsert_checkin(
     )
 
     # Diary feed: project the new check-in onto the user's timeline.
-    master_name = await get_master_full_name(practice.master_id, session)
+    master_name = await master_name_of(practice.master_id, session)
     await upsert_checkin_event(
         session,
         checkin=checkin,

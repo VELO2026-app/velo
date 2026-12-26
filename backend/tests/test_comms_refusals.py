@@ -187,7 +187,10 @@ async def _login(client, db_session, telegram_id: int, role: str | None = None):
         db_session.add(
             MasterProfile(
                 user_id=user_id,
-                data={"account": {"status": "verified"}, "profile": {"bio": "b"}},
+                data={"account": {"status": "verified"}, "profile": {
+                    "display_name": "Test Master",
+                    "bio": "b",
+                }},
             )
         )
     user = await db_session.get(User, user_id)

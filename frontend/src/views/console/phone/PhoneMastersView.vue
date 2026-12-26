@@ -90,7 +90,6 @@ import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { lastPageOf, useRouteListState } from '@/composables/console/useRouteListState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
-import { masterDisplayName } from '@/utils/adminHelpers'
 
 const router = useRouter()
 const toast = useToast()
@@ -113,7 +112,7 @@ const total = computed(() => query.data.value?.total ?? 0)
 const rows = computed(() =>
   (query.data.value?.items ?? []).map((master) => ({
     id: master.id,
-    name: masterDisplayName(master),
+    name: master.display_name,
     url: master.avatar_url,
     sub: methodChips(master)
       .map((chip) => chip.label)

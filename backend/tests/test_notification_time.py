@@ -110,7 +110,10 @@ async def _world(
         update(User).where(User.id == student).values(timezone="Asia/Tokyo")
     )
     db_session.add(
-        MasterProfile(user_id=master, data={"account": {"status": "verified"}})
+        MasterProfile(user_id=master, data={
+            "account": {"status": "verified"},
+            "profile": {"display_name": "Test Master"},
+        })
     )
     practice = Practice(
         master_id=master,

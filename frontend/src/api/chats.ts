@@ -49,7 +49,7 @@ import { path, raw } from '@/api/path'
  *  the row). */
 export interface ChatPeer {
   user_id: string
-  name: string | null
+  name: string
   avatar_url: string | null
 }
 

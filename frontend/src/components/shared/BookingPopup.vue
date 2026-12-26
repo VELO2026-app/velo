@@ -56,7 +56,7 @@
       </div>
       <div class="popup__row">
         <span class="popup__label">{{ t('booking.labels.master') }}</span>
-        <span class="popup__value">{{ practice.master_name ?? t('booking.masterFallback') }}</span>
+        <span class="popup__value">{{ practice.master_name }}</span>
       </div>
     </div>
 

@@ -42,8 +42,7 @@ const serveMasters = (...names: [id: string, name: string][]): void => {
   vi.mocked(adminApi.getMastersList).mockResolvedValue({
     items: names.map(([id, name]) => ({
       id,
-      first_name: name,
-      last_name: null,
+      display_name: name,
       master_status: 'verified',
     })) as AdminMasterListItem[],
     total: names.length,

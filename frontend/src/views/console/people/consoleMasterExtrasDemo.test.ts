@@ -68,8 +68,8 @@ vi.mock('@/composables/useToast', () => ({
 const master = (over: Partial<AdminMasterDetail> = {}): AdminMasterDetail => ({
   id: 'm1',
   telegram_id: 111,
-  first_name: 'Anna',
-  last_name: 'Lebedeva',
+  first_name: 'anya',
+  last_name: null,
   avatar_url: null,
   role: 'master',
   is_active: true,
@@ -84,7 +84,7 @@ const master = (over: Partial<AdminMasterDetail> = {}): AdminMasterDetail => ({
   can_create_schools: false,
   experience_years: 5,
   bio: null,
-  display_name: 'Anna L',
+  display_name: 'Anna Lebedeva',
   email: null,
   phone: null,
   languages: [],
@@ -96,7 +96,7 @@ const master = (over: Partial<AdminMasterDetail> = {}): AdminMasterDetail => ({
 
 const MASTERS: AdminMasterListItem[] = [
   master(),
-  master({ id: 'm2', first_name: 'Boris', last_name: 'Petrov', master_status: 'pending' }),
+  master({ id: 'm2', display_name: 'Boris Petrov', master_status: 'pending' }),
 ]
 
 const practice = (over: Partial<AdminPracticeListItem>): AdminPracticeListItem =>

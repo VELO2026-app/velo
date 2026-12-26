@@ -24,5 +24,5 @@ const props = defineProps<{
 }>()
 
 const query = useQuery(() => publicMasterQuery(props.masterId))
-const name = computed(() => query.data.value?.display_name || props.fallback)
+const name = computed(() => query.data.value?.display_name ?? props.fallback)
 </script>

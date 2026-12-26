@@ -157,7 +157,10 @@ async def _make_master(
     db_session.add(
         MasterProfile(
             user_id=user_id,
-            data={"account": {"status": "verified"}},
+            data={
+                "account": {"status": "verified"},
+                "profile": {"display_name": "Test Master"},
+            },
         )
     )
     user = await db_session.get(User, user_id)

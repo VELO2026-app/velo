@@ -120,10 +120,7 @@ const {
 } = useStaffMenu('admin', () => t('masterScreens.masterWeb.console'))
 
 const me = computed<SideMenuMe>(() => {
-  const name =
-    profile.value?.display_name ??
-    auth.user?.first_name ??
-    t('masterScreens.masterProfile.masterWord')
+  const name = profile.value?.display_name ?? t('masterScreens.masterProfile.masterWord')
   return {
     name,
     caption: t('masterScreens.masterWeb.profile'),

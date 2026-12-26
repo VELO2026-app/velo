@@ -442,14 +442,6 @@ describe('FeedbackView', () => {
       expect(text()).not.toContain('20 июля')
     })
 
-    it('falls back to «Мастером» when the practice carries no master name', async () => {
-      getPracticeMock.mockResolvedValue(practice({ master_name: null }))
-      mount()
-      await flush()
-
-      expect(text()).toContain('Мастером')
-    })
-
     it('fetches the practice on a cold deep-link', async () => {
       mount()
       await flush()

@@ -4,8 +4,7 @@
   The one banner with two faces, keyed off the viewer's relation:
     - CURATOR: the offer-sent line (transfer.sentTo) + the cancel button
       (i18n:transfer.cancel). The name comes from the transfer ref's
-      to_display_name (the users/helpers display_name rule -- always yields
-      something, never the master-profile null).
+      to_display_name (the master's name: a school is offered to a master of it).
     - ADDRESSEE (a master with a non-null transfer): the invite line
       (i18n:transfer.invite) + the accept / decline buttons
       (i18n:transfer.accept / i18n:transfer.decline). Accept returns the page

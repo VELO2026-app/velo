@@ -65,7 +65,6 @@
       "removeFailed": "Не удалось удалить из группы",
       "moodEmpty": "Пока нет отметок",
       "moodOf": "{n} из {total}",
-      "masterFallback": "Мастер",
       "temporarilyHidden": "Временно недоступен"
     },
     "discardChanges": {
@@ -84,10 +83,13 @@
     "limit": "Можно выбрать не больше 20 подходов."
   },
   "masterCard": {
+    "masterName": {
+      "label": "Имя Фамилия",
+      "required": "Пожалуйста, введите имя и фамилию"
+    },
     "profileUnavailable": "Профиль мастера недоступен"
   },
   "admin": {
-    "fallbackUserName": "Пользователь",
     "masterStatus": {
       "pending": "Ожидает",
       "verified": "Верифицирован",

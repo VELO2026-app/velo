@@ -237,6 +237,12 @@ function inputByLabel(label: string): HTMLInputElement {
   if (!el) throw new Error(`no VInput labelled «${label}»`)
   return el
 }
+/** The labels of the text fields on screen. */
+function labels(): (string | undefined)[] {
+  return Array.from(host?.querySelectorAll('.v-input__label') ?? []).map((l) =>
+    l.textContent?.trim(),
+  )
+}
 function setValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   el.value = value
   el.dispatchEvent(new Event('input'))
@@ -382,6 +388,9 @@ beforeEach(() => {
   vi.mocked(mastersApi.updateMasterBio)
     .mockReset()
     .mockImplementation(async (bio) => masterProfile({ bio: bio.trim() || null }))
+  vi.mocked(mastersApi.updateMasterDisplayName)
+    .mockReset()
+    .mockImplementation(async (display_name) => masterProfile({ display_name }))
   vi.mocked(mastersApi.updateMasterGender).mockReset().mockResolvedValue(masterProfile())
   vi.mocked(mastersApi.updateMasterTopics).mockReset().mockResolvedValue(masterProfile())
   vi.mocked(topicsApi.getTopics).mockReset().mockResolvedValue({ topics: [] })
@@ -550,6 +559,20 @@ describe('EditProfileView', () => {
       // this is the "no changes" path.
       expect(usersApi.updateMe).not.toHaveBeenCalled()
       expect(toastInfo).toHaveBeenCalledWith('Нет изменений')
+    })
+
+    it('an emptied surname is cleared with null, not refused as an empty string', async () => {
+      mount()
+      await flush()
+
+      setValue(inputByLabel('Фамилия'), '  ')
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledWith({ last_name: null })
+      expect(mastersApi.updateMasterDisplayName).not.toHaveBeenCalled()
+      expect(back).toHaveBeenCalledTimes(1)
     })
 
     it('save error: ApiResponseError shows the mapped table phrase for validation_error, does not navigate', async () => {
@@ -1057,18 +1080,19 @@ describe('EditProfileView', () => {
       expect(back).toHaveBeenCalledTimes(1)
     })
 
-    it('sends the name to the person and the text to the master profile', async () => {
+    it('sends the name and the text to the master profile, nothing to the person (BE-127)', async () => {
       asMaster()
       mount()
       await flush()
 
-      setValue(inputByLabel('Имя'), 'Мария')
+      setValue(inputByLabel('Имя Фамилия'), 'Мария')
       setValue(bioField(), 'Новый текст')
       await flush()
       saveBtn().click()
       await flush()
 
-      expect(usersApi.updateMe).toHaveBeenCalledWith({ first_name: 'Мария' })
+      expect(mastersApi.updateMasterDisplayName).toHaveBeenCalledWith('Мария')
+      expect(usersApi.updateMe).not.toHaveBeenCalled()
       expect(mastersApi.updateMasterBio).toHaveBeenCalledWith('Новый текст')
     })
 
@@ -1090,7 +1114,7 @@ describe('EditProfileView', () => {
       mount()
       await flush()
 
-      setValue(inputByLabel('Имя'), 'Мария')
+      setValue(inputByLabel('Имя Фамилия'), 'Мария')
       setValue(bioField(), '  \n ')
       await flush()
       expect(bioErrorText()).toBe('Пожалуйста, расскажите о себе')
@@ -1109,14 +1133,15 @@ describe('EditProfileView', () => {
       mount()
       await flush()
 
-      setValue(inputByLabel('Имя'), 'Мария')
+      setValue(inputByLabel('Имя Фамилия'), 'Мария')
       await flush()
       expect(bioErrorText()).toBe('')
 
       saveBtn().click()
       await flush()
 
-      expect(usersApi.updateMe).toHaveBeenCalledWith({ first_name: 'Мария' })
+      expect(mastersApi.updateMasterDisplayName).toHaveBeenCalledWith('Мария')
+      expect(usersApi.updateMe).not.toHaveBeenCalled()
       expect(mastersApi.updateMasterBio).not.toHaveBeenCalled()
       expect(back).toHaveBeenCalledTimes(1)
     })
@@ -1193,9 +1218,6 @@ describe('EditProfileView', () => {
     })
 
     it('when only the text fails after the name was saved, says which, and a retry sends just it', async () => {
-      vi.mocked(usersApi.updateMe).mockImplementation(async (body) =>
-        user({ role: 'master', ...(body as Partial<UserResponse>) }),
-      )
       // A code with a phrase of its own: it must not hide which part failed.
       vi.mocked(mastersApi.updateMasterBio).mockRejectedValueOnce(
         new ApiResponseError(500, 'boom', 'internal_error'),
@@ -1204,7 +1226,7 @@ describe('EditProfileView', () => {
       mount()
       await flush()
 
-      setValue(inputByLabel('Имя'), 'Мария')
+      setValue(inputByLabel('Имя Фамилия'), 'Мария')
       setValue(bioField(), 'Новый текст')
       await flush()
       saveBtn().click()
@@ -1219,18 +1241,18 @@ describe('EditProfileView', () => {
       saveBtn().click()
       await flush()
 
-      expect(usersApi.updateMe).toHaveBeenCalledTimes(1)
+      expect(mastersApi.updateMasterDisplayName).toHaveBeenCalledTimes(1)
       expect(mastersApi.updateMasterBio).toHaveBeenCalledTimes(2)
       expect(back).toHaveBeenCalledTimes(1)
     })
 
     it('a failed save of the name sends no text and blames the profile', async () => {
-      vi.mocked(usersApi.updateMe).mockRejectedValueOnce(new Error('offline'))
+      vi.mocked(mastersApi.updateMasterDisplayName).mockRejectedValueOnce(new Error('offline'))
       asMaster()
       mount()
       await flush()
 
-      setValue(inputByLabel('Имя'), 'Мария')
+      setValue(inputByLabel('Имя Фамилия'), 'Мария')
       setValue(bioField(), 'Новый текст')
       await flush()
       saveBtn().click()
@@ -1240,19 +1262,90 @@ describe('EditProfileView', () => {
       expect(mastersApi.updateMasterBio).not.toHaveBeenCalled()
     })
 
-    it('saves the name while the profile is unread, and sends no text', async () => {
+    it('while the profile is unread there is no name to edit, and nothing is sent', async () => {
       vi.mocked(mastersApi.getMyMasterProfile).mockRejectedValue(new Error('500'))
       useAuthStore().user = user({ role: 'master' })
       mount()
       await flush()
 
-      setValue(inputByLabel('Имя'), 'Мария')
+      expect(labels()).not.toContain('Имя Фамилия')
+      expect(labels()).not.toContain('Имя')
+
+      saveBtn().click()
+      await flush()
+
+      expect(toastInfo).toHaveBeenCalledWith('Нет изменений')
+      expect(mastersApi.updateMasterDisplayName).not.toHaveBeenCalled()
+      expect(usersApi.updateMe).not.toHaveBeenCalled()
+    })
+  })
+
+  // ===========================================================================
+  describe('master: one name field, the master profile name (BE-127)', () => {
+    beforeEach(() => {
+      vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
+        masterProfile({ display_name: 'Анна Тихая' }),
+      )
+      useAuthStore().user = user({ role: 'master' })
+    })
+
+    it('stands in place of the two account fields and is prefilled from the profile', async () => {
+      mount()
+      await flush()
+
+      expect(inputByLabel('Имя Фамилия').value).toBe('Анна Тихая')
+      expect(labels()).not.toContain('Имя')
+      expect(labels()).not.toContain('Фамилия')
+    })
+
+    it('goes to the master profile, cut at its edges, and not to the account', async () => {
+      mount()
+      await flush()
+
+      setValue(inputByLabel('Имя Фамилия'), '  Анна Громкая ')
       await flush()
       saveBtn().click()
       await flush()
 
-      expect(usersApi.updateMe).toHaveBeenCalledWith({ first_name: 'Мария' })
-      expect(mastersApi.updateMasterBio).not.toHaveBeenCalled()
+      expect(mastersApi.updateMasterDisplayName).toHaveBeenCalledWith('Анна Громкая')
+      expect(usersApi.updateMe).not.toHaveBeenCalled()
+      expect(back).toHaveBeenCalledTimes(1)
+    })
+
+    it('an emptied name is an error at the field, nothing is sent', async () => {
+      mount()
+      await flush()
+
+      setValue(inputByLabel('Имя Фамилия'), '   ')
+      await flush()
+      expect(host?.textContent).toContain('Пожалуйста, введите имя и фамилию')
+      saveBtn().click()
+      await flush()
+
+      expect(mastersApi.updateMasterDisplayName).not.toHaveBeenCalled()
+      expect(back).not.toHaveBeenCalled()
+    })
+
+    it('a name the server refuses (past 100) says so at the field until it is edited', async () => {
+      vi.mocked(mastersApi.updateMasterDisplayName).mockRejectedValueOnce(
+        new ApiResponseError(422, 'too long', 'validation_error'),
+      )
+      mount()
+      await flush()
+
+      setValue(inputByLabel('Имя Фамилия'), 'а'.repeat(101))
+      await flush()
+      saveBtn().click()
+      await flush()
+
+      expect(host?.textContent).toContain('Проверьте введённые данные')
+      expect(inputByLabel('Имя Фамилия').getAttribute('aria-invalid')).toBe('true')
+      expect(toastError).not.toHaveBeenCalled()
+      expect(back).not.toHaveBeenCalled()
+
+      setValue(inputByLabel('Имя Фамилия'), 'Анна')
+      await flush()
+      expect(inputByLabel('Имя Фамилия').getAttribute('aria-invalid')).not.toBe('true')
     })
   })
 

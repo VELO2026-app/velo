@@ -97,7 +97,7 @@ async def _make_verified_master(
             user_id=user_id,
             data={
                 "account": {"status": "verified", "can_create_schools": True},
-                "profile": {"bio": "m"},
+                "profile": {"display_name": f"{first_name} Profile", "bio": "m"},
             },
         )
     )
@@ -379,7 +379,7 @@ async def test_all_time_schools_on_a_seeded_history(
     assert [row["title"] for row in top] == ["Дыхание", "Медитация"]
     assert (top[0]["checkins_count"], top[0]["reviews_count"]) == (3, 3)
     assert (top[1]["checkins_count"], top[1]["reviews_count"]) == (0, 2)
-    assert top[0]["master_name"] == "Teacher"
+    assert top[0]["master_name"] == "Teacher Profile"
     assert UUID(top[0]["practice_id"])
     assert top[0]["scheduled_at"]
 
@@ -571,7 +571,7 @@ async def test_engagement_is_scoped_to_the_requested_period(
     )
     # «Сейчас А»: s1 + s2 came, s1 + s2 reviewed (6 -> neutral, 10 -> fire).
     assert a["direction"] == "yoga"
-    assert a["master_name"] == "Teacher"
+    assert a["master_name"] == "Teacher Profile"
     assert a["master_avatar_url"] is None  # the seeded teacher has none
     assert a["attendees_count"] == 2
     assert a["checkins_count"] == 0

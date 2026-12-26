@@ -464,7 +464,8 @@ async def register_one(person_id: UUID) -> bool:
         if service is None:
             return False
         user = await session.get(User, registration.user_id)
-        meeting, person = held(row), people.person_of(registration, user)
+        meeting = held(row)
+        person = await people.person_of(registration, user, session)
     try:
         outcome: Registered | Exception = await contract.connector_of(
             service.connector

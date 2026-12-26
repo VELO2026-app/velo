@@ -87,29 +87,29 @@ async def _curator(
     client: AsyncClient,
     tids: _Tids,
     *,
-    first_name: str = "Curator",
-    last_name: str | None = None,
+    name: str = "Test Curator",
     username: str = "curator",
     verified: bool = True,
 ) -> dict:
-    """A master who curates; verified -- his schools are active."""
+    """A master who curates, `name` in his profile; verified -- his schools
+    are active. The account carries another name: neither shown nor searched
+    (BE-127)."""
     auth = await login_user(
         client,
         telegram_id=tids.take(),
-        first_name=first_name,
+        first_name="Account",
         username=username,
     )
     uid = UUID(auth["user"]["id"])
     async with get_session_factory()() as s:
         user = await s.get(User, uid)
         user.role = UserRole.MASTER.value
-        user.last_name = last_name
         s.add(
             MasterProfile(
                 user_id=uid,
                 data={
                     "account": {"status": "verified" if verified else "suspended"},
-                    "profile": {"bio": "m"},
+                    "profile": {"display_name": name, "bio": "m"},
                 },
             )
         )
@@ -228,10 +228,8 @@ async def test_the_same_school_asked_twice_is_the_same_answer(
 @pytest.fixture
 async def named(client: AsyncClient, tids: _Tids, token: str) -> dict:
     """Schools of this token, by name and by curator."""
-    anna = await _curator(
-        client, tids, first_name="Анна", last_name=f"Ковальчук{token}"
-    )
-    john = await _curator(client, tids, first_name="John", last_name="Smith")
+    anna = await _curator(client, tids, name=f"Анна Ковальчук{token}")
+    john = await _curator(client, tids, name="John Smith")
     return {
         "breath": await _school(john, f"Школа дыхания {token}"),
         "yoga": await _school(john, f"Yoga Studio {token}"),
@@ -351,37 +349,36 @@ async def test_a_school_found_by_its_name_and_its_curator_is_one_row(
     tids: _Tids,
     token: str,
 ) -> None:
-    curator = await _curator(client, tids, first_name=f"Марко{token}")
+    curator = await _curator(client, tids, name=f"Марко{token}")
     school_id = await _school(curator, f"Школа Марко{token}")
     body = await _page(client, admin, search=f"марко{token}")
     assert [row["id"] for row in body["items"]] == [school_id]
     assert body["total"] == 1
 
 
-async def test_a_curator_without_a_name_is_not_found_by_the_placeholder(
+async def test_a_curator_is_not_found_by_the_name_of_his_account(
     client: AsyncClient,
     admin: dict,
     tids: _Tids,
     token: str,
 ) -> None:
-    """Shown as "Участник" (users/helpers.py display_name), and not found by
-    that word: the placeholder is not in the row -- a boundary of the
-    search, named in its docstring."""
-    curator = await _curator(client, tids, first_name="", last_name=None)
+    """The search goes by the name shown. It used to go by the account's, and
+    this test held that a curator without one was shown as "Участник" and not
+    found by that word; since BE-127 a curator is shown by the name of his
+    profile, which is never empty, and the account's is another name."""
+    curator = await _curator(client, tids, name=f"Мария {token}")
     async with get_session_factory()() as s:
         await s.execute(
-            update(User).where(User.id == curator["id"]).values(first_name=None)
+            update(User)
+            .where(User.id == curator["id"])
+            .values(first_name=f"Telegram{token}")
         )
         await s.commit()
-    school_id = await _school(curator, f"Безымянная {token}")
-    (row,) = (await _page(client, admin, search=token))["items"]
+    school_id = await _school(curator, "Без маркера")
+    (row,) = (await _page(client, admin, search=f"мария {token}"))["items"]
     assert row["id"] == school_id
-    assert row["curator"]["display_name"] == "Участник"
-    assert school_id not in await _ids(client, admin, search=f"Участник {token}")
-    assert school_id not in {
-        r["id"]
-        for r in (await _page(client, admin, search="Участник", limit=100))["items"]
-    }
+    assert row["curator"]["display_name"] == f"Мария {token}"
+    assert school_id not in await _ids(client, admin, search=f"Telegram{token}")
 
 
 # ---------------------------------------------------------------------------

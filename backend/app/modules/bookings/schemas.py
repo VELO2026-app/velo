@@ -252,7 +252,7 @@ class AttendanceItemResponse(BaseModel):
     status: BookingStatus
     joined_at: datetime | None
     left_at: datetime | None
-    user_display_name: str | None
+    user_display_name: str
     user_avatar_url: str | None
     checkin: AttendanceCheckinResponse | None
     email: str | None

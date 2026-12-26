@@ -88,7 +88,7 @@ async def register_start(
         session,
         address=address,
         password_hash=password_hash,
-        first_name=body.first_name.strip() or body.first_name,
+        first_name=body.first_name,
         language=settings.language_of(body.language),
         timezone=timezone,
     )

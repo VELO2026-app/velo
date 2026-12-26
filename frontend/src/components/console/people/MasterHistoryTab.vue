@@ -66,7 +66,6 @@ import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
-import { masterDisplayName } from '@/utils/adminHelpers'
 
 const props = defineProps<{
   /** The master. */
@@ -84,7 +83,7 @@ const query = useQuery(() =>
     master: {
       id: props.master.id,
       master_status: props.master.master_status,
-      name: masterDisplayName(props.master),
+      name: props.master.display_name,
     },
     money: props.money,
     page: page.value,

@@ -69,7 +69,12 @@ from app.modules.schools.service import (
     announce_pending_master_offers,
     master_can_create_schools,
 )
-from app.modules.users.helpers import telegram_username
+from app.modules.users.helpers import (
+    MASTER_NAME,
+    full_name,
+    master_name_in,
+    telegram_username,
+)
 from app.modules.users.models import User, UserRole
 from app.modules.users.schemas import (
     credentials_without_admin_home,
@@ -350,7 +355,7 @@ def _master_clauses(
     person = person_clause(
         q,
         phone=profile["phone"].astext,
-        names=[profile["display_name"].astext],
+        names=[MASTER_NAME],
     )
     if person is not None:
         clauses.append(person)
@@ -426,6 +431,7 @@ async def list_masters(
             id=user.id,
             telegram_id=user.telegram_id,
             account_email=user.email,  # BE-273
+            display_name=master_name_in(profile.data),
             first_name=user.first_name,
             last_name=user.last_name,
             avatar_url=user.avatar_url,
@@ -523,9 +529,9 @@ async def get_master_by_id(
         methods=prof.get("methods", []),
         experience_years=prof.get("experience_years", 0),
         bio=prof.get("bio"),
-        # Batch H: additional admin-editable fields (display_name = визитка;
-        # email/phone admin-only, not public).
-        display_name=prof.get("display_name"),
+        display_name=master_name_in(profile.data),
+        # Batch H: additional admin-editable fields (email/phone admin-only,
+        # not public).
         email=prof.get("email"),
         phone=prof.get("phone"),
         languages=prof.get("languages", []),
@@ -578,12 +584,13 @@ def _make_master_verification(admin: User, notes: str) -> dict:
     }
 
 
-def _admin_make_master_data(user: User, admin: User) -> dict:
+def _admin_make_master_data(name: str, admin: User) -> dict:
     """Verified MasterProfile.data for an explicit admin make-master grant.
 
     The shape of masters/service._build_data with account.status pre-set
     to 'verified'.
-    Blank profile fields are stubbed; the master/admin edits them later.
+    `name` is the account's whole name (BE-351: with the surname). Blank
+    profile fields are stubbed; the master/admin edits them later.
     The verification block names the granting admin (_make_master_verification).
     """
     now_iso = datetime.now(UTC).isoformat()
@@ -597,7 +604,7 @@ def _admin_make_master_data(user: User, admin: User) -> dict:
             "rejections": [],
         },
         "profile": {
-            "display_name": user.first_name or _MAKE_MASTER_EDIT,
+            "display_name": name,
             "email": None,
             "phone": None,
             "bio": _MAKE_MASTER_EDIT,
@@ -632,6 +639,8 @@ async def make_master(
     from verify_master (the application-approval path).
 
     Idempotent-reject: a user who is already a master -> 409 (already_master).
+    The new profile takes the account's name; an account without one -> 409
+    (account_name_missing, BE-127): a master is never nameless.
     Write session (get_db_session); the caller flushes (P-01, no commit here).
 
     BE-85: the users row is taken FOR NO KEY UPDATE first (after the admin
@@ -696,8 +705,15 @@ async def make_master(
         and (profile.data or {}).get("account", {}).get("status") == "verified"
     )
     if profile is None:
+        name = full_name(user.first_name, user.last_name)
+        if not name:
+            raise ConflictError(
+                "The account has no name: the person writes one in the "
+                "profile first",
+                code="account_name_missing",
+            )
         profile = MasterProfile(
-            user_id=user_id, data=_admin_make_master_data(user, admin)
+            user_id=user_id, data=_admin_make_master_data(name, admin)
         )
         session.add(profile)
     else:

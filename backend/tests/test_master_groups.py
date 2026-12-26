@@ -193,7 +193,10 @@ async def _make_verified_master(
     db_session.add(
         MasterProfile(
             user_id=user_id,
-            data={"account": {"status": "verified"}, "profile": {"bio": "m"}},
+            data={"account": {"status": "verified"}, "profile": {
+                "display_name": "Test Master",
+                "bio": "m",
+            }},
         )
     )
     # The role + profile are read back by get_current_master() through a

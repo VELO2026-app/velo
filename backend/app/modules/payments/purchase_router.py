@@ -52,6 +52,7 @@ from app.modules.practices.service import assert_practice_readable
 from app.modules.promos.models import Promo
 from app.modules.promos.validation import calculate_discount, validate_promo
 from app.modules.stream.entry import meeting_facts
+from app.modules.users.helpers import master_name_of
 from app.modules.users.models import User
 
 router = APIRouter(
@@ -246,18 +247,14 @@ async def list_my_purchases_endpoint(
         offset=offset,
     )
 
-    # Resolve master display names for this page. The embedded PracticeSummary
-    # has no ORM source for master_name (it lives on a different row), so
-    # model_validate leaves it None -> list cards showed a "Мастер" fallback.
-    # Fill it here with the same helper the single-booking/detail responses use.
-    # Dedup by master_id so a master repeated across the page is looked up once.
-    from app.modules.masters.service import get_master_display_name
+    # The names of this page's masters: the practice row has none. Dedup by
+    # master_id so a master repeated across the page is looked up once.
 
     master_names: dict[UUID, str] = {}
     for row in items:
         mid = row[1].master_id
         if mid not in master_names:
-            master_names[mid] = await get_master_display_name(mid, session)
+            master_names[mid] = await master_name_of(mid, session)
     meetings = await meeting_facts([row[1].id for row in items], session)
 
     return PaginatedPurchasesResponse(

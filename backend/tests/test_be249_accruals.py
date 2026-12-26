@@ -124,7 +124,10 @@ async def _person(
                     user_id=uid,
                     data={
                         "account": {"status": "verified"},
-                        "profile": {"bio": "m", "methods": methods or []},
+                        "profile": {
+                            "display_name": f"{name} Profile",
+                            "bio": "m", "methods": methods or [],
+                        },
                     },
                 )
             )
@@ -637,7 +640,9 @@ async def test_the_list_of_a_month(client: AsyncClient, world: dict) -> None:
 
     body = await _list(client, world)
     assert (body["month"], body["currency"]) == (MONTH, settings.currency)
-    assert [i["name"] for i in body["items"]] == ["Bohdan", "Iryna"]
+    assert [i["name"] for i in body["items"]] == [
+        "Bohdan Profile", "Iryna Profile",
+    ]
     row = _item(body, m1)
     lines = row.pop("event_lines")
     assert [datetime.fromisoformat(line.pop("scheduled_at")) for line in lines] == [
@@ -656,7 +661,7 @@ async def test_the_list_of_a_month(client: AsyncClient, world: dict) -> None:
     ]
     assert row == {
         "master_id": str(m1["id"]),
-        "name": "Iryna",
+        "name": "Iryna Profile",
         "methods": ["КПТ", "EMDR"],
         "attended": 1,
         "late_cancel_and_no_show": 2,
@@ -752,7 +757,7 @@ async def test_a_revoked_master_is_paid_his_sessions(
         await s.commit()
     row = _item(await _list(client, world), m1)
     assert (row["name"], row["payable_sessions"], row["accrued_cents"]) == (
-        "Iryna", 2, 100000,
+        "Iryna Profile", 2, 100000,
     )
     assert (await _card(client, world, m1))["accrued_cents"] == 100000
 

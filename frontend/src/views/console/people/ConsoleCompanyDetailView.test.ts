@@ -358,9 +358,11 @@ describe('ConsoleCompanyDetailView', () => {
     expect(section('company-money')).not.toBeNull()
   })
 
+  // A curator always has a master's name (BE-127); an empty one, which this
+  // test used to build, had a dash.
   it('writes dashes for what is not written down', async () => {
     card = company({
-      curator: { user_id: 'u1', display_name: '', telegram_username: null },
+      curator: { user_id: 'u1', display_name: 'Iryna Bondar', telegram_username: null },
       contact_email: null,
       contract_number: null,
       contract_date: null,
@@ -368,7 +370,7 @@ describe('ConsoleCompanyDetailView', () => {
     await mount()
 
     expect(facts().slice(1, 5)).toEqual([
-      ['Куратор', '—'],
+      ['Куратор', 'Iryna Bondar'],
       ['Telegram', '—'],
       ['Контактная почта', '—'],
       ['Договор', '—'],

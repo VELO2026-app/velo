@@ -155,7 +155,12 @@ from app.modules.schools.models import (
     SchoolTransfer,
     school_name_key,
 )
-from app.modules.users.helpers import display_name
+from app.modules.users.helpers import (
+    display_name,
+    master_name_in,
+    master_name_of,
+    master_name_sql,
+)
 from app.modules.users.models import User
 
 _NAME_TAKEN_CODE = "school_name_taken"
@@ -434,6 +439,7 @@ def _record_school_event(
     event: SchoolEventKind,
     session: AsyncSession,
     *,
+    actor_name: str,
     data: dict[str, Any] | None = None,
 ) -> SchoolEvent:
     """Append one event to a school's journal, in the caller's transaction.
@@ -456,11 +462,11 @@ def _record_school_event(
     actor_name does not fail, it just leaves the journal saying that
     somebody did something.
 
-    actor_name is stamped HERE, for every event, from the User the caller
-    already holds: every one of the twelve call sites sits behind
-    get_current_user or get_current_master, so the actor is in hand and no
-    call site needs to look one up. See the model docstring for why the
-    name is frozen into data instead of joined at read time.
+    actor_name is required of every caller for that reason. It is the name
+    of the role the actor acts in (_name_in_school, BE-127), which only the
+    caller knows; whoever notifies about the event takes the frozen one off
+    the row this returns. See the model docstring for why the name is frozen
+    into data instead of joined at read time.
 
     P-01: no commit. The caller's endpoint owns the transaction.
 
@@ -477,9 +483,7 @@ def _record_school_event(
     surface as a 404 long before it surfaced in the journal.
     """
     payload: dict[str, Any] = {
-        EVENT_DATA_ACTOR_NAME: display_name(
-            actor.first_name, actor.last_name,
-        ),
+        EVENT_DATA_ACTOR_NAME: actor_name,
     }
     if data:
         payload.update(data)
@@ -604,43 +608,30 @@ async def _notify_school(
     )
 
 
-async def _frozen_name(user_id: UUID, session: AsyncSession) -> str:
-    """The display name of the OTHER party, read once to be frozen.
+async def _name_in_school(
+    user_id: UUID, session: AsyncSession, *, as_master: bool,
+) -> str:
+    """The name a person of the school's journal is frozen under, and the
+    school's notifications call him by: the name of the role he is there in
+    (users/helpers.py, BE-127).
 
-    Four events name two different people -- who removed whom, who offered
-    the school to whom, who accepted it from whom, whose offer was
-    declined. The actor's name is free (the caller holds the User), but
-    the target's is not: nothing in school_member or
-    school_transfer stores a name, so it has to be fetched.
+    as_master -- its curator or a master of it, at the moment of the event:
+    the master's name. Otherwise a student, or the admin of a company's
+    door: the account's, "Участник" for one without a name.
 
-    ONE SELECT BY PRIMARY KEY, and it is bought on purpose. The
-    alternative is storing target_user_id alone, which leaves the journal
-    reading "Мария удалила 9f3c..." -- exactly as useless as the reverse
-    case that made the actor's name get frozen in the first place. These
-    are operations that happen a few times in a school's life.
-
-    display_name(first, last), NOT the master-profile lookup
-    _curator_display_name uses. The tree holds two naming rules and this
-    is a deliberate pick between them, the same one SchoolTransferRef
-    made and for the same reason: a journal entry is about a PERSON, not a
-    public master card, and the profile-based rule can return None -- which
-    would put "Мария удалила —" in the feed. display_name always yields
-    something, falling back to the neutral «Участник».
-
-    A user who no longer exists yields that same fallback rather than an
-    error: the journal would rather say «Участник» than refuse to record
-    what happened.
+    Of the OTHER party too -- who was removed, who was offered the school:
+    storing his id alone would leave the journal reading "Мария удалила
+    9f3c...". One SELECT by primary key, bought on purpose: these are
+    operations that happen a few times in a school's life.
     """
-    row = (
+    if as_master:
+        return await master_name_of(user_id, session)
+    first_name, last_name = (
         await session.execute(
-            select(User.first_name, User.last_name).where(
-                User.id == user_id
-            )
+            select(User.first_name, User.last_name).where(User.id == user_id)
         )
-    ).first()
-    if row is None:
-        return display_name(None, None)
-    return display_name(row.first_name, row.last_name)
+    ).one()
+    return display_name(first_name, last_name)
 
 
 def _target_data(user_id: UUID, name: str) -> dict[str, Any]:
@@ -851,6 +842,7 @@ async def create_school(
     # changes later.
     _record_school_event(
         school.id, actor, SchoolEventKind.SCHOOL_CREATED, session,
+        actor_name=await _name_in_school(actor.id, session, as_master=True),
     )
     return school
 
@@ -979,6 +971,7 @@ async def update_school(
         _record_school_event(
             school.id, actor, SchoolEventKind.SCHOOL_RENAMED, session,
             data={"old_name": old_name, "new_name": school.name},
+            actor_name=await _name_in_school(actor.id, session, as_master=True),
         )
     if old_description != school.description:
         _record_school_event(
@@ -986,6 +979,7 @@ async def update_school(
             actor,
             SchoolEventKind.SCHOOL_DESCRIPTION_CHANGED,
             session,
+            actor_name=await _name_in_school(actor.id, session, as_master=True),
         )
     if old_avatar_url != school.avatar_url:
         # Written on any real change, INCLUDING removal -- taking the
@@ -1002,6 +996,7 @@ async def update_school(
             SchoolEventKind.SCHOOL_AVATAR_CHANGED,
             session,
             data={"had_avatar_before": old_avatar_url is not None},
+            actor_name=await _name_in_school(actor.id, session, as_master=True),
         )
     return school
 
@@ -1106,6 +1101,27 @@ async def delete_school(
 # ===========================================================================
 
 
+def _shown_name() -> ColumnElement[str]:
+    """The name a member is searched by -- the one the rosters show: a
+    master's is his profile's, a student's the account's (_member_name)."""
+    return case(
+        (SchoolMember.kind == SchoolMemberKind.MASTER.value, master_name_sql(User.id)),
+        else_=func.concat(
+            func.coalesce(User.first_name, ""),
+            " ",
+            func.coalesce(User.last_name, ""),
+        ),
+    )
+
+
+def _member_name(user: User, kind: str, in_profile: str | None) -> str:
+    """The name of a member (or a blocked one) of `kind`: a master's is his
+    profile's, a student's the account's (users/helpers.py, BE-127)."""
+    if kind == SchoolMemberKind.MASTER.value:
+        return in_profile
+    return display_name(user.first_name, user.last_name)
+
+
 def _member_base_query(school_id: UUID) -> Select:
     """Roster rows joined to their users, with live visibility computed.
 
@@ -1140,6 +1156,8 @@ def _member_base_query(school_id: UUID) -> Select:
             _master_offer_state_expr(
                 SchoolMember.school_id, SchoolMember.user_id,
             ).label("master_offer"),
+            # Read of a master alone (_member_name).
+            master_name_sql(User.id),
         )
         .join(SchoolMember, SchoolMember.user_id == User.id)
         .where(SchoolMember.school_id == school_id)
@@ -1159,18 +1177,13 @@ async def _roster_page(
 
     `base` selects FROM school_member joined to users (either
     _member_base_query or _roster_base_query). kind is an exact match,
-    search an ilike over "first last", order newest membership first with
+    search an ilike over the name shown, order newest membership first with
     User.id as the tiebreak, total counted over the same filtered query.
     """
     if kind is not None:
         base = base.where(SchoolMember.kind == kind)
     if search:
-        full_name = func.concat(
-            func.coalesce(User.first_name, ""),
-            " ",
-            func.coalesce(User.last_name, ""),
-        )
-        base = base.where(full_name.ilike(f"%{search}%"))
+        base = base.where(_shown_name().ilike(f"%{search}%"))
 
     total = (
         await session.execute(
@@ -1217,14 +1230,14 @@ async def list_school_members(
     items = [
         {
             "user_id": user.id,
-            "name": display_name(user.first_name, user.last_name),
+            "name": _member_name(user, kind_value, in_profile),
             "avatar_url": user.avatar_url,
             "kind": kind_value,
             "joined_at": joined_at,
             "is_visible": bool(is_visible),
             "master_offer": master_offer,
         }
-        for user, kind_value, joined_at, is_visible, master_offer in rows
+        for user, kind_value, joined_at, is_visible, master_offer, in_profile in rows
     ]
     return items, total
 
@@ -1240,7 +1253,12 @@ def _roster_base_query(school_id: UUID) -> Select:
     curator's working fields.
     """
     return (
-        select(User, SchoolMember.kind, SchoolMember.joined_at)
+        select(
+            User,
+            SchoolMember.kind,
+            SchoolMember.joined_at,
+            master_name_sql(User.id),
+        )
         .join(SchoolMember, SchoolMember.user_id == User.id)
         .where(
             SchoolMember.school_id == school_id,
@@ -1298,12 +1316,12 @@ async def list_school_roster(
     items = [
         {
             "user_id": user.id,
-            "name": display_name(user.first_name, user.last_name),
+            "name": _member_name(user, kind_value, in_profile),
             "avatar_url": user.avatar_url,
             "kind": kind_value,
             "joined_at": joined_at,
         }
-        for user, kind_value, joined_at in rows
+        for user, kind_value, joined_at, in_profile in rows
     ]
     return items, total
 
@@ -1363,7 +1381,14 @@ async def remove_school_member(
 
     data = {
         EVENT_DATA_KIND: removed.kind,
-        **_target_data(user_id, await _frozen_name(user_id, session)),
+        **_target_data(
+            user_id,
+            await _name_in_school(
+                user_id,
+                session,
+                as_master=removed.kind == SchoolMemberKind.MASTER.value,
+            ),
+        ),
     }
     if transfer_cancelled:
         data["transfer_cancelled"] = True
@@ -1396,6 +1421,7 @@ async def remove_school_member(
     journal = _record_school_event(
         school.id, actor, SchoolEventKind.MEMBER_REMOVED, session,
         data=data,
+        actor_name=await _name_in_school(actor.id, session, as_master=True),
     )
     # BE-25: to the person removed. Only this branch notifies -- leaving on
     # your own (member_left) does not, because you were the one who did it.
@@ -1409,7 +1435,7 @@ async def remove_school_member(
         recipient_id=user_id,
         school_id=school.id,
         school_name=school.name,
-        actor_name=display_name(actor.first_name, actor.last_name),
+        actor_name=journal.data[EVENT_DATA_ACTOR_NAME],
     )
 
 
@@ -1601,7 +1627,14 @@ async def _block_member_core(
 
     data = {
         EVENT_DATA_KIND: removed.kind,
-        **_target_data(user_id, await _frozen_name(user_id, session)),
+        **_target_data(
+            user_id,
+            await _name_in_school(
+                user_id,
+                session,
+                as_master=removed.kind == SchoolMemberKind.MASTER.value,
+            ),
+        ),
     }
     if transfer_cancelled:
         data["transfer_cancelled"] = True
@@ -1623,6 +1656,9 @@ async def _block_member_core(
     journal = _record_school_event(
         school.id, actor, SchoolEventKind.MEMBER_BLOCKED, session,
         data=data,
+        actor_name=await _name_in_school(
+            actor.id, session, as_master=actor.id == school.curator_user_id,
+        ),
     )
     # DRAFT TEXT (owner, 3 October): to be reworded by the owner later.
     await _notify_school_event(
@@ -1632,7 +1668,7 @@ async def _block_member_core(
         recipient_id=user_id,
         school_id=school.id,
         school_name=school.name,
-        actor_name=display_name(actor.first_name, actor.last_name),
+        actor_name=journal.data[EVENT_DATA_ACTOR_NAME],
     )
     return True
 
@@ -1726,8 +1762,18 @@ async def _unblock_member_core(
         school.id, actor, SchoolEventKind.MEMBER_UNBLOCKED, session,
         data={
             EVENT_DATA_KIND: lifted.kind,
-            **_target_data(user_id, await _frozen_name(user_id, session)),
+            **_target_data(
+                user_id,
+                await _name_in_school(
+                    user_id,
+                    session,
+                    as_master=lifted.kind == SchoolMemberKind.MASTER.value,
+                ),
+            ),
         },
+        actor_name=await _name_in_school(
+            actor.id, session, as_master=actor.id == school.curator_user_id,
+        ),
     )
     # DRAFT TEXT (owner, 3 October): to be reworded by the owner later.
     await _notify_school_event(
@@ -1737,7 +1783,7 @@ async def _unblock_member_core(
         recipient_id=user_id,
         school_id=school.id,
         school_name=school.name,
-        actor_name=display_name(actor.first_name, actor.last_name),
+        actor_name=journal.data[EVENT_DATA_ACTOR_NAME],
     )
     return True
 
@@ -1934,6 +1980,7 @@ async def bind_company_student(
         SchoolEventKind.MEMBER_JOINED,
         session,
         data={EVENT_DATA_KIND: SchoolMemberKind.STUDENT.value},
+        actor_name=await _name_in_school(actor.id, session, as_master=False),
     )
     await session.flush()
     return "joined"
@@ -1960,7 +2007,7 @@ async def list_school_blocks(
     """
     school = await _get_school_or_404(curator_user_id, school_id, session)
     base = (
-        select(User, SchoolBlock)
+        select(User, SchoolBlock, master_name_sql(User.id))
         .join(SchoolBlock, SchoolBlock.user_id == User.id)
         .where(SchoolBlock.school_id == school.id)
     )
@@ -1979,13 +2026,13 @@ async def list_school_blocks(
     items = [
         {
             "user_id": user.id,
-            "name": display_name(user.first_name, user.last_name),
+            "name": _member_name(user, block.kind, in_profile),
             "avatar_url": user.avatar_url,
             "kind": block.kind,
             "joined_at": block.joined_at,
             "blocked_at": block.blocked_at,
         }
-        for user, block in rows
+        for user, block, in_profile in rows
     ]
     return items, total
 
@@ -2060,14 +2107,16 @@ async def demote_school_master(
     if not await _lock_school_as_owner(curator_user_id, school.id, session):
         raise NotFoundError("School not found")
 
-    data = _target_data(user_id, await _frozen_name(user_id, session))
+    data = _target_data(
+        user_id, await _name_in_school(user_id, session, as_master=True),
+    )
     if transfer_cancelled:
         data["transfer_cancelled"] = True
     journal = _record_school_event(
         school.id, actor, SchoolEventKind.MEMBER_DEMOTED, session,
         data=data,
+        actor_name=await _name_in_school(actor.id, session, as_master=True),
     )
-    actor_name = display_name(actor.first_name, actor.last_name)
     await _notify_school_event(
         session,
         journal_event_id=journal.id,
@@ -2075,7 +2124,7 @@ async def demote_school_master(
         recipient_id=user_id,
         school_id=school.id,
         school_name=school.name,
-        actor_name=actor_name,
+        actor_name=journal.data[EVENT_DATA_ACTOR_NAME],
     )
 
 
@@ -2234,19 +2283,6 @@ async def _relation_or_404(
     return row[0], row[1]
 
 
-def _curator_display_name(profile_data: dict | None, first_name: str | None):
-    """Master display name: profile field, else the user's first name.
-
-    Same lookup order as get_master_public (masters/service.py) -- read from
-    its body, not guessed. Returns None when both are empty, which is what
-    MasterPublicResponse.display_name already allows; the neutral «Участник»
-    fallback in users/helpers.py is a rule about PARTICIPANTS and is
-    deliberately not applied to masters.
-    """
-    prof = (profile_data or {}).get("profile", {})
-    return prof.get("display_name") or first_name
-
-
 async def _curator_refs(
     curator_ids: list[UUID], session: AsyncSession,
 ) -> dict[UUID, dict]:
@@ -2255,18 +2291,17 @@ async def _curator_refs(
         return {}
     rows = (
         await session.execute(
-            select(User.id, User.first_name, User.avatar_url, MasterProfile.data)
-            .outerjoin(MasterProfile, MasterProfile.user_id == User.id)
+            select(User.id, User.avatar_url, master_name_sql(User.id))
             .where(User.id.in_(curator_ids))
         )
     ).all()
     return {
         uid: {
             "user_id": uid,
-            "display_name": _curator_display_name(data, first_name),
+            "display_name": name,
             "avatar_url": avatar_url,
         }
-        for uid, first_name, avatar_url, data in rows
+        for uid, avatar_url, name in rows
     }
 
 
@@ -2434,22 +2469,22 @@ async def _master_items(
         return []
     rows = (
         await session.execute(
-            select(User.id, User.first_name, User.avatar_url, MasterProfile.data)
-            .outerjoin(MasterProfile, MasterProfile.user_id == User.id)
+            select(User.id, User.avatar_url, MasterProfile.data)
+            .join(MasterProfile, MasterProfile.user_id == User.id)
             .where(User.id.in_(master_ids))
         )
     ).all()
-    by_id = {uid: (first, avatar, data) for uid, first, avatar, data in rows}
+    by_id = {uid: (avatar, data) for uid, avatar, data in rows}
     counts = await _practices_counts(master_ids, session)
 
     items = []
     for uid in master_ids:
-        first_name, avatar_url, data = by_id.get(uid, (None, None, None))
-        prof = (data or {}).get("profile", {})
+        avatar_url, data = by_id[uid]
+        prof = data["profile"]
         items.append(
             {
                 "user_id": uid,
-                "display_name": _curator_display_name(data, first_name),
+                "display_name": master_name_in(data),
                 "avatar_url": avatar_url,
                 "methods": prof.get("methods", []),
                 "experience_years": prof.get("experience_years"),
@@ -2599,6 +2634,9 @@ async def leave_school(
     _record_school_event(
         school.id, actor, SchoolEventKind.MEMBER_LEFT, session,
         data=data,
+        actor_name=await _name_in_school(
+            actor.id, session, as_master=left.kind == SchoolMemberKind.MASTER.value,
+        ),
     )
 
 
@@ -2758,7 +2796,9 @@ async def _invite_token(school_id: UUID, session: AsyncSession) -> str | None:
     ).scalar_one_or_none()
 
 
-def _mint_invite(school_id: UUID, actor: User, session: AsyncSession) -> str:
+async def _mint_invite(
+    school_id: UUID, actor: User, session: AsyncSession, *, as_master: bool,
+) -> str:
     """Write the school's link. The caller holds the school's lock and has
     seen under it that there is none.
 
@@ -2773,6 +2813,9 @@ def _mint_invite(school_id: UUID, actor: User, session: AsyncSession) -> str:
     session.add(SchoolInvite(school_id=school_id, token=token))
     _record_school_event(
         school_id, actor, SchoolEventKind.INVITE_CREATED, session,
+        actor_name=await _name_in_school(
+            actor.id, session, as_master=as_master,
+        ),
     )
     return token
 
@@ -2782,6 +2825,7 @@ async def _get_or_create_invite(
     session: AsyncSession,
     *,
     actor: User,
+    as_master: bool,
     relock: Callable[[], Awaitable[None]],
 ) -> tuple[str, bool]:
     """The school's ONE link after the caller's door: (token, was it made
@@ -2809,7 +2853,9 @@ async def _get_or_create_invite(
     token = await _invite_token(school_id, session)
     if token is not None:
         return token, False
-    token = _mint_invite(school_id, actor, session)
+    token = await _mint_invite(
+        school_id, actor, session, as_master=as_master,
+    )
     await session.flush()
     return token, True
 
@@ -2848,7 +2894,7 @@ async def get_or_create_school_invite(
             raise NotFoundError("School not found")
 
     token, _created = await _get_or_create_invite(
-        school.id, session, actor=actor, relock=relock,
+        school.id, session, actor=actor, as_master=True, relock=relock,
     )
     # BE-267: the /i/ page (core/app_links.py) -- Telegram or the browser;
     # the school kind and why it is the short one live there too.
@@ -2873,6 +2919,7 @@ async def company_invite(
         school.id,
         session,
         actor=actor,
+        as_master=False,
         relock=lambda: _lock_company(school.id, session),
     )
     return invite_url(SCHOOL_INVITE, token), created
@@ -2919,9 +2966,11 @@ async def rotate_company_invite(
         change = "rotated"
         _record_school_event(
             school.id, actor, SchoolEventKind.INVITE_REVOKED, session,
+            actor_name=await _name_in_school(actor.id, session, as_master=False),
         )
         _record_school_event(
             school.id, actor, SchoolEventKind.INVITE_CREATED, session,
+            actor_name=await _name_in_school(actor.id, session, as_master=False),
         )
     else:
         made_meanwhile = await _invite_token(school.id, session)
@@ -2930,7 +2979,9 @@ async def rotate_company_invite(
             token = made_meanwhile
         else:
             change = "created"
-            token = _mint_invite(school.id, actor, session)
+            token = await _mint_invite(
+                school.id, actor, session, as_master=False,
+            )
     await session.flush()
     return invite_url(SCHOOL_INVITE, token), change
 
@@ -2980,6 +3031,7 @@ async def revoke_school_invite(
             actor,
             SchoolEventKind.INVITE_REVOKED,
             session,
+            actor_name=await _name_in_school(actor.id, session, as_master=True),
         )
 
 
@@ -3197,6 +3249,7 @@ async def join_school_by_token(
                 SchoolEventKind.MEMBER_JOINED,
                 session,
                 data={EVENT_DATA_KIND: SchoolMemberKind.STUDENT.value},
+                actor_name=await _name_in_school(actor.id, session, as_master=False),
             )
             # BE-25: to the curator. This is the ONE school notification
             # that scales with the size of a school, which is why its type
@@ -3215,7 +3268,7 @@ async def join_school_by_token(
                 recipient_id=school.curator_user_id,
                 school_id=school.id,
                 school_name=school.name,
-                actor_name=display_name(actor.first_name, actor.last_name),
+                actor_name=journal.data[EVENT_DATA_ACTOR_NAME],
             )
         except IntegrityError:
             # Lost a concurrent join. The winner's row is the answer and
@@ -3280,8 +3333,8 @@ async def _transfer_refs_for_schools(
     callers read the dict through .get() -- "no offer" is the absence of a
     row, here as in the table.
 
-    to_display_name comes from users/helpers.py::display_name, NOT the
-    master-profile rule -- see SchoolTransferRef's docstring.
+    to_display_name is the master's name (BE-127): a school is offered to
+    a master of it.
     """
     if not school_ids:
         return {}
@@ -3291,20 +3344,18 @@ async def _transfer_refs_for_schools(
                 SchoolTransfer.school_id,
                 SchoolTransfer.to_user_id,
                 SchoolTransfer.requested_at,
-                User.first_name,
-                User.last_name,
+                master_name_sql(SchoolTransfer.to_user_id),
             )
-            .outerjoin(User, User.id == SchoolTransfer.to_user_id)
             .where(SchoolTransfer.school_id.in_(school_ids))
         )
     ).all()
     return {
         gid: {
             "to_user_id": to_user_id,
-            "to_display_name": display_name(first_name, last_name),
+            "to_display_name": name,
             "requested_at": requested_at,
         }
-        for gid, to_user_id, requested_at, first_name, last_name in rows
+        for gid, to_user_id, requested_at, name in rows
     }
 
 
@@ -3448,15 +3499,15 @@ async def offer_school_transfer(
     refs = await _transfer_refs_for_schools([school.id], session)
 
     # GT-16: the addressee's frozen name comes FREE here -- the re-read
-    # above already computed it for the reply, by the same
-    # display_name(first, last) rule the journal uses. This is the one
-    # target of four that costs no extra query.
+    # above already computed it for the reply, by the same rule the journal
+    # uses. This is the one target of four that costs no extra query.
     journal = _record_school_event(
         school.id,
         actor,
         SchoolEventKind.TRANSFER_OFFERED,
         session,
         data=_target_data(to_user_id, refs[school.id]["to_display_name"]),
+        actor_name=await _name_in_school(actor.id, session, as_master=True),
     )
     # BE-25: the addressee could previously sit on an offer for weeks
     # without knowing it existed -- the banner only appears if you open the
@@ -3470,7 +3521,7 @@ async def offer_school_transfer(
         recipient_id=to_user_id,
         school_id=school.id,
         school_name=school.name,
-        actor_name=display_name(actor.first_name, actor.last_name),
+        actor_name=journal.data[EVENT_DATA_ACTOR_NAME],
     )
     return refs[school.id]
 
@@ -3515,8 +3566,11 @@ async def cancel_school_transfer(
             session,
             data=_target_data(
                 cancelled.to_user_id,
-                await _frozen_name(cancelled.to_user_id, session),
+                await _name_in_school(
+                    cancelled.to_user_id, session, as_master=True,
+                ),
             ),
+            actor_name=await _name_in_school(actor.id, session, as_master=True),
         )
 
 
@@ -3719,8 +3773,9 @@ async def accept_school_transfer(
         session,
         data=_target_data(
             previous_curator_id,
-            await _frozen_name(previous_curator_id, session),
+            await _name_in_school(previous_curator_id, session, as_master=True),
         ),
+        actor_name=await _name_in_school(actor.id, session, as_master=True),
     )
     # BE-25: to the PREVIOUS curator, from previous_curator_id captured
     # before the assignment above -- the same local the journal target uses,
@@ -3735,7 +3790,7 @@ async def accept_school_transfer(
         recipient_id=previous_curator_id,
         school_id=school.id,
         school_name=school.name,
-        actor_name=display_name(actor.first_name, actor.last_name),
+        actor_name=journal.data[EVENT_DATA_ACTOR_NAME],
     )
 
     await session.flush()
@@ -3812,8 +3867,9 @@ async def decline_school_transfer(
         SchoolEventKind.TRANSFER_DECLINED,
         session,
         data=_target_data(
-            offered_by, await _frozen_name(offered_by, session),
+            offered_by, await _name_in_school(offered_by, session, as_master=True),
         ),
+        actor_name=await _name_in_school(actor.id, session, as_master=True),
     )
     # BE-25: to the curator who made the offer. Unlike accept, decline does
     # not change ownership, so `offered_by` -- already read above for the
@@ -3826,7 +3882,7 @@ async def decline_school_transfer(
         recipient_id=offered_by,
         school_id=declined.school_id,
         school_name=declined_school_name,
-        actor_name=display_name(actor.first_name, actor.last_name),
+        actor_name=journal.data[EVENT_DATA_ACTOR_NAME],
     )
 
 
@@ -4172,15 +4228,16 @@ async def offer_school_master(
         # of committing in the middle of it.
         return
 
-    target_name = await _frozen_name(to_user_id, session)
+    target_name = await _name_in_school(to_user_id, session, as_master=False)
     journal = _record_school_event(
         school.id,
         actor,
         SchoolEventKind.MASTER_OFFERED,
         session,
         data=_target_data(to_user_id, target_name),
+        actor_name=await _name_in_school(actor.id, session, as_master=True),
     )
-    actor_name = display_name(actor.first_name, actor.last_name)
+    actor_name = journal.data[EVENT_DATA_ACTOR_NAME]
     if verified:
         await _notify_school_event(
             session,
@@ -4315,6 +4372,7 @@ async def accept_school_master_offer(
         actor,
         SchoolEventKind.MEMBER_PROMOTED,
         session,
+        actor_name=await _name_in_school(actor.id, session, as_master=True),
     )
     await _notify_school_event(
         session,
@@ -4323,7 +4381,7 @@ async def accept_school_master_offer(
         recipient_id=school.curator_user_id,
         school_id=school.id,
         school_name=school.name,
-        actor_name=display_name(actor.first_name, actor.last_name),
+        actor_name=journal.data[EVENT_DATA_ACTOR_NAME],
     )
 
 
@@ -4377,7 +4435,10 @@ async def decline_school_master_offer(
         actor,
         SchoolEventKind.MASTER_OFFER_DECLINED,
         session,
-        data=_target_data(curator_id, await _frozen_name(curator_id, session)),
+        data=_target_data(
+            curator_id, await _name_in_school(curator_id, session, as_master=True),
+        ),
+        actor_name=await _name_in_school(actor.id, session, as_master=False),
     )
     await _notify_school_event(
         session,
@@ -4386,7 +4447,7 @@ async def decline_school_master_offer(
         recipient_id=curator_id,
         school_id=school_id,
         school_name=school_name,
-        actor_name=display_name(actor.first_name, actor.last_name),
+        actor_name=journal.data[EVENT_DATA_ACTOR_NAME],
     )
 
 
@@ -4442,8 +4503,11 @@ async def cancel_school_master_offer(
         session,
         data=_target_data(
             cancelled.to_user_id,
-            await _frozen_name(cancelled.to_user_id, session),
+            await _name_in_school(
+                cancelled.to_user_id, session, as_master=False,
+            ),
         ),
+        actor_name=await _name_in_school(actor.id, session, as_master=True),
     )
 
 
@@ -4464,16 +4528,14 @@ async def _offer_schools(
                 School.id,
                 School.curator_user_id,
                 School.name,
-                User.first_name,
-                User.last_name,
+                master_name_sql(School.curator_user_id),
             )
-            .join(User, User.id == School.curator_user_id)
             .where(School.id.in_(school_ids))
         )
     ).all()
     return {
-        gid: (curator_id, name, display_name(first, last))
-        for gid, curator_id, name, first, last in rows
+        gid: (curator_id, name, curator_name)
+        for gid, curator_id, name, curator_name in rows
     }
 
 
@@ -4593,7 +4655,7 @@ async def close_pending_master_offers(
         return 0
 
     schools = await _offer_schools([row.school_id for row in closed], session)
-    candidate_name = await _frozen_name(user_id, session)
+    candidate_name = await _name_in_school(user_id, session, as_master=False)
     for offer_id, school_id, _offered_at in sorted(
         closed, key=lambda row: (row.offered_at, row.id),
     ):
@@ -4711,7 +4773,7 @@ async def announce_published_practice(
     if school is None:
         return (0, 0)
 
-    _record_school_event(
+    journal = _record_school_event(
         school.id,
         actor,
         SchoolEventKind.PRACTICE_PUBLISHED,
@@ -4720,6 +4782,7 @@ async def announce_published_practice(
             "practice_id": str(practice.id),
             "practice_title": practice.title,
         },
+        actor_name=await _name_in_school(actor.id, session, as_master=True),
     )
 
     member_ids = set(
@@ -4739,7 +4802,6 @@ async def announce_published_practice(
     recipients = member_ids | {school.curator_user_id}
     recipients.discard(actor.id)
 
-    actor_name = display_name(actor.first_name, actor.last_name)
     for recipient_id in sorted(recipients, key=str):
         await emit_notification(
             session,
@@ -4758,7 +4820,7 @@ async def announce_published_practice(
                 "params": {"practice_id": str(practice.id)},
                 "practice_title": practice.title,
                 "school_name": school.name,
-                "actor_name": actor_name,
+                "actor_name": journal.data[EVENT_DATA_ACTOR_NAME],
             },
         )
 

@@ -128,7 +128,10 @@ async def _person(
             s.add(
                 MasterProfile(
                     user_id=uid,
-                    data={"account": {"status": "verified"}, "profile": {"bio": "m"}},
+                    data={"account": {"status": "verified"}, "profile": {
+                        "display_name": "Test Master",
+                        "bio": "m",
+                    }},
                 )
             )
         await s.commit()
@@ -763,7 +766,7 @@ async def test_who_is_no_employee_pays_himself(
     async with get_session_factory()() as s:
         (await s.get(MasterProfile, world["c"]["id"])).data = {
             "account": {"status": "pending"},
-            "profile": {"bio": "m"},
+            "profile": {"display_name": "Test Master", "bio": "m"},
         }
         await s.commit()
     on_frozen = await _practice(client, world["a"], school_id=frozen)

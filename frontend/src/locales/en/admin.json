@@ -1452,7 +1452,6 @@
           "actions": "Actions"
         },
         "ownerCompany": "{brand} company",
-        "ownerFallback": "User",
         "percent": "{n}%",
         "usedOf": "{used} / {max}",
         "untilLine": "until {date}",

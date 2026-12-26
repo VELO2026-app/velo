@@ -14,6 +14,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
+from app.core.text import PersonName
 from app.modules.users.schemas import UserResponse
 
 
@@ -119,7 +120,7 @@ class EmailRegisterStartRequest(BaseModel):
 
     address: str = Field(min_length=1, max_length=320)
     password: str = Field(max_length=_PASSWORD_BODY_MAX)
-    first_name: str = Field(min_length=1, max_length=100)
+    first_name: PersonName
     # The browser's language tag and IANA zone; absent -> the instance's
     # default language, UTC.
     language: str | None = Field(default=None, max_length=35)

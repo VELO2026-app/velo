@@ -79,7 +79,8 @@ async def _cleanup(
 @pytest.fixture
 async def master(client: AsyncClient) -> dict:
     return await person(
-        client, MASTER, "Анна", "Смирнова", role=UserRole.MASTER, profile={},
+        client, MASTER, "Account", role=UserRole.MASTER,
+        profile={"display_name": "Анна Смирнова"},
     )
 
 

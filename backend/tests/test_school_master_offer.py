@@ -132,7 +132,7 @@ async def _master(
                     "status": "verified" if verified else "suspended",
                     "can_create_schools": can_create,
                 },
-                "profile": {"bio": "m"},
+                "profile": {"display_name": "Test Master", "bio": "m"},
             },
         )
     )

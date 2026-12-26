@@ -51,7 +51,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ open: [] }>()
 
-const displayName = computed(() => props.peer?.name || props.peerFallback)
+const displayName = computed(() => props.peer?.name ?? props.peerFallback)
 const avatarUrl = computed(() => props.peer?.avatar_url ?? '')
 const unread = computed(() => props.unread ?? 0)
 </script>

@@ -13,8 +13,8 @@
 #
 # LIST ALL:
 #   Admin sees ALL promos (company + master). Optional filters:
-#   type (company|master), is_active (true|false). Paginated. T5: also joins
-#   User for the master's name on master-type rows (company rows -> None),
+#   type (company|master), is_active (true|false). Paginated. T5: also reads
+#   the master's name on master-type rows (company rows -> None),
 #   one batched query over the page's master_ids -- no N+1.
 #
 # DEACTIVATE (T5: company OR master):
@@ -48,6 +48,7 @@ from app.modules.admin.promos.schemas import (
 )
 from app.modules.promos.models import Promo, PromoType
 from app.modules.promos.schemas import PromoResponse
+from app.modules.users.helpers import master_names_of
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -149,7 +150,7 @@ async def list_all_promos(
 ) -> AdminPaginatedPromosResponse:
     """List all promos for admin (company + master, paginated).
 
-    T5: joins User for the owning master's name on master-type rows (one
+    T5: reads the owning master's name on master-type rows (one
     extra batched query over the page's master_ids -- company rows have
     master_id=None and contribute nothing to that query, no N+1).
 
@@ -191,20 +192,13 @@ async def list_all_promos(
     # T5: batched master-name lookup for the page (skips the query entirely
     # when the page is all-company / empty).
     master_ids = {p.master_id for p in rows if p.master_id is not None}
-    names: dict[UUID, tuple[str | None, str | None]] = {}
-    if master_ids:
-        name_stmt = select(User.id, User.first_name, User.last_name).where(
-            User.id.in_(master_ids)
-        )
-        for user_id, first_name, last_name in await session.execute(name_stmt):
-            names[user_id] = (first_name, last_name)
+    names = await master_names_of(master_ids, session)
 
     return AdminPaginatedPromosResponse(
         items=[
             AdminPromoResponse(
                 **PromoResponse.model_validate(p, from_attributes=True).model_dump(),
-                master_first_name=names.get(p.master_id, (None, None))[0],
-                master_last_name=names.get(p.master_id, (None, None))[1],
+                master_name=names[p.master_id] if p.master_id is not None else None,
             )
             for p in rows
         ],

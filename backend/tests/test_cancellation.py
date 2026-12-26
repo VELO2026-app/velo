@@ -144,7 +144,10 @@ async def _make_verified_master(
 
     profile = MasterProfile(
         user_id=UUID(user_id),
-        data={"account": {"status": "verified"}},
+        data={
+            "account": {"status": "verified"},
+            "profile": {"display_name": "Test Master"},
+        },
     )
     db_session.add(profile)
     await db_session.commit()

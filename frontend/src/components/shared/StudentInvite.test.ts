@@ -10,8 +10,12 @@
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
+import { createPinia, type Pinia } from 'pinia'
+import { PiniaColada, useQueryCache } from '@pinia/colada'
 import StudentInvite from '@/components/shared/StudentInvite.vue'
 import * as mastersApi from '@/api/masters'
+import { coladaOptions } from '@/composables/queries/setup'
+import type { MasterProfileResponse } from '@/api/types'
 
 vi.mock('@/api/masters')
 
@@ -21,13 +25,9 @@ vi.mock('@/composables/useToast', () => ({
   useToast: () => ({ success: toastSuccess, error: toastError, info: vi.fn() }),
 }))
 
-const authState = vi.hoisted(() => ({
-  user: { first_name: 'Мира', last_name: 'Тестова' } as {
-    first_name: string | null
-    last_name: string | null
-  },
-}))
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => authState }))
+/** The master profile as far as the invite reads it: the name (BE-127). */
+const profile = (name: string): MasterProfileResponse =>
+  ({ display_name: name }) as MasterProfileResponse
 
 const OLD = 'https://api.example/i/students__old'
 const NEW = 'https://api.example/i/students__new'
@@ -41,10 +41,13 @@ async function flush(): Promise<void> {
   for (let i = 0; i < 5; i++) await nextTick()
 }
 
+let pinia: Pinia
+
 async function mount(): Promise<void> {
   host = document.createElement('div')
   document.body.appendChild(host)
-  app = createApp(StudentInvite).use(createTestI18n())
+  pinia = createPinia()
+  app = createApp(StudentInvite).use(pinia).use(PiniaColada, coladaOptions).use(createTestI18n())
   app.mount(host)
   await flush()
 }
@@ -69,7 +72,7 @@ async function askReset(): Promise<HTMLButtonElement> {
 beforeEach(() => {
   vi.mocked(mastersApi.getStudentInvite).mockReset().mockResolvedValue({ invite_url: OLD })
   vi.mocked(mastersApi.resetStudentInvite).mockReset().mockResolvedValue({ invite_url: NEW })
-  authState.user = { first_name: 'Мира', last_name: 'Тестова' }
+  vi.mocked(mastersApi.getMyMasterProfile).mockReset().mockResolvedValue(profile('Мира Тестова'))
   toastSuccess.mockReset()
   toastError.mockReset()
   writeText = vi.fn().mockResolvedValue(undefined)
@@ -95,16 +98,32 @@ describe('StudentInvite', () => {
     expect(host?.textContent).toContain('все, кто перейдёт, станут вашими учениками')
   })
 
-  it.each([
-    ['Мира', null, `Мира приглашает вас в свои ученики\n${OLD}`],
-    [null, null, `Приглашение в ученики\n${OLD}`],
-  ])('names the master by the parts the account has: %s %s', async (first, last, copied) => {
-    authState.user = { first_name: first, last_name: last }
+  it('names no one while the master profile is not read: the tap does not wait for it', async () => {
+    vi.mocked(mastersApi.getMyMasterProfile).mockReturnValue(new Promise(() => {}))
     await mount()
 
     copyButton().click()
 
-    expect(writeText).toHaveBeenCalledWith(copied)
+    expect(writeText).toHaveBeenCalledWith(`Приглашение в ученики\n${OLD}`)
+  })
+
+  it('names the master as he is after a background refetch: the old name, then the new', async () => {
+    await mount()
+    let answer: (value: MasterProfileResponse) => void = () => {}
+    vi.mocked(mastersApi.getMyMasterProfile).mockReturnValue(
+      new Promise((resolve) => (answer = resolve)),
+    )
+    void useQueryCache(pinia).invalidateQueries()
+    await flush()
+    expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(2)
+
+    copyButton().click()
+    expect(writeText).toHaveBeenLastCalledWith(message(OLD))
+
+    answer(profile('Студия Мира'))
+    await flush()
+    copyButton().click()
+    expect(writeText).toHaveBeenLastCalledWith(`Студия Мира приглашает вас в свои ученики\n${OLD}`)
   })
 
   it('writes the message with the link read on mount inside the tap, with no request between', async () => {

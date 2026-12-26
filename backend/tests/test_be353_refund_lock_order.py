@@ -103,7 +103,10 @@ async def _person(
             s.add(
                 MasterProfile(
                     user_id=uid,
-                    data={"account": {"status": "verified"}, "profile": {"bio": "m"}},
+                    data={"account": {"status": "verified"}, "profile": {
+                        "display_name": "Test Master",
+                        "bio": "m",
+                    }},
                 )
             )
             await s.commit()

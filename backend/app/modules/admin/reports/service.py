@@ -39,10 +39,9 @@ from app.modules.admin.reports.schemas import (
     ReportCategory,
 )
 from app.modules.practices.models import Practice
-from app.modules.practices.service import master_full_name
 from app.modules.reports.models import Report, ReportStatus, ReportTargetType
 from app.modules.reports.schemas import ReportResponse
-from app.modules.users.helpers import display_name
+from app.modules.users.helpers import display_name, master_names_of
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -117,14 +116,18 @@ def _of_category(category: ReportCategory) -> ColumnElement[bool]:
 async def named_reports(
     reports: Sequence[Report], session: AsyncSession,
 ) -> list[AdminReportResponse]:
-    """The reports as the admin reads them (AdminReportResponse): at most two
+    """The reports as the admin reads them (AdminReportResponse): at most three
     queries, whatever their number."""
     if not reports:
         return []
     practice = ReportTargetType.PRACTICE.value
+    master = ReportTargetType.MASTER.value
     people_ids = {r.reporter_id for r in reports} | {
-        r.target_id for r in reports if r.target_type != practice
+        r.target_id for r in reports if r.target_type not in (practice, master)
     }
+    masters = await master_names_of(
+        {r.target_id for r in reports if r.target_type == master}, session,
+    )
     people = {
         user_id: (first, last)
         for user_id, first, last in (
@@ -152,14 +155,11 @@ async def named_reports(
     def target_name(report: Report) -> str | None:
         if report.target_type == practice:
             return titles.get(report.target_id)
+        if report.target_type == master:
+            return masters.get(report.target_id)
         if report.target_id not in people:
             return None
-        name = (
-            master_full_name
-            if report.target_type == ReportTargetType.MASTER.value
-            else display_name
-        )
-        return name(*people[report.target_id])
+        return display_name(*people[report.target_id])
 
     return [
         AdminReportResponse(

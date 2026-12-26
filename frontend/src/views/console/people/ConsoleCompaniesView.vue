@@ -66,7 +66,7 @@
         </template>
         <template #cell-curator="{ row }">
           <PersonCell
-            :name="row.school.curator.display_name || DASH"
+            :name="row.school.curator.display_name"
             :sub="telegramHandle(row.school.curator.telegram_username)"
           />
         </template>

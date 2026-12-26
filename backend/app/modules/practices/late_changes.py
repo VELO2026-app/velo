@@ -63,6 +63,7 @@ from app.core.mixins import UUIDMixin
 from app.core.text import no_nul
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.practices.models import Practice
+from app.modules.users.helpers import master_name_sql
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -227,11 +228,10 @@ async def list_late_changes(
     practice_id: UUID, session: AsyncSession,
 ) -> list[LateChangeItem]:
     """The late changes of a practice for the admin, the first one first."""
-    from app.modules.practices.service import master_full_name
-
     rows = await session.execute(
-        select(LatePracticeChange, User.first_name, User.last_name)
-        .outerjoin(User, User.id == LatePracticeChange.actor_id)
+        # The actor is a master: the practice's own, or its school's curator
+        # -- an admin is not asked for a reason and leaves no row.
+        select(LatePracticeChange, master_name_sql(LatePracticeChange.actor_id))
         .where(LatePracticeChange.practice_id == practice_id)
         .order_by(LatePracticeChange.created_at, LatePracticeChange.id)
     )
@@ -239,12 +239,12 @@ async def list_late_changes(
         LateChangeItem(
             kind=LateChangeKind(change.kind),
             actor_id=change.actor_id,
-            actor_name=master_full_name(first, last),
+            actor_name=actor,
             starts_at=change.starts_at,
             moved_to=change.moved_to,
             bookings=change.bookings,
             reason=change.reason,
             created_at=change.created_at,
         )
-        for change, first, last in rows
+        for change, actor in rows
     ]

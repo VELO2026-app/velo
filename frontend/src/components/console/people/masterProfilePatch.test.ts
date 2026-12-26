@@ -51,9 +51,15 @@ describe('buildProfilePatch', () => {
     })
   })
 
-  it('sends the account name as two fields, empty parts as null', () => {
+  it('sends the account name as two fields, an empty surname as null', () => {
     expect(buildProfilePatch('account_name', drafts({ first: ' Ann ', last: ' ' }))).toEqual({
       patch: { first_name: 'Ann', last_name: null },
+    })
+  })
+
+  it('requires a first name of the account: the server refuses to clear it (BE-127)', () => {
+    expect(buildProfilePatch('account_name', drafts({ first: ' ', last: 'Marsh' }))).toEqual({
+      problem: 'accountNameRequired',
     })
   })
 

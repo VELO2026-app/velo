@@ -288,11 +288,6 @@
         "titleAria": "Заголовок записи",
         "textAria": "Текст записи",
         "titleFallback": "Запись",
-        "shared": {
-          "form": {
-            "hostFallback": "Мастером"
-          }
-        },
         "relatedLine": "Связано с практикой: {title} с {name}"
       },
       "externalActivityCreate": {

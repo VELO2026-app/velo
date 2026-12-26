@@ -28,13 +28,13 @@ from app.modules.practices.enrichment_service import (
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.practices.schemas import PaginatedPracticesResponse
 from app.modules.practices.service import (
-    master_full_name,
     practice_to_response,
     user_flags_for_practices,
 )
 from app.modules.stream.entry import meeting_facts
 from app.modules.stream.links import link_accesses
 from app.modules.topics.service import shown_topic_ids
+from app.modules.users.helpers import master_name_sql
 from app.modules.users.models import User
 
 # Statuses shown in public feed (4.3).
@@ -108,8 +108,7 @@ async def list_master_practices(
 
     # -- Paginated items with master name --
     stmt = (
-        select(Practice, User.first_name, User.last_name)
-        .join(User, Practice.master_id == User.id)
+        select(Practice, master_name_sql(Practice.master_id))
         .where(*base_filter)
         .order_by(order_clause)
         .limit(limit)
@@ -119,7 +118,7 @@ async def list_master_practices(
     rows = result.all()
 
     # E3 batch 2: series card meta for the practices on this page (2 queries).
-    page_practices = [p for p, _first, _last in rows]
+    page_practices = [p for p, _master in rows]
     series_meta = await series_meta_for_practices(page_practices, session)
     # E12 + aggregate: attendance counts for the same page (2 queries). This is
     # the master's own list (get_current_master), so the counts are shown
@@ -133,7 +132,7 @@ async def list_master_practices(
         items=[
             practice_to_response(
                 p,
-                master_full_name(first, last),
+                shown_master,
                 # Z-6: the master's OWN list (get_current_master) -- every row
                 # is owned by the requester, so the owner-only fields are
                 # exposed here by the same rule get_practice_detail applies.
@@ -143,7 +142,7 @@ async def list_master_practices(
                 **series_meta_kwargs(series_meta.get(p.id)),
                 **attendance_counts_kwargs(attendance.get(p.id)),
             )
-            for p, first, last in rows
+            for p, shown_master in rows
         ],
         total=total,
         limit=limit,
@@ -195,15 +194,14 @@ async def list_school_practices_for_curator(
     ).scalar_one()
     rows = (
         await session.execute(
-            select(Practice, User.first_name, User.last_name)
-            .join(User, Practice.master_id == User.id)
+            select(Practice, master_name_sql(Practice.master_id))
             .where(*base_filter)
             .order_by(Practice.scheduled_at.asc(), Practice.id.asc())
             .limit(limit)
             .offset(offset)
         )
     ).all()
-    page_practices = [p for p, _first, _last in rows]
+    page_practices = [p for p, _master in rows]
     series_meta = await series_meta_for_practices(page_practices, session)
     meetings = await meeting_facts([p.id for p in page_practices], session)
     accesses = await link_accesses(page_practices, session)
@@ -211,13 +209,13 @@ async def list_school_practices_for_curator(
         items=[
             practice_to_response(
                 p,
-                master_full_name(first, last),
+                shown_master,
                 public_link_visible=p.master_id == user.id,
                 link_access=accesses[p.id],
                 meeting=meetings[p.id],
                 **series_meta_kwargs(series_meta.get(p.id)),
             )
-            for p, first, last in rows
+            for p, shown_master in rows
         ],
         total=total,
         limit=limit,
@@ -525,8 +523,7 @@ async def list_public_practices(
 
     # -- Paginated items with master name --
     query = (
-        select(Practice, User.first_name, User.last_name)
-        .join(User, Practice.master_id == User.id)
+        select(Practice, master_name_sql(Practice.master_id))
         .where(*filters)
         .order_by(sort_column)
         .limit(limit)
@@ -536,7 +533,7 @@ async def list_public_practices(
     rows = result.all()
 
     # -- Per-user flags for the practices on this page (single query) --
-    practice_ids = [p.id for p, _first, _last in rows]
+    practice_ids = [p.id for p, _master in rows]
     flags = await user_flags_for_practices(user.id, practice_ids, session)
     meetings = await meeting_facts(practice_ids, session)
 
@@ -544,12 +541,12 @@ async def list_public_practices(
         items=[
             practice_to_response(
                 p,
-                master_full_name(first, last),
+                shown_master,
                 is_booked=flags.get(p.id, (False, False))[0],
                 is_paid=flags.get(p.id, (False, False))[1],
                 meeting=meetings[p.id],
             )
-            for p, first, last in rows
+            for p, shown_master in rows
         ],
         total=total,
         limit=limit,

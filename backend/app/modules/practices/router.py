@@ -18,11 +18,9 @@
 #   DELETE /api/v1/practices/{id}                 -- soft delete draft (master|curator)
 #   POST   /api/v1/practices/{id}/cancel          -- cancel + refund all (6.5)
 #
-# MASTER_NAME (Frontend F3 prep):
-#   - list/get endpoints: service returns master_name via JOIN.
-#   - create/update/delete/cancel: the caller's first_name when the caller
-#     is the practice's master, else the master's (a school curator may call
-#     all four -- BE-21, BE-102, BE-63).
+# MASTER_NAME (users/helpers.py, BE-127): the practice's master's, in every
+#   answer -- a school curator may call create/update/delete/cancel too
+#   (BE-21, BE-102, BE-63), and is not the one named.
 #
 # AUTH:
 #   GET list uses get_current_user (any authenticated user).
@@ -88,7 +86,6 @@ from app.modules.auth.dependencies import (
 )
 from app.modules.masters.models import MasterProfile
 from app.modules.masters.schemas import ShortStr
-from app.modules.masters.service import find_master_display_name
 from app.modules.practices import one_on_one_service
 from app.modules.practices.audience_service import (
     school_audience_is_dark,
@@ -133,6 +130,7 @@ from app.modules.stream.links import (
 from app.modules.stream.meetings import ask_again
 from app.modules.stream.models import MeetingGuestName, PracticeMeeting
 from app.modules.stream.move import master_moves
+from app.modules.users.helpers import master_name_of
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -362,7 +360,7 @@ async def retry_meeting_endpoint(
         )
     await session.flush()
     return practice_to_response(
-        practice, user.first_name,
+        practice, await master_name_of(practice.master_id, session),
         public_link_visible=True,
         link_access=await link_access(practice, session),
         meeting=await meeting_entry.meeting_facts_of(practice.id, session),
@@ -529,20 +527,19 @@ async def get_practice_endpoint(
 
 async def _owner_view(
     practice: Practice, user: User, session: AsyncSession,
-) -> tuple[bool, str | None]:
-    """(is_owner, master_first_name) for a response (BE-63).
+) -> tuple[bool, str]:
+    """(is_owner, the master's name) for a response (BE-63).
 
     PATCH and DELETE stopped being owner-only: the curator of the
     practice's school may call them. The owner-only field (the public
     link) is the MASTER's, so a curator gets what a non-owner gets (as on
-    cancel, BE-21), and master_name names the practice's master, not the
-    caller. The master's row exists: practices.master_id is a FK.
+    cancel, BE-21), and the name is the practice's master's, not the
+    caller's.
     """
-    is_owner = practice.master_id == user.id
-    if is_owner:
-        return True, user.first_name
-    master = await session.get(User, practice.master_id)
-    return False, master.first_name
+    return (
+        practice.master_id == user.id,
+        await master_name_of(practice.master_id, session),
+    )
 
 
 # ------------------------------------------------------------------
@@ -574,7 +571,7 @@ async def update_practice_endpoint(
     await session.refresh(practice)
     # F1 (№263) / BE-63: the owner-only field goes to the practice's master
     # only (_owner_view).
-    is_owner, master_first_name = await _owner_view(practice, user, session)
+    is_owner, shown_master = await _owner_view(practice, user, session)
     audience_group_names = await group_names_for_practice(practice, session)
     school_name = await school_name_for_practice(
         practice, session,
@@ -583,7 +580,7 @@ async def update_practice_endpoint(
         practice, session,
     )
     return practice_to_response(
-        practice, master_first_name,
+        practice, shown_master,
         public_link_visible=is_owner,
         link_access=await link_access(practice, session),
         meeting=await meeting_entry.meeting_facts_of(practice.id, session),
@@ -652,9 +649,9 @@ async def delete_practice_endpoint(
     await session.flush()
     await session.refresh(practice)
     # F1 (№263) / BE-63: the owner-only field to the master only (_owner_view).
-    is_owner, master_first_name = await _owner_view(practice, user, session)
+    is_owner, shown_master = await _owner_view(practice, user, session)
     return practice_to_response(
-        practice, master_first_name,
+        practice, shown_master,
         public_link_visible=is_owner,
         link_access=await link_access(practice, session),
         meeting=await meeting_entry.meeting_facts_of(practice.id, session),
@@ -713,17 +710,10 @@ async def cancel_practice_endpoint(
     # fields. A curator is now a legitimate caller who is NOT the owner, and
     # these are the master's:
     #   public_link (public_link_visible) -- owner-only, see the schema field.
-    #   master_name is the practice's OWNER's name. Passing the caller's
-    #     first_name was correct while they were the same person; for a
-    #     curator it would name the wrong human as the practice's master.
-    is_owner = practice.master_id == user.id
-    if is_owner:
-        master_first_name = user.first_name
-    else:
-        master_user = await session.get(User, practice.master_id)
-        master_first_name = master_user.first_name if master_user else None
+    #   master_name is the practice's OWNER's name, not the caller's.
+    is_owner, shown_master = await _owner_view(practice, user, session)
     return practice_to_response(
-        practice, master_first_name,
+        practice, shown_master,
         public_link_visible=is_owner,
         link_access=await link_access(practice, session),
         meeting=await meeting_entry.meeting_facts_of(practice.id, session),
@@ -858,10 +848,8 @@ async def public_practice_landing_endpoint(
     entry = await meeting_entry.resolve_entry(practice, None, session)
     when = _format_practice_when(practice)
     # BE-405: words that fit every instance -- no "master", no "practice"
-    # (GooDo has psychologists and sessions). A master who gave no name is
-    # not named at all: the fallback of the notifications is such a word.
-    master_name = await find_master_display_name(practice.master_id, session)
-    led_by = f" Ведёт {master_name}." if master_name else ""
+    # (GooDo has psychologists and sessions).
+    led_by = f" Ведёт {await master_name_of(practice.master_id, session)}."
     app_buttons = _app_buttons(code)
 
     if entry.kind is meeting_entry.EntryKind.CANCELLED:

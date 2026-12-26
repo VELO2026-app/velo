@@ -332,14 +332,6 @@ describe('ReflectionView', () => {
       expect(text()).not.toContain('13:00')
     })
 
-    it('falls back to «Мастером» when the practice carries no master name', async () => {
-      getPracticeMock.mockResolvedValue(practice({ master_name: null }))
-      mount()
-      await flush()
-
-      expect(text()).toContain('Мастером')
-    })
-
     it('does NOT re-fetch a practice the store already holds', async () => {
       // .vue:133 -- arriving from the dashboard banner, `selected` is already this
       // practice.

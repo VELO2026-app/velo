@@ -112,7 +112,7 @@ async def _master(
                 "account": {
                     "status": "verified" if verified else "suspended",
                 },
-                "profile": {"bio": "m"},
+                "profile": {"display_name": f"{first_name} Profile", "bio": "m"},
             },
         )
     )
@@ -343,7 +343,7 @@ async def test_publishing_tells_the_school_and_writes_its_journal(
     assert messages[0]["action_data"]["action"] == "open_practice"
     assert messages[0]["action_data"]["params"]["practice_id"] == practice_id
     assert messages[0]["action_data"]["school_name"] == school.name
-    assert messages[0]["action_data"]["actor_name"] == "Ната"
+    assert messages[0]["action_data"]["actor_name"] == "Ната Profile"
 
 
 @pytest.mark.asyncio

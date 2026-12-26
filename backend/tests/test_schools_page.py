@@ -92,7 +92,7 @@ async def _make_verified_master(
     telegram_id: int,
     first_name: str = "Master",
     *,
-    display_name: str | None = None,
+    display_name: str = "Test Master",
     methods: list[str] | None = None,
     experience_years: int | None = None,
 ) -> dict:
@@ -111,9 +111,7 @@ async def _make_verified_master(
     user.role = UserRole.MASTER
     await db_session.flush()
 
-    profile_block: dict = {"bio": "m"}
-    if display_name is not None:
-        profile_block["display_name"] = display_name
+    profile_block: dict = {"display_name": display_name, "bio": "m"}
     if methods is not None:
         profile_block["methods"] = methods
     if experience_years is not None:

@@ -31,12 +31,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_links import INVITE_KINDS
 from app.core.public_page import not_a_link_page, public_page
+from app.modules.masters.models import MasterProfile
 from app.modules.mcp.server import PRM_PATH, build_mcp_app
 from app.modules.stream.models import MeetingParticipant
 from app.modules.stream.people import names_of, person_of
 from app.modules.users.models import User
 from tests.brand_free import assert_brand_free, brand_forms_in
-from tests.helpers import full_cleanup_range
+from tests.helpers import full_cleanup_range, login_user
 
 BAND_MIN, BAND_MAX = 80980, 81019
 
@@ -155,35 +156,73 @@ async def test_a_value_that_is_no_invite_is_the_404_page_without_a_brand(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("role", "first", "last", "expected"),
-    [
-        (HOST, "Иван", "Петров", ("Иван", "Петров")),
-        (HOST, "Иван", None, ("Иван", "Master")),
-        (HOST, None, "Петров", ("Host", "Петров")),
-        (HOST, None, None, ("Host", "Master")),
-        (HOST, "", "", ("Host", "Master")),
-        (STUDENT, "Анна", "Смирнова", ("Анна", "Смирнова")),
-        (STUDENT, "Анна", None, ("Анна", "User")),
-        (STUDENT, None, "Смирнова", ("Student", "Смирнова")),
-        (STUDENT, None, None, ("Student", "User")),
-        (STUDENT, "", "", ("Student", "User")),
-    ],
-)
-def test_the_rule_fills_a_missing_part_with_a_word_of_the_role(
-    role: str, first: str | None, last: str | None, expected: tuple[str, str]
+async def _assert_named(
+    user: User, role: str, expected: tuple[str, str], session: AsyncSession
 ) -> None:
-    """Each part on its own; an empty string is a missing part; both parts
-    are never empty; the person of his registration -- on every attempt -- is
-    the same two parts, by the ROW's role."""
-    user = User(id=UUID(int=1), first_name=first, last_name=last)
-    assert names_of(user, is_host=role == HOST) == expected
+    """The rule and the person of his registration -- on every attempt -- are
+    the same two parts, by the ROW's role; neither is empty."""
+    assert await names_of(user, is_host=role == HOST, session=session) == expected
     row = MeetingParticipant(role=role, contact_email="a@b.c")
-    person = person_of(row, user)
+    person = await person_of(row, user, session)
     assert (person.first_name, person.last_name) == expected
     assert person.display_name == " ".join(expected)
     assert all(expected)
     assert_brand_free(" ".join(expected))
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "expected"),
+    [
+        ("Анна", "Смирнова", ("Анна", "Смирнова")),
+        ("Анна", None, ("Анна", "User")),
+        (None, "Смирнова", ("Student", "Смирнова")),
+        (None, None, ("Student", "User")),
+        ("", "", ("Student", "User")),
+    ],
+)
+async def test_a_student_without_a_part_has_a_word_of_the_role(
+    db_session: AsyncSession,
+    first: str | None,
+    last: str | None,
+    expected: tuple[str, str],
+) -> None:
+    """Each part of the account on its own; an empty string is a missing one."""
+    user = User(id=UUID(int=1), first_name=first, last_name=last)
+    await _assert_named(user, STUDENT, expected, db_session)
+
+
+@pytest.mark.parametrize(
+    ("in_profile", "expected"),
+    [
+        ("Иван Петров", ("Иван", "Петров")),
+        ("Анна Мария Ковальчук", ("Анна", "Мария Ковальчук")),
+        ("Иван", ("Иван", "Master")),
+    ],
+)
+async def test_the_host_is_named_by_his_profile_in_two_parts(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    in_profile: str,
+    expected: tuple[str, str],
+) -> None:
+    """The host is there as a master (BE-127): the first word of his
+    profile's name, then the rest; for one word the last name is the owner's
+    word for him. The rule used to fill the account's missing parts with
+    "Host" and "Master": the account is not asked any more, and a profile's
+    name always has a first word."""
+    auth = await login_user(client, telegram_id=BAND_MIN + 9, first_name="Account")
+    user = await db_session.get(User, UUID(auth["user"]["id"]))
+    db_session.add(
+        MasterProfile(
+            user_id=user.id,
+            data={
+                "account": {"status": "verified"},
+                "profile": {"display_name": in_profile},
+            },
+        )
+    )
+    await db_session.commit()
+    await _assert_named(user, HOST, expected, db_session)
 
 
 # ---------------------------------------------------------------------------

@@ -19,15 +19,12 @@ const { t } = i18n.global
 // ============================================================================
 
 /**
- * Build display name from AdminMasterListItem first_name + last_name.
- * Falls back to the catalog fallback user name (i18n:admin.fallbackUserName)
- * when both are null.
+ * The account's name of a master, "First Last"; '' for an account without one.
+ * It is his name as a participant: wherever he is a master he is shown by
+ * `display_name` (BE-127).
  */
-export function masterDisplayName(
-  item: Pick<AdminMasterListItem, 'first_name' | 'last_name'>,
-): string {
-  const parts = [item.first_name, item.last_name].filter(Boolean)
-  return parts.length > 0 ? parts.join(' ') : t('admin.fallbackUserName')
+export function accountName(item: Pick<AdminMasterListItem, 'first_name' | 'last_name'>): string {
+  return [item.first_name, item.last_name].filter(Boolean).join(' ')
 }
 
 /**

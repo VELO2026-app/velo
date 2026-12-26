@@ -70,7 +70,7 @@
         <VInput
           v-model="form.display_name"
           floating-label
-          :label="t('masterScreens.masterApply.fields.name')"
+          :label="t('masterCard.masterName.label')"
           :error="errors.display_name"
         />
         <!-- Gender (BE-393), only where the instance asks for it. -->
@@ -545,7 +545,7 @@ function profileValid(): boolean {
   errors.display_name = ''
   errors.gender = ''
   if (!form.display_name.trim()) {
-    errors.display_name = t('masterScreens.masterApply.validation.enterName')
+    errors.display_name = t('masterCard.masterName.required')
     return false
   }
   if (genderAsked.value && !gender.value) {

@@ -100,7 +100,7 @@ async def _verified_master(
             user_id=user_id,
             data={
                 "account": {"status": "verified", "can_create_schools": True},
-                "profile": {"bio": "m"},
+                "profile": {"display_name": "Test Master", "bio": "m"},
             },
         )
     )
@@ -665,7 +665,7 @@ async def test_k5_a_former_curator_cannot_block_in_the_school_he_just_lost(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """K5, a bystander. The heir's accept is paused AFTER it wrote the new
-    owner onto the school row (at _frozen_name, the pause point
+    owner onto the school row (at _name_in_school, the pause point
     test_school_lock_order.py uses for removal); the outgoing curator,
     who still owns the school by every committed row, blocks an ordinary
     student meanwhile. The block swaps the student's rows and then waits on
@@ -688,7 +688,7 @@ async def test_k5_a_former_curator_cannot_block_in_the_school_he_just_lost(
     result = await race(
         monkeypatch,
         holder=accept,
-        pause_in=(school_service, "_frozen_name"),
+        pause_in=(school_service, "_name_in_school"),
         rival=await _block_call(curator, school_id, bystander),
     )
 

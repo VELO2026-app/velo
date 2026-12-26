@@ -42,7 +42,8 @@ async def person(
     is_active: bool = True,
 ) -> dict:
     """A signed-in person {"id", "h"}; `profile` makes him a master of
-    `status` with that data.profile."""
+    `status` with that data.profile, under the name "Test Master" unless it
+    has one: no master is without a name (BE-127)."""
     auth = await login_user(client, telegram_id=telegram_id)
     uid = UUID(auth["user"]["id"])
     async with get_session_factory()() as s:
@@ -64,7 +65,10 @@ async def person(
             s.add(
                 MasterProfile(
                     user_id=uid,
-                    data={"account": {"status": status}, "profile": profile},
+                    data={
+                        "account": {"status": status},
+                        "profile": {"display_name": "Test Master", **profile},
+                    },
                 )
             )
         await s.commit()

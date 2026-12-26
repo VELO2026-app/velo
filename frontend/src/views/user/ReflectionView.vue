@@ -47,13 +47,9 @@
          this status on a user surface; was F1's did-not-take-place label,
          the same false claim MyBookingsView and
          PracticeDetailView carried before №746). -->
-    <template #practice-meta>
+    <template #practice-meta="{ practice: shown }">
       <span class="form-shell__practice-meta-cell">
-        {{
-          t('shared.form.hostLine', {
-            name: practice?.master_name ?? t('shared.form.hostFallback'),
-          })
-        }}
+        {{ t('shared.form.hostLine', { name: shown.master_name }) }}
       </span>
       <span class="form-shell__practice-meta-cell">
         <IconCalendar :size="14" />{{ t('common.missedYou') }}</span

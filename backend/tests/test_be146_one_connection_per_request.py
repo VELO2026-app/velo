@@ -214,7 +214,10 @@ async def _login(
         db_session.add(
             MasterProfile(
                 user_id=user_id,
-                data={"account": {"status": profile_status}, "profile": {"bio": "b"}},
+                data={"account": {"status": profile_status}, "profile": {
+                    "display_name": "Test Master",
+                    "bio": "b",
+                }},
             )
         )
     await db_session.commit()

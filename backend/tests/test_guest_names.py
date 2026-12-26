@@ -28,11 +28,11 @@ from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from app.core.database import get_session_factory
+from app.modules.masters.models import MasterProfile
 from app.modules.practices.models import Practice
 from app.modules.stream import guests
 from app.modules.stream.guest_names import _BASES, GODS, QUALITIES, generate
 from app.modules.stream.models import MeetingGuestName, PracticeMeeting
-from app.modules.users.models import User
 from tests.stream_world import World
 
 # -- 1. The generator ------------------------------------------------------------
@@ -157,9 +157,13 @@ async def test_a_guest_is_not_named_as_the_master(world: World) -> None:
     his = _BASES[0]
     async with get_session_factory()() as session:
         await session.execute(
-            update(User)
-            .where(User.id == world.master)
-            .values(first_name=his.first.lower(), last_name=his.last)
+            update(MasterProfile)
+            .where(MasterProfile.user_id == world.master)
+            .values(
+                data={
+                    "profile": {"display_name": f"{his.first.lower()} {his.last}"}
+                }
+            )
         )
         await session.commit()
     await _give(practice, *(base.display for base in _BASES[1:]))

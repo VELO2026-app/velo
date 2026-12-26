@@ -102,7 +102,7 @@ from app.modules.finance.models import InvoiceMark, PriceKind
 from app.modules.finance.prices import prices_on
 from app.modules.practices.models import Practice, PracticeStatus
 from app.modules.schools.models import School
-from app.modules.users.helpers import display_name
+from app.modules.users.helpers import display_name, master_name_sql
 from app.modules.users.models import User
 
 _BILLABLE = sorted(outcome.value for outcome in BILLABLE_OUTCOMES)
@@ -256,10 +256,8 @@ async def _events(
             Practice.title,
             Practice.scheduled_at,
             Practice.service_kind,
-            User.first_name,
-            User.last_name,
+            master_name_sql(Practice.master_id).label("master_name"),
         )
-        .outerjoin(User, User.id == Practice.master_id)
         .where(
             Practice.status == PracticeStatus.COMPLETED.value,
             Practice.scheduled_at >= start,
@@ -280,7 +278,7 @@ async def _events(
             scheduled_at=row.scheduled_at,
             day=instance_day(row.scheduled_at),
             service_kind=row.service_kind,
-            master_name=display_name(row.first_name, row.last_name),
+            master_name=row.master_name,
             price_cents=terms[row.id].price_cents if row.id in terms else None,
         )
         for row in rows

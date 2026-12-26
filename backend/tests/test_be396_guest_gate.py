@@ -95,7 +95,10 @@ async def _published(
     user = await db_session.get(User, UUID(auth["user"]["id"]))
     user.role = UserRole.MASTER.value
     db_session.add(
-        MasterProfile(user_id=user.id, data={"account": {"status": "verified"}})
+        MasterProfile(user_id=user.id, data={
+            "account": {"status": "verified"},
+            "profile": {"display_name": "Test Master"},
+        })
     )
     await db_session.commit()
     headers = auth_headers(auth["session_token"])

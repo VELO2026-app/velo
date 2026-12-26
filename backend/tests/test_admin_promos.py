@@ -407,8 +407,8 @@ async def test_list_promos_carries_master_name(
 ) -> None:
     """T5: master-type items carry the owning master's name; company items don't.
 
-    login_user's default first_name is "TestUser" (no last_name set) --
-    asserted against that, not a hardcoded fixture name.
+    The name of his application, in one field (BE-127): the row used to carry
+    the two parts of his account, "TestUser" here.
     """
     admin = await _make_admin(client, db_session)
     admin_headers = auth_headers(admin["session_token"])
@@ -436,9 +436,8 @@ async def test_list_promos_carries_master_name(
     assert resp.status_code == 200
     items = {p["code"]: p for p in resp.json()["items"]}
 
-    assert items["TEST80NAME"]["master_first_name"] is None
-    assert items["TEST80NAME"]["master_last_name"] is None
-    assert items["TEST80MNAME"]["master_first_name"] == "TestUser"
+    assert items["TEST80NAME"]["master_name"] is None
+    assert items["TEST80MNAME"]["master_name"] == "Master 80002"
 
 
 @pytest.mark.asyncio

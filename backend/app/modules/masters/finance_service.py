@@ -66,6 +66,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.periods import calendar_period_bounds, period_delta_pct
 from app.modules.payments.models import LedgerStatus, MasterLedger
 from app.modules.practices.models import Practice
+from app.modules.users.helpers import display_name
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -136,10 +137,7 @@ def _counterparty_name(user: User | None) -> str | None:
     """
     if user is None:
         return None
-    name = " ".join(
-        part for part in (user.first_name, user.last_name) if part
-    ).strip()
-    return name or "Участник"
+    return display_name(user.first_name, user.last_name)
 
 
 async def list_master_transactions(

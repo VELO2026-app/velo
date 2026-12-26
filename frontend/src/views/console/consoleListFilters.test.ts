@@ -70,8 +70,9 @@ const user = (over: Partial<AdminUserListItem>): AdminUserListItem =>
 const master = (over: Partial<AdminMasterListItem>): AdminMasterListItem =>
   ({
     id: 'm1',
-    first_name: 'Anna',
-    last_name: 'Lebedeva',
+    display_name: 'Anna Lebedeva',
+    first_name: 'anya',
+    last_name: null,
     account_email: null,
     telegram_id: 111,
     methods: [],
@@ -105,7 +106,7 @@ const practice = (over: Partial<AdminPracticeListItem>): AdminPracticeListItem =
 const USERS = [user({}), user({ id: 'u2', first_name: 'Anna', last_name: 'Lebedeva' })]
 const MASTERS = [
   master({ id: ANNA, school_names: ['Quiet Room', 'Windward LLC'] }),
-  master({ id: BORIS, first_name: 'Boris', last_name: 'Orlov' }),
+  master({ id: BORIS, display_name: 'Boris Orlov' }),
 ]
 const PRACTICES = [
   practice({}),
@@ -383,10 +384,10 @@ describe('the practices', () => {
   it('offer by name every master who ever worked, and no application', async () => {
     vi.mocked(adminApi.getMastersList).mockResolvedValue(
       page([
-        master({ id: BORIS, first_name: 'Boris', last_name: 'Orlov', master_status: 'suspended' }),
+        master({ id: BORIS, display_name: 'Boris Orlov', master_status: 'suspended' }),
         master({ id: ANNA }),
-        master({ id: 'm3', first_name: 'Vera', master_status: 'pending' }),
-        master({ id: 'm4', first_name: 'Gleb', master_status: 'rejected' }),
+        master({ id: 'm3', display_name: 'Vera', master_status: 'pending' }),
+        master({ id: 'm4', display_name: 'Gleb', master_status: 'rejected' }),
       ]),
     )
     await mount(ConsolePracticesView, '/list')

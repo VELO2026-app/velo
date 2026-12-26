@@ -70,6 +70,7 @@ async def _user(
                     user_id=uid,
                     data={
                         "account": {"status": "verified", "can_create_schools": True},
+                        "profile": {"display_name": "Test Master"},
                     },
                 )
             )

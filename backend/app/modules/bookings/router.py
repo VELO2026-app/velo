@@ -72,6 +72,7 @@ from app.modules.practices.schemas import PracticeSummary, PracticeResponse
 from app.modules.promos.models import Promo
 from app.modules.promos.validation import validate_promo
 from app.modules.stream.entry import booking_entry_states, meeting_facts
+from app.modules.users.helpers import display_name, master_name_of
 from app.modules.users.models import User
 
 router = APIRouter(
@@ -82,21 +83,6 @@ router = APIRouter(
 practices_attendance_router = APIRouter(
     prefix="/api/v1/practices", tags=["attendance"],
 )
-
-
-def _participant_display_name(user: User | None) -> str | None:
-    """Human-readable participant name for the master's attendance view.
-
-    Joins first_name + last_name when present. Returns None when the user is
-    missing or has no name on file -- the frontend then falls back to the
-    user_id / a generic label. Unlike get_master_display_name, there is no
-    "Master" fallback: this is a participant, and an empty name is left as
-    None for the client to handle.
-    """
-    if user is None:
-        return None
-    parts = [p for p in (user.first_name, user.last_name) if p]
-    return " ".join(parts) if parts else None
 
 
 @router.post(
@@ -169,17 +155,13 @@ async def list_my_bookings_endpoint(
         offset=offset,
     )
 
-    # Resolve master display names for this page. The embedded PracticeSummary
-    # has no ORM source for master_name (it lives on a different row), so
-    # model_validate leaves it None -> list cards showed a "Мастер" fallback.
-    # Fill it here with the same helper the single-booking/detail responses use.
-    # Dedup by master_id so a master repeated across the page is looked up once.
-    from app.modules.masters.service import get_master_display_name
+    # The names of this page's masters: the practice row has none. Dedup by
+    # master_id so a master repeated across the page is looked up once.
     master_names: dict[UUID, str] = {}
     for row in items:
         mid = row[1].master_id
         if mid not in master_names:
-            master_names[mid] = await get_master_display_name(mid, session)
+            master_names[mid] = await master_name_of(mid, session)
     # BE-422: the meetings of the page's practices, and whether each booking's
     # person can enter.
     meetings = await meeting_facts([row[1].id for row in items], session)
@@ -245,13 +227,11 @@ async def list_my_upcoming_bookings_endpoint(
     """
     items = await list_upcoming_bookings(user, session)
 
-    from app.modules.masters.service import get_master_display_name
-
     master_names: dict[UUID, str] = {}
     for row in items:
         mid = row[1].master_id
         if mid not in master_names:
-            master_names[mid] = await get_master_display_name(mid, session)
+            master_names[mid] = await master_name_of(mid, session)
     meetings = await meeting_facts([row[1].id for row in items], session)
     entries = await booking_entry_states([row[0] for row in items], meetings, session)
     # BE-345: who pays each booking of the page, one query.
@@ -335,6 +315,9 @@ async def get_booking_detail_endpoint(
     # BE-345: the same for its master as for its booker (owner 10.12) --
     # his ledger already shows what the booking paid.
     companies = await companies_of_bookings(session, [booking.id])
+    card = PracticeResponse.from_practice(
+        practice, master_name=await master_name_of(practice.master_id, session),
+    )
 
     return BookingDetailResponse(
         id=booking.id,
@@ -349,7 +332,7 @@ async def get_booking_detail_endpoint(
         created_at=booking.created_at,
         updated_at=booking.updated_at,
         company_school_id=companies[booking.id],
-        practice=PracticeResponse.model_validate(practice),
+        practice=card,
     )
 
 
@@ -504,7 +487,10 @@ async def get_attendance_endpoint(
                 status=b.status,
                 joined_at=b.joined_at,
                 left_at=b.left_at,
-                user_display_name=_participant_display_name(participant),
+                user_display_name=display_name(
+                    participant.first_name if participant else None,
+                    participant.last_name if participant else None,
+                ),
                 user_avatar_url=(
                     participant.avatar_url if participant else None
                 ),

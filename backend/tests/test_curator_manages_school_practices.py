@@ -97,7 +97,7 @@ async def _master(
     user_id = UUID(auth["user"]["id"])
     user = await db_session.get(User, user_id)
     user.role = UserRole.MASTER
-    profile: dict = {"bio": "m"}
+    profile: dict = {"display_name": f"{first_name} Profile", "bio": "m"}
     if methods is not None:
         profile["methods"] = methods
     db_session.add(
@@ -370,7 +370,7 @@ async def test_the_curator_publishes_the_masters_draft(client, s: _S) -> None:
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["status"] == "scheduled"
-    assert data["master_name"] == "Тимур"
+    assert data["master_name"] == "Тимур Profile"
     assert data["public_link"] is None
     assert data["entry_state"] == "pending"
 
@@ -379,7 +379,7 @@ async def test_the_curator_publishes_the_masters_draft(client, s: _S) -> None:
     assert published[0].payload["idempotency_key"] == (
         f"practice-published-by-curator:{s.draft}"
     )
-    assert published[0].payload["action_data"]["actor_name"] == "Кира"
+    assert published[0].payload["action_data"]["actor_name"] == "Кира Profile"
     assert await _notes(_EDITED, s.id("master")) == []
     audit = await _audits("practice_published_by_curator", s.draft)
     assert len(audit) == 1

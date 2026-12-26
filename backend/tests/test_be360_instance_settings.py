@@ -229,7 +229,7 @@ async def _person(
                     user_id=uid,
                     data={
                         "account": {"status": "verified"},
-                        "profile": {"bio": "m"},
+                        "profile": {"display_name": "Test Master", "bio": "m"},
                         "payout": {"method": "bank_transfer", "details": "x"},
                     },
                 )

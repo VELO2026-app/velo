@@ -42,15 +42,15 @@ import { t } from '@/locales'
 import { onMounted, ref } from 'vue'
 import { getStudentInvite, resetStudentInvite } from '@/api/masters'
 import { extractApiError } from '@/composables/useApiError'
+import { useMasterProfile } from '@/composables/queries/master'
 import { useToast } from '@/composables/useToast'
 import { VButton, VConfirmDialog } from '@/components/ui'
 import { IconShare } from '@/components/icons'
 import { masterWebFrame } from '@/utils/masterWeb'
 import { studentShareMessage } from '@/utils/shareMessage'
-import { useAuthStore } from '@/stores/auth'
 
 const toast = useToast()
-const authStore = useAuthStore()
+const { profile } = useMasterProfile()
 const web = masterWebFrame
 
 const inviteUrl = ref<string | null>(null)
@@ -76,7 +76,9 @@ async function onCopy(): Promise<void> {
   try {
     // No await before the clipboard when the link is already here.
     if (inviteUrl.value === null) inviteUrl.value = (await getStudentInvite()).invite_url
-    await navigator.clipboard.writeText(studentShareMessage(authStore.user, inviteUrl.value))
+    await navigator.clipboard.writeText(
+      studentShareMessage(profile.value?.display_name ?? null, inviteUrl.value),
+    )
     toast.success(t('masterScreens.shareMessage.copied'))
   } catch (e) {
     toast.error(extractApiError(e, t('masterScreens.shareMessage.copyFailed')))

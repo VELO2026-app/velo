@@ -200,7 +200,6 @@ import type {
   ReturnMetricResponse,
 } from '@/api/types'
 import { adminKeys } from '@/composables/queries/adminKeys'
-import { masterDisplayName } from '@/utils/adminHelpers'
 import { shiftDayKey } from '@/utils/dayKeys'
 import { dayKeyOf, relativeDayCode } from '@/utils/format'
 import { readAllPages } from '@/utils/readAllPages'
@@ -1162,7 +1161,7 @@ export const consolePracticeMastersQuery = defineQueryOptions(() => ({
     )
     return items
       .filter((m) => m.master_status !== 'pending' && m.master_status !== 'rejected')
-      .map((m) => ({ id: m.id, name: masterDisplayName(m) }))
+      .map((m) => ({ id: m.id, name: m.display_name }))
       .sort((a, b) => a.name.localeCompare(b.name))
   },
   staleTime: 0,

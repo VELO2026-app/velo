@@ -5,8 +5,10 @@
   delete-account confirmation modal (Figma node 73, 73_Delete-confirm).
 
   FIELDS:
-    - Name      -> first_name (real column; last_name left as-is, per the
-                  master-name convention _master_full_name = first + last).
+    - Name      -> by the mode (BE-127, PM-13). A master's is ONE field, the
+                  name of the master profile (PATCH /masters/me/display-name),
+                  shown once the profile is read. A client's are the account's
+                  first_name and last_name; an emptied surname is sent as null.
     - Birth date -> credentials JSONB "birth_date", ISO YYYY-MM-DD
                   (BirthDateField). Set or changed here, never cleared (PM-44).
     - E-mail    -> NOT edited here (FE-281): the account address is data the
@@ -33,9 +35,10 @@
 
   SAVE: collects only changed fields and sends them via updateProfile (PATCH
   /users/me). phone/bio cleared by sending "" (not null) -- matches the
-  backend variant (b) semantics. A master's About goes by its own request
-  (PATCH /masters/me/bio) after the person's one, and the person's own "bio"
-  is left as it is. The two are not one transaction: a failed About says so.
+  backend variant (b) semantics. A master's name and About go by requests of
+  their own (PATCH /masters/me/display-name, /bio) after the person's one, and
+  the person's own names and "bio" are left as they are. They are not one
+  transaction: a refused name says so under its field, a failed About in a toast.
 
   DELETE (Screen D): the red delete CTA
   (i18n:user.screens.editProfile.deleteCta) opens a confirm modal. The
@@ -68,18 +71,28 @@
         </button>
       </div>
 
-      <!-- Name + surname (two explicit fields — operator Q C2=B) -->
+      <!-- A master: the name of the master profile, worded as in the application. -->
       <VInput
-        v-model="form.firstName"
-        :label="t('user.screens.editProfile.fields.firstName')"
-        :placeholder="t('user.screens.editProfile.fields.firstName')"
+        v-if="isMaster && masterLoaded"
+        v-model="form.masterName"
+        :label="t('masterCard.masterName.label')"
+        :placeholder="t('masterCard.masterName.label')"
+        :error="nameError"
       />
-      <VInput
-        v-model="form.lastName"
-        :label="t('user.screens.editProfile.fields.lastName')"
-        :placeholder="t('user.screens.editProfile.fields.lastName')"
-        @focus="onFieldFocus"
-      />
+      <!-- A client: name + surname (two explicit fields — operator Q C2=B) -->
+      <template v-else-if="!isMaster">
+        <VInput
+          v-model="form.firstName"
+          :label="t('user.screens.editProfile.fields.firstName')"
+          :placeholder="t('user.screens.editProfile.fields.firstName')"
+        />
+        <VInput
+          v-model="form.lastName"
+          :label="t('user.screens.editProfile.fields.lastName')"
+          :placeholder="t('user.screens.editProfile.fields.lastName')"
+          @focus="onFieldFocus"
+        />
+      </template>
 
       <!-- Birth date (FE-449): set or change; saved with the form. -->
       <BirthDateField v-model="form.birthDate" />
@@ -409,6 +422,7 @@ import { extractApiError } from '@/composables/useApiError'
 import {
   submitMethodChangeRequest,
   updateMasterBio,
+  updateMasterDisplayName,
   updateMasterGender,
   updateMasterLanguages,
   updateMasterTopics,
@@ -771,11 +785,15 @@ function requestChanges(): Pick<UserUpdate, 'request_topic_ids' | 'request_text'
 }
 
 const displayName = computed(() => {
+  if (isMaster.value) return storedMasterName.value
   const u = user.value
   if (!u) return ''
   const parts = [u.first_name, u.last_name].filter(Boolean)
   return parts.length > 0 ? parts.join(' ') : t('user.screens.editProfile.fallback.user')
 })
+
+/** The master's name as stored; '' while the master profile is not read. */
+const storedMasterName = computed(() => masterProfile.value?.display_name ?? '')
 
 /** The About text as stored: a master's in the master profile (BE-391), a client's on the person. */
 const storedBio = computed(
@@ -785,6 +803,7 @@ const storedBio = computed(
 // Editable form, initialised from the current profile. Phone + bio restored to
 // match the «2 Edit Profile» design (the 2026-06-04 trim was unintended).
 const form = reactive({
+  masterName: storedMasterName.value,
   firstName: user.value?.first_name ?? '',
   lastName: user.value?.last_name ?? '',
   birthDate: user.value?.birth_date ?? '',
@@ -795,6 +814,9 @@ const form = reactive({
 // an untouched field follows it, typed text stays.
 watch(storedBio, (next, prev) => {
   if (form.bio === prev) form.bio = next
+})
+watch(storedMasterName, (next, prev) => {
+  if (form.masterName === prev) form.masterName = next
 })
 
 // -- Validation (mirrors backend soft rules) --------------------------------
@@ -808,7 +830,20 @@ const bioError = computed((): string => {
   return ''
 })
 
-const hasErrors = computed(() => !!bioError.value)
+/** The server's refusal of the master's name; gone with the next keystroke. */
+const nameRefusal = ref('')
+watch(
+  () => form.masterName,
+  () => {
+    nameRefusal.value = ''
+  },
+)
+const nameMissing = computed(() => storedMasterName.value !== '' && !form.masterName.trim())
+const nameError = computed((): string =>
+  nameMissing.value ? t('masterCard.masterName.required') : nameRefusal.value,
+)
+
+const hasErrors = computed(() => !!bioError.value || (isMaster.value && nameMissing.value))
 
 // -- Actions ----------------------------------------------------------------
 function onChangePhoto(): void {
@@ -826,16 +861,22 @@ async function onSave(): Promise<void> {
 
   // Build a partial update with only the changed fields. phone/bio/birth_date:
   // send "" to clear (backend variant b). first_name: only a non-empty value
-  // (backend rejects an empty name via min_length).
+  // (the backend refuses an empty name); last_name: null clears it. Neither is
+  // a master's: his name goes to the master profile below.
   const body: UserUpdate = {}
-  const nextName = form.firstName.trim()
-  if (nextName && nextName !== (user.value?.first_name ?? '')) {
-    body.first_name = nextName
+  if (!isMaster.value) {
+    const nextName = form.firstName.trim()
+    if (nextName && nextName !== (user.value?.first_name ?? '')) {
+      body.first_name = nextName
+    }
+    const nextLast = form.lastName.trim()
+    if (nextLast !== (user.value?.last_name ?? '')) {
+      body.last_name = nextLast || null
+    }
   }
-  const nextLast = form.lastName.trim()
-  if (nextLast !== (user.value?.last_name ?? '')) {
-    body.last_name = nextLast
-  }
+  const nextMasterName = form.masterName.trim()
+  const masterName =
+    isMaster.value && nextMasterName !== storedMasterName.value ? nextMasterName : null
   if (form.birthDate !== (user.value?.birth_date ?? '')) {
     body.birth_date = form.birthDate
   }
@@ -850,15 +891,22 @@ async function onSave(): Promise<void> {
   if (!isMaster.value) Object.assign(body, requestChanges())
 
   const personChanged = Object.keys(body).length > 0
-  if (!personChanged && masterBio === null) {
+  if (!personChanged && masterName === null && masterBio === null) {
     toast.info(t('user.screens.editProfile.toast.noChanges'))
     return
   }
 
   saving.value = true
+  let savingName = false
   let savingAbout = false
   try {
     if (personChanged) await authStore.updateProfile(body)
+    if (masterName !== null) {
+      savingName = true
+      const saved = await updateMasterDisplayName(masterName)
+      setMasterProfile(queryCache, () => saved)
+      savingName = false
+    }
     if (masterBio !== null) {
       savingAbout = true
       const saved = await updateMasterBio(masterBio)
@@ -872,6 +920,11 @@ async function onSave(): Promise<void> {
     if (error instanceof ApiResponseError && error.code === 'topic_unavailable') {
       void reloadRequestTopics()
       toast.error(t('user.screens.editProfile.toast.topicsOutdated'))
+      return
+    }
+    // What was typed is refused (a name past 100): said under the field.
+    if (savingName && error instanceof ApiResponseError && error.status === 422) {
+      nameRefusal.value = extractApiError(error, t('user.screens.editProfile.validationSummary'))
       return
     }
     // The person's fields may already be saved, so the About text is named.

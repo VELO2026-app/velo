@@ -47,9 +47,9 @@
     <template v-else>
       <ConsoleCard v-for="item in items" :key="item.user_id" data-testid="method-request">
         <header class="methods__head">
-          <VAvatar :name="nameOf(item)" :url="item.avatar_url ?? undefined" size="md" />
+          <VAvatar :name="item.display_name" :url="item.avatar_url ?? undefined" size="md" />
           <h2 class="methods__title">
-            {{ t('console.moderation.methodsAsk', { name: nameOf(item) }) }}
+            {{ t('console.moderation.methodsAsk', { name: item.display_name }) }}
           </h2>
           <span class="methods__when">{{ formatRelative(item.submitted_at) }}</span>
         </header>
@@ -180,7 +180,7 @@ import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
 import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import { useToast } from '@/composables/useToast'
-import { formatRelative, masterDisplayName } from '@/utils/adminHelpers'
+import { formatRelative } from '@/utils/adminHelpers'
 import {
   ensureTaxonomyKnown,
   methodDisplayLabel,
@@ -216,10 +216,6 @@ const { loadingMore, loadMore } = usePagedListFailures(requestsQuery, (e, nextPa
 
 function retry(): void {
   void requestsQuery.refetch()
-}
-
-function nameOf(item: AdminMethodChangeItem): string {
-  return item.display_name || masterDisplayName(item)
 }
 
 /** A proposed method the master does not have now: shown apart. */

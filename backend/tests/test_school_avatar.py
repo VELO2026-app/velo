@@ -124,7 +124,7 @@ async def _make_verified_master(
                     "status": "verified",
                     "can_create_schools": True,
                 },
-                "profile": {"bio": "m"},
+                "profile": {"display_name": "Test Master", "bio": "m"},
             },
         )
     )

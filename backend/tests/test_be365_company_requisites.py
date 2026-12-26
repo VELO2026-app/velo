@@ -67,7 +67,10 @@ async def _person(
     async with get_session_factory()() as s:
         (await s.get(User, uid)).role = role.value
         if profile is not None:
-            s.add(MasterProfile(user_id=uid, data={"account": {"status": profile}}))
+            s.add(MasterProfile(user_id=uid, data={
+                "account": {"status": profile},
+                "profile": {"display_name": "Test Master"},
+            }))
         await s.commit()
     return {"id": uid, "h": auth_headers(auth["session_token"])}
 

@@ -19,8 +19,8 @@
 # row and his profile -- deleting an account resets it and keeps the row
 # (users/service.py reset_user_to_onboarding), a revoked master keeps his
 # profile (admin/masters/service.py revoke_master); only the tools
-# scripts/seed.py and scripts/dev_admin_simulator.py delete them. The
-# methods are the profile's now.
+# scripts/seed.py and scripts/dev_admin_simulator.py delete them. Both the
+# name and the methods are the profile's now.
 #
 # ROWS by name, then master_id. A row's event_lines are its events
 # (BE-342) -- the very tuple its events count, so the two never part.
@@ -55,7 +55,7 @@ from app.modules.finance.accruals import (
 )
 from app.modules.finance.accruals_schemas import MasterMonthAccrual
 from app.modules.masters.models import MasterProfile
-from app.modules.users.helpers import display_name
+from app.modules.users.helpers import master_name_in
 from app.modules.users.models import User
 
 router = APIRouter(prefix="/finance/accruals")
@@ -77,14 +77,14 @@ async def _people(
         return {}
     rows = (
         await session.execute(
-            select(User.id, User.first_name, User.last_name, MasterProfile.data)
-            .join(MasterProfile, MasterProfile.user_id == User.id)
-            .where(User.id.in_(master_ids))
+            select(MasterProfile.user_id, MasterProfile.data).where(
+                MasterProfile.user_id.in_(master_ids)
+            )
         )
     ).all()
     return {
-        row.id: (
-            display_name(row.first_name, row.last_name),
+        row.user_id: (
+            master_name_in(row.data),
             list(row.data.get("profile", {}).get("methods", [])),
         )
         for row in rows

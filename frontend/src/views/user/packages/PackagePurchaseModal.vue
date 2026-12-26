@@ -25,7 +25,7 @@
     <dl class="package-buy__rows">
       <div class="package-buy__row">
         <dt>{{ t('user.screens.packages.buy.master') }}</dt>
-        <dd>{{ practice.master_name ?? t('booking.masterFallback') }}</dd>
+        <dd>{{ practice.master_name }}</dd>
       </div>
       <div class="package-buy__row">
         <dt>{{ t('user.screens.packages.buy.price') }}</dt>

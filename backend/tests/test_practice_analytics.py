@@ -102,7 +102,10 @@ async def _verified_master(
     db_session.add(
         MasterProfile(
             user_id=uid,
-            data={"account": {"status": "verified"}, "profile": {"bio": "m"}},
+            data={"account": {"status": "verified"}, "profile": {
+                "display_name": f"{first} Profile",
+                "bio": "m",
+            }},
         )
     )
     await db_session.commit()
@@ -505,7 +508,8 @@ async def test_an_empty_practice_and_a_nameless_attendee(
     assert body["attended"] == 0
     assert body["before"] == dict.fromkeys(ZONES, 0) == body["after"]
     assert body["pairs_total"] == 0 and body["reviews_total"] == 0
-    assert body["title"] == "Вечерняя практика" and body["master_name"] == "Leader"
+    assert body["title"] == "Вечерняя практика"
+    assert body["master_name"] == "Leader Profile"
 
     practice = await _practice(db_session, leader, None)
     person = await _user(client, _TID_STUDENTS[0], "X")

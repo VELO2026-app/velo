@@ -221,7 +221,7 @@ const props = defineProps<{
   threadId: string
   /** P-1 display block; null when the proxy could not resolve the user. */
   peer?: ChatPeer | null
-  /** Role-appropriate fallback when peer/name is absent (the master fallback
+  /** Role-appropriate fallback when the peer is absent (the master fallback
    *  i18n:user.screens.userChat.peerFallback for a student, the student
    *  fallback i18n:masterScreens.masterChat.peerFallback for a master); the
    *  support thread's wrapper passes the support title
@@ -250,7 +250,7 @@ const TRANSLATING_LEASE_MS = 2 * 60_000
 const authStore = useAuthStore()
 const myId = computed(() => authStore.user?.id ?? '')
 
-const peerTitle = computed(() => props.peer?.name || props.peerFallback)
+const peerTitle = computed(() => props.peer?.name ?? props.peerFallback)
 
 const loading = ref(true)
 const {

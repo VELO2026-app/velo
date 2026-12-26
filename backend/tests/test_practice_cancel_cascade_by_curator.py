@@ -101,7 +101,10 @@ async def _master(
     db_session.add(
         MasterProfile(
             user_id=user_id,
-            data={"account": {"status": "verified"}, "profile": {"bio": "m"}},
+            data={"account": {"status": "verified"}, "profile": {
+                "display_name": "Test Master",
+                "bio": "m",
+            }},
         )
     )
     await db_session.commit()

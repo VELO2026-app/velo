@@ -190,14 +190,8 @@ class SchoolTransferRef(BaseModel):
     row, that row after a PATCH, and the school page). Three flat triples of
     the same fields would drift the first time one of them gained a fourth.
 
-    to_display_name uses display_name(first_name, last_name) from
-    users/helpers.py, NOT the master-profile lookup _curator_display_name
-    uses. The tree holds two different naming rules and this is a deliberate
-    pick between them: the addressee here is a PERSON being offered
-    something, not a public master card, and the profile-based rule may
-    return None -- which would leave the confirm dialog reading "offer sent
-    to —". display_name always yields something, falling back to the
-    neutral «Участник».
+    to_display_name is the master's name (users/helpers.py, BE-127): a
+    school is offered to a master of it.
     """
 
     to_user_id: UUID
@@ -442,7 +436,7 @@ class SchoolCuratorRef(BaseModel):
     """
 
     user_id: UUID
-    display_name: str | None
+    display_name: str
     avatar_url: str | None
 
 
@@ -527,7 +521,7 @@ class SchoolMasterItem(BaseModel):
     """
 
     user_id: UUID
-    display_name: str | None
+    display_name: str
     avatar_url: str | None
     methods: list[str] = []
     experience_years: int | None
@@ -601,7 +595,7 @@ class SchoolInvitePreviewSchool(BaseModel):
     name: str
     description: str | None
     avatar_url: str | None = None
-    curator_name: str | None
+    curator_name: str
     masters_count: int
     students_count: int
 

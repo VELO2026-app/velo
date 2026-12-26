@@ -63,7 +63,7 @@
       >
         <template #cell-master="{ row }">
           <PersonCell
-            :name="masterDisplayName(row.master)"
+            :name="row.master.display_name"
             :url="row.master.avatar_url"
             :sub="accountLines(row.master.telegram_id, row.master.account_email)"
           />
@@ -161,7 +161,6 @@ import { screenQueryState } from '@/composables/queries/screenState'
 import { lastPageOf, useRouteListState } from '@/composables/console/useRouteListState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
-import { masterDisplayName } from '@/utils/adminHelpers'
 import { consoleHasPayments } from '@/utils/console/options'
 import MasterFilterBar from '@/components/console/filters/MasterFilterBar.vue'
 import { anyFilterSet, masterFiltersOf } from '@/components/console/filters/listFilters'

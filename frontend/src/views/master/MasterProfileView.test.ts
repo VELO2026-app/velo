@@ -232,7 +232,7 @@ describe('MasterProfileView', () => {
     })
   })
 
-  describe('display name fallback chain', () => {
+  describe('display name', () => {
     it('the loaded master profile display_name wins', async () => {
       vi.mocked(mastersApi.getMyMasterProfile).mockResolvedValue(
         profile({ display_name: 'Мастер Ирина' }),
@@ -245,24 +245,10 @@ describe('MasterProfileView', () => {
       expect(displayName()).toBe('Мастер Ирина')
     })
 
-    it('falls back to the auth user first_name while the profile has not landed', async () => {
+    it('says the role word while the profile has not landed, never the account name (BE-127)', async () => {
       vi.mocked(mastersApi.getMyMasterProfile).mockReturnValue(new Promise(() => {}))
       const authStore = useAuthStore()
       authStore.user = user({ first_name: 'Ирина-юзер' })
-      mount()
-      await flush()
-
-      expect(displayName()).toBe('Ирина-юзер')
-    })
-
-    it('falls back to the generic "Мастер" when neither is available', async () => {
-      // The final `?? t('masterScreens.masterProfile.masterWord')` fallback
-      // (.vue:135-137) only falls through on null/undefined --
-      // an empty-string first_name would NOT trigger it, so the fixture must
-      // remove the user entirely to reach the true fallback branch.
-      vi.mocked(mastersApi.getMyMasterProfile).mockReturnValue(new Promise(() => {}))
-      const authStore = useAuthStore()
-      authStore.user = null
       mount()
       await flush()
 

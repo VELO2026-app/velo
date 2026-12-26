@@ -13,6 +13,7 @@ from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field, StringConstraints
 
 from app.core.config import settings
+from app.core.text import PersonName
 from app.modules.masters.documents_schemas import AdminMasterDocumentResponse
 from app.modules.masters.schemas import (
     TOPICS_PER_SAVE,
@@ -124,17 +125,19 @@ class AdminMasterProfileUpdate(BaseModel):
       display_name / email / phone / bio / methods / experience_years /
       languages / gender / topic_ids
                                   -> MasterProfile.data.profile.*
-      first_name / last_name      -> User.* (the account name shown in admin lists)
+      first_name / last_name      -> User.* (the account name)
 
     bio is BioText, the one rule of «О себе» of the three writers (BE-391).
     topic_ids (BE-314) is the shown part of the master's topics, through the
     same rule as his own PATCH (topics/service.py resolve_topic_ids): the
     hidden ones he holds stay. gender (BE-393) is never null -- a null is a
     422; the admin fills it for the masters who came before the setting.
+    display_name and first_name (BE-127) are never null either: a master and
+    an account keep a name; last_name is cleared by null.
     """
 
     # -- data.profile.* (JSONB) --
-    display_name: str | None = Field(default=None, min_length=1, max_length=100)
+    display_name: PersonName = Field(default=None)
     email: EmailStr | None = Field(default=None)
     phone: str | None = Field(default=None, max_length=30)
     bio: BioText = None
@@ -154,8 +157,8 @@ class AdminMasterProfileUpdate(BaseModel):
     gender: Gender = Field(default=None)
 
     # -- User.* (account name, C1=C: both names editable) --
-    first_name: str | None = Field(default=None, min_length=1, max_length=100)
-    last_name: str | None = Field(default=None, min_length=1, max_length=100)
+    first_name: PersonName = Field(default=None)
+    last_name: PersonName | None = Field(default=None)
 
 
 # ---------------------------------------------------------------------------
@@ -249,7 +252,7 @@ class AdminMethodChangeItem(BaseModel):
     """
 
     user_id: UUID
-    display_name: str | None = None
+    display_name: str
     first_name: str | None = None
     last_name: str | None = None
     avatar_url: str | None = None

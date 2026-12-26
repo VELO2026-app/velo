@@ -110,7 +110,10 @@ async def _master(client: AsyncClient, db: AsyncSession) -> tuple[UUID, dict]:
     db.add(
         MasterProfile(
             user_id=user.id,
-            data={"account": {"status": "verified"}, "profile": {"bio": "m"}},
+            data={"account": {"status": "verified"}, "profile": {
+                "display_name": "Test Master",
+                "bio": "m",
+            }},
         )
     )
     await db.commit()
@@ -533,7 +536,10 @@ async def test_an_admin_who_is_the_master_is_audited_and_not_told(
     db_session.add(  # the master capability the role switch reads
         MasterProfile(
             user_id=admin_id,
-            data={"account": {"status": "verified"}, "profile": {"bio": "a"}},
+            data={"account": {"status": "verified"}, "profile": {
+                "display_name": "Test Master",
+                "bio": "a",
+            }},
         )
     )
     await db_session.commit()

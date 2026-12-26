@@ -102,7 +102,7 @@
           <div v-for="item in visibleAttended" :key="item.booking_id" class="roster__row">
             <IconCheck :size="24" class="roster__ic roster__ic--ok" />
             <div class="roster__who" :class="{ 'roster__who--lines': hasMoreLines(item) }">
-              <span class="roster__name">{{ displayName(item) }}</span>
+              <span class="roster__name">{{ item.user_display_name }}</span>
               <ClientEmail :email="item.email" />
               <ClientRequest :request="item.request" class="roster__request" />
             </div>
@@ -120,7 +120,7 @@
           <div v-for="item in visibleNoShow" :key="item.booking_id" class="roster__row">
             <IconClose :size="24" class="roster__ic roster__ic--no" />
             <div class="roster__who" :class="{ 'roster__who--lines': hasMoreLines(item) }">
-              <span class="roster__name">{{ displayName(item) }}</span>
+              <span class="roster__name">{{ item.user_display_name }}</span>
               <ClientEmail :email="item.email" />
               <ClientRequest :request="item.request" class="roster__request" />
             </div>
@@ -206,11 +206,6 @@ const hiddenAttended = computed((): number =>
 const hiddenNoShow = computed((): number =>
   noShowExpanded.value ? 0 : Math.max(0, noShowItems.value.length - COLLAPSE_THRESHOLD),
 )
-
-// -- Display helper --
-function displayName(item: AttendanceItemResponse): string {
-  return item.user_display_name || `#${item.user_id.slice(0, 8)}`
-}
 
 // An address or a request (FE-483) puts lines under the name: the row then takes air.
 function hasMoreLines(item: AttendanceItemResponse): boolean {

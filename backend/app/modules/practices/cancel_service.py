@@ -6,8 +6,7 @@
 # active bookings -- or the curator of its school (BE-21, BE-64), or an
 # admin on the admin's route (BE-398). This is the ONLY path to
 # Practice.status=cancelled (PATCH status=cancelled is intentionally
-# blocked in practices/service.py's _VALID_TRANSITIONS). Imports only
-# master_full_name from the core.
+# blocked in practices/service.py's _VALID_TRANSITIONS).
 # =============================================================================
 
 from datetime import UTC, datetime
@@ -34,9 +33,9 @@ from app.modules.practices.one_on_one_models import OneOnOneRequestStatus
 from app.modules.practices.service import (
     _manager_of_practice_or_404,
     _refuse_admin_own_practice,
-    master_full_name,
 )
 from app.modules.stream.meetings import meeting_is_off
+from app.modules.users.helpers import master_name_of
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -214,19 +213,12 @@ async def _cancel_one(
     )
 
     # Diary feed: fan out "master cancelled the practice" to the users who were
-    # booked (collected above, before the refund). occurred_at is now. Master
-    # name for the diary card: full "First Last" (MVP rule). Load the User
-    # directly rather than get_master_display_name (notification helper).
+    # booked (collected above, before the refund). occurred_at is now.
     from app.modules.diary.projections import project_practice_cancelled
-    master_user = await session.get(User, practice.master_id)
-    master_name = master_full_name(
-        master_user.first_name if master_user else None,
-        master_user.last_name if master_user else None,
-    )
     await project_practice_cancelled(
         session,
         practice=practice,
-        master_name=master_name,
+        master_name=await master_name_of(practice.master_id, session),
         user_ids=affected_user_ids,
         occurred_at=(
             occurred_at if occurred_at is not None else datetime.now(UTC)
@@ -355,6 +347,8 @@ async def _cancel_one(
                 "practice_id": str(practice.id),
                 "practice_title": practice.title,
             },
+            # The curator is a master (BE-127).
+            actor_name=await master_name_of(user.id, session),
         )
 
     # E21, BE-422: the practice's meeting goes with the practice, so a cancelled

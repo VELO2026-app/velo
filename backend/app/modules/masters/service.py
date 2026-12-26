@@ -58,7 +58,8 @@
 #   of them passes by.
 #
 # THE MASTER'S OWN WRITERS (BE-403): languages, payout details (set and
-#   clear), the method change-request, topics, gender, «О себе» -- each
+#   clear), the method change-request, topics, gender, «О себе», the name
+#   (BE-127) -- each
 #   takes its profile row FOR UPDATE, as the admin's writers do, and writes
 #   the copy of `data` read under that lock (_lock_own_profile). A copy read
 #   before the lock wrote an admin's edit over -- a revocation included:
@@ -102,6 +103,7 @@ from app.modules.masters.models import MasterProfile
 from app.modules.masters.schemas import MasterApplyRequest, MasterPublicResponse
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.topics.service import resolve_topic_ids, shown_topic_refs
+from app.modules.users.helpers import master_name_in
 from app.modules.users.models import User, UserRole
 from app.modules.users.service import lock_user_row
 
@@ -339,7 +341,10 @@ async def apply_for_master(
         )
         await submit_drafts(session, user.id)
         applied_at = existing.data["account"]["applied_at"]
-        await _emit_application_received(session, user, applied_at=applied_at)
+        await _emit_application_received(
+            session, user,
+            applicant=body.profile.display_name, applied_at=applied_at,
+        )
         await _emit_application_submitted(
             session, user.id, applied_at=applied_at,
         )
@@ -360,7 +365,10 @@ async def apply_for_master(
     await submit_drafts(session, user.id)
 
     applied_at = profile.data["account"]["applied_at"]
-    await _emit_application_received(session, user, applied_at=applied_at)
+    await _emit_application_received(
+        session, user,
+        applicant=body.profile.display_name, applied_at=applied_at,
+    )
     await _emit_application_submitted(session, user.id, applied_at=applied_at)
 
     logger.info(
@@ -372,13 +380,15 @@ async def apply_for_master(
 
 
 async def _emit_application_received(
-    session: AsyncSession, user: User, *, applied_at: str,
+    session: AsyncSession, user: User, *, applicant: str, applied_at: str,
 ) -> None:
     """Comms (T1, dictionary §2): master.application_received to
     group:admins -- a COMMUNICATION audience, so it goes as ONE emit
     and comms expands it over its synced contact book (C-boundary
     ID-4; the admins group is maintained by the T0 sync). Category-
     less (decision A): admins always hear about new applications.
+    `applicant` is the name of the application -- the one the admin finds
+    in his list of masters (BE-127).
 
     `applied_at` identifies the APPLICATION (account.applied_at, stamped
     fresh by _build_data): one profile row carries every reapplication
@@ -388,9 +398,6 @@ async def _emit_application_received(
         TARGET_GROUP_ADMINS,
         emit_notification,
     )
-    applicant = " ".join(
-        part for part in (user.first_name, user.last_name) if part
-    ) or "Пользователь"
     target_type, target_value = TARGET_GROUP_ADMINS
     await emit_notification(
         session,
@@ -624,64 +631,6 @@ async def get_master_profile(
     return result.scalar_one_or_none()
 
 
-async def get_master_display_name(
-    master_id: UUID,
-    session: AsyncSession,
-) -> str:
-    """Get master's display name for notification templates.
-
-    NEW-01: Extracted from reminders.py to shared location.
-    Used by reminders, waitlist notifications, and any future
-    module that needs a human-readable master name.
-
-    Lookup order:
-      1. MasterProfile.data.profile.display_name
-      2. User.first_name
-      3. Fallback: "Master"
-    """
-    return await find_master_display_name(master_id, session) or "Master"
-
-
-async def find_master_display_name(
-    master_id: UUID,
-    session: AsyncSession,
-) -> str | None:
-    """The first two steps of get_master_display_name; None for a master who
-    gave no name -- where a word in its place would be wrong (BE-405: the
-    public page says "master" on no instance)."""
-    profile = await session.get(MasterProfile, master_id)
-    if profile:
-        display_name = (
-            profile.data.get("profile", {}).get("display_name")
-        )
-        if display_name:
-            return display_name
-
-    user = await session.get(User, master_id)
-    return user.first_name or None if user else None
-
-
-async def get_master_full_name(
-    master_id: UUID,
-    session: AsyncSession,
-) -> str:
-    """Get master's "First Last" name from Telegram profile data (W7 fix).
-
-    Mirrors practices/service.master_full_name's convention exactly
-    (Telegram first_name + last_name, ignoring MasterProfile.display_name),
-    so the same practice shows the same master name in the diary feed as
-    it does on practice cards. Previously the diary feed used
-    get_master_display_name (which prefers MasterProfile.display_name) --
-    the two disagreed whenever a master had set a custom display name.
-    """
-    user = await session.get(User, master_id)
-    if user is None:
-        return "Мастер"
-
-    parts = [p for p in (user.first_name, user.last_name) if p]
-    return " ".join(parts) if parts else "Мастер"
-
-
 async def is_master_verified(
     master_id: UUID,
     session: AsyncSession,
@@ -748,12 +697,12 @@ async def get_public_master_profile(
 
     avatar_url is User.avatar_url (synced from Telegram photo_url on login);
     None when the master has no Telegram photo. The MasterProfile is joined
-    via its user_id PK to the users row to read first_name fallback + avatar.
+    via its user_id PK to the users row to read the avatar.
     """
     # Load the profile + owning user in one outer-joined row. MasterProfile
-    # PK is user_id (see get_master_display_name), so we match on it.
+    # PK is user_id, so we match on it.
     stmt = (
-        select(MasterProfile, User.first_name, User.avatar_url)
+        select(MasterProfile, User.avatar_url)
         .join(User, MasterProfile.user_id == User.id)
         .where(MasterProfile.user_id == user_id)
     )
@@ -763,7 +712,7 @@ async def get_public_master_profile(
     if row is None:
         raise NotFoundError("Master not found")
 
-    profile, first_name, avatar_url = row
+    profile, avatar_url = row
 
     account = profile.data.get("account", {})
     if account.get("status") != _PUBLIC_MASTER_STATUS:
@@ -816,10 +765,6 @@ async def get_public_master_profile(
         await session.execute(reviews_count_stmt)
     ).scalar_one()
 
-    # display_name falls back to User.first_name when the profile field is
-    # empty (mirrors get_master_display_name lookup order).
-    display_name = prof.get("display_name") or first_name
-
     # BE-314: only the shown topics, in the list's order. BE-393 + ruling
     # 78: the gender only where the instance shows it -- the catalog's facet
     # answers by the same setting (practices/listing_service.py).
@@ -828,7 +773,7 @@ async def get_public_master_profile(
     return MasterPublicResponse(
         user_id=profile.user_id,
         status=account.get("status", _PUBLIC_MASTER_STATUS),
-        display_name=display_name,
+        display_name=master_name_in(profile.data),
         bio=prof.get("bio"),
         bio_translated=await shown_translation(
             session,
@@ -966,6 +911,19 @@ async def update_master_gender(
     profile = await _lock_own_profile(session, user_id)
     _write_profile_key(profile, "gender", gender)
     logger.info("master_gender_updated", user_id=str(user_id))
+    return profile
+
+
+async def update_master_display_name(
+    user_id: UUID, display_name: str, session: AsyncSession,
+) -> MasterProfile:
+    """Set the name of the master's profile (no moderation) -- his name
+    wherever he is a master (users/helpers.py). The account's name is another
+    field and stays. A notification already scheduled keeps the name it was
+    made with. Caller flushes."""
+    profile = await _lock_own_profile(session, user_id)
+    _write_profile_key(profile, "display_name", display_name)
+    logger.info("master_display_name_updated", user_id=str(user_id))
     return profile
 
 

@@ -142,12 +142,11 @@ async def _names_in_use(
         .join(MeetingParticipant, MeetingParticipant.user_id == User.id)
         .where(MeetingParticipant.meeting_id == row.id)
     )
-    names += [
-        " ".join(names_of(user, is_host=role == ParticipantRole.HOST.value))
-        for user, role in registered.all()
-    ]
+    for user, role in registered.all():
+        is_host = role == ParticipantRole.HOST.value
+        names.append(" ".join(await names_of(user, is_host=is_host, session=session)))
     master = await session.get(User, practice.master_id)
-    names.append(" ".join(names_of(master, is_host=True)))
+    names.append(" ".join(await names_of(master, is_host=True, session=session)))
     return names
 
 

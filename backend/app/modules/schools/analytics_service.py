@@ -81,7 +81,7 @@ from app.modules.schools.models import (
     SchoolMemberKind,
 )
 from app.modules.schools.service import _get_school_or_404
-from app.modules.users.helpers import display_name
+from app.modules.users.helpers import master_name_sql
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -225,11 +225,10 @@ async def _feedback_and_top(
         await session.execute(
             select(
                 Practice,
-                User,
+                master_name_sql(Practice.master_id),
                 func.coalesce(checkin_counts.c.checkins, 0),
                 func.coalesce(feedback_counts.c.reviews, 0),
             )
-            .join(User, Practice.master_id == User.id)
             .outerjoin(checkin_counts, checkin_counts.c.practice_id == Practice.id)
             .outerjoin(feedback_counts, feedback_counts.c.practice_id == Practice.id)
             .where(*school_completed)
@@ -258,12 +257,12 @@ async def _feedback_and_top(
             {
                 "practice_id": practice.id,
                 "title": practice.title,
-                "master_name": display_name(master.first_name, master.last_name),
+                "master_name": name,
                 "scheduled_at": practice.scheduled_at,
                 "checkins_count": checkins,
                 "reviews_count": reviews,
             }
-            for practice, master, checkins, reviews in top_rows
+            for practice, name, checkins, reviews in top_rows
         ],
     }
 
@@ -383,7 +382,7 @@ async def _engagement(
     #    with the same predicates the totals use.
     practice_rows = (
         await session.execute(
-            select(Practice, User)
+            select(Practice, User, master_name_sql(Practice.master_id))
             .join(User, Practice.master_id == User.id)
             .where(*period_practices)
             .order_by(Practice.scheduled_at.desc())
@@ -391,7 +390,7 @@ async def _engagement(
     ).all()
     conducted: list[dict] = []
     if practice_rows:
-        practice_ids = [practice.id for practice, _master in practice_rows]
+        practice_ids = [practice.id for practice, _master, _name in practice_rows]
         attendee_counts = dict(
             (
                 await session.execute(
@@ -434,14 +433,14 @@ async def _engagement(
             practice_id: zone_counts(rows)
             for practice_id, rows in rows_by_practice.items()
         }
-        for practice, master in practice_rows:
+        for practice, master, name in practice_rows:
             conducted.append(
                 {
                     "practice_id": practice.id,
                     "title": practice.title,
                     # Icon facet, schema-on-read JSONB (data.taxonomy.direction).
                     "direction": (practice.data or {}).get("taxonomy", {}).get("direction"),
-                    "master_name": display_name(master.first_name, master.last_name),
+                    "master_name": name,
                     "master_avatar_url": master.avatar_url,
                     "scheduled_at": practice.scheduled_at,
                     "timezone": practice.timezone,

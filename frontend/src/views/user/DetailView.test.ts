@@ -98,12 +98,8 @@
 //    message, so the backend's own words reach the DOM. Asserted as propagation,
 //    with the screen's own constant title asserted alongside so neither is
 //    mistaken for proof of the other.
-//  - The two DIVERGENT master fallbacks, asserted together in one test because
-//    they are one screen's answer to one missing field: contextLine says
-//    the instrumental fallback (i18n:shared.form.hostFallback, .vue:180) and
-//    PracticeListCard's own masterName says the nominative fallback
-//    (i18n:booking.masterFallback, PracticeListCard.vue:133). Both correct,
-//    both live, neither a typo.
+//  - The master's name in both places of the screen -- contextLine and
+//    PracticeListCard's own master row -- asserted together in one test.
 //
 // TRAPS ABSENT (proved by grep, so the next reader does not cargo-cult setup):
 //  - NO TELEPORT ANYWHERE in this screen's chain -> no SC-13/13b/13c and NO
@@ -115,12 +111,7 @@
 //    does not bite. Nor the SC-14b sibling-section variant: one section, one
 //    loader, one error string, no tab strip.
 //  - NO SC-19. This screen passes no slot to any shared shell -- it is a flat
-//    template that owns its own `v-if="practice"` (.vue:55). The one nesting that
-//    COULD hide a fallback was checked anyway: PracticeListCard's master row is a
-//    `<slot name="subtitle">` whose fallback (PracticeListCard.vue:47-56) this
-//    screen does not override, and it sits inside no v-if of the card's own -- so
-//    the nominative master fallback (i18n:booking.masterFallback) really is
-//    reachable, and the test below reaches it.
+//    template that owns its own `v-if="practice"` (.vue:55).
 //  - NO MONEY, no formatMoney in this screen or any child -> the ru U+00A0 trap
 //    (velo-idiom §11) cannot bite, so there is deliberately NO norm() helper. The
 //    Intl strings asserted here were CODEPOINT-SCANNED on this ICU build rather
@@ -706,27 +697,23 @@ describe('DetailView', () => {
       )
     })
 
-    it('a nameless master degrades to TWO DIFFERENT words -- «Мастером» in the line, «Мастер» on the card', async () => {
-      // Not a typo on either side, and asserted together because they are one
-      // screen's answer to one missing field. contextLine builds a Russian
-      // instrumental-case phrase with the host fallback
-      // (i18n:shared.form.hostFallback at .vue:180), while
-      // PracticeListCard's own masterName fallback is the nominative
-      // (i18n:booking.masterFallback, PracticeListCard.vue:133). Assert one
-      // alone and the next editor "fixes" the mismatch by making them agree,
-      // breaking the grammar of whichever side they align to.
+    it('the line and the card name the master alike', async () => {
+      // A practice always has a master's name (BE-127). This test used to pin
+      // the two fallback words of a practice without one, one in the line and
+      // one on the card; both are gone with that state.
       vi.mocked(diaryApi.getCheckin).mockResolvedValue(checkin({ practice_id: 'p7' }))
       vi.mocked(practicesApi.getPractice).mockResolvedValue(
-        practice({ id: 'p7', title: 'Утренняя йога', master_name: null }),
+        practice({ id: 'p7', title: 'Утренняя йога', master_name: 'Анна Соколова' }),
       )
       mount()
       await flush()
 
       expect(bodyEl().querySelector('.detail__context')?.textContent).toBe(
-        'Перед практикой: Утренняя йога с Мастером',
+        'Перед практикой: Утренняя йога с Анна Соколова',
       )
-      expect(bodyEl().querySelector('.practice-list-card__master-name')?.textContent).toBe('Мастер')
-      expect(text()).not.toContain('null')
+      expect(bodyEl().querySelector('.practice-list-card__master-name')?.textContent).toBe(
+        'Анна Соколова',
+      )
     })
 
     it('a FAILED practice fetch degrades to the bare row -- the entry still renders', async () => {

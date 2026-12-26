@@ -1000,20 +1000,6 @@ describe('MasterPracticeDetailView', () => {
       expect(who?.lastElementChild).toBe(blocks[0])
     })
 
-    it('falls back to a short user id when the participant has no name', async () => {
-      // displayName (.vue:429-431). A blank row would be a participant the
-      // master cannot identify at the door.
-      vi.mocked(practicesApi.getAttendance).mockResolvedValue(
-        attendance({
-          items: [rosterItem(1, { user_display_name: null, user_id: 'abcdef1234567890' })],
-        }),
-      )
-      mount()
-      await flush()
-
-      expect(text()).toContain('#abcdef12')
-    })
-
     it('the section is HIDDEN entirely when nobody is enrolled', async () => {
       vi.mocked(practicesApi.getAttendance).mockResolvedValue(attendance({ total: 0, items: [] }))
       mount()

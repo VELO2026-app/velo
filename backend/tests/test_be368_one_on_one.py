@@ -120,7 +120,10 @@ async def _person(
                     user_id=uid,
                     data={
                         "account": {"status": "verified"},
-                        "profile": {"bio": "m", "methods": ["yoga"]},
+                        "profile": {
+                            "display_name": f"{name} Profile",
+                            "bio": "m", "methods": ["yoga"],
+                        },
                     },
                 )
             )
@@ -418,7 +421,9 @@ async def test_path_one_names_a_student_who_is_told_at_the_publication(
     action = notice.payload["action_data"]
     assert action["action"] == "open_practice"
     assert action["params"] == {"practice_id": data["id"]}
-    assert (action["master_name"], action["practice_title"]) == ("Maria", "Just us")
+    assert (action["master_name"], action["practice_title"]) == (
+        "Maria Profile", "Just us",
+    )
     assert action["scheduled_at"]
     # The master sees whom it is for; the addressee reads it as his.
     master_view = (
@@ -934,7 +939,7 @@ async def test_the_master_declines_and_the_money_comes_back(
     action = notice.payload["action_data"]
     assert (action["action"], action["master_name"], action["practice_title"]) == (
         "open_wallet",
-        "Maria",
+        "Maria Profile",
         "Just us",
     )
     # He has lost the practice; the master issues a new link.
@@ -1019,7 +1024,9 @@ async def test_the_start_expires_an_undecided_request(
     [notice] = await _notices(w.holder, EXPIRED)
     action = notice.payload["action_data"]
     assert (action["action"], action["params"]) == ("open_wallet", {})
-    assert (action["master_name"], action["practice_title"]) == ("Maria", "Just us")
+    assert (action["master_name"], action["practice_title"]) == (
+        "Maria Profile", "Just us",
+    )
 
 
 async def test_the_end_of_a_request_leads_to_the_wallet_with_nothing_held(

@@ -79,14 +79,11 @@ class CreateCompanyPromoRequest(BaseModel):
 class AdminPromoResponse(PromoResponse):
     """PromoResponse + the owning master's name, for the admin all-promos view.
 
-    Company promos (master_id=None) leave both name fields None. Raw
-    first_name/last_name parts, not a pre-joined display string -- mirrors
-    AdminMasterListItem, formatted client-side via the same
-    masterDisplayName() helper so name formatting lives in one place.
+    master_name -- the masters' one rule (users/helpers.py); null for a
+    company promo, which has no master.
     """
 
-    master_first_name: str | None = None
-    master_last_name: str | None = None
+    master_name: str | None
 
 
 class AdminPaginatedPromosResponse(BaseModel):

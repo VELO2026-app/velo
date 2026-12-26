@@ -100,7 +100,7 @@ async def _make_verified_master(
                     "status": "verified",
                     "can_create_schools": True,
                 },
-                "profile": {"bio": "m"},
+                "profile": {"display_name": f"{first_name} Profile", "bio": "m"},
             },
         )
     )
@@ -320,7 +320,7 @@ async def test_the_list_carries_the_curator_and_both_counters(
     assert row["name"] == "Школа дыхания"
     assert row["curator"] == {
         "user_id": curator["user"]["id"],
-        "display_name": "Анна Петрова",
+        "display_name": "Анна Profile",
         "telegram_username": "testuser",
     }
     assert row["masters_count"] == 1

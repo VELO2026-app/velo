@@ -53,7 +53,6 @@
       "total": "Итого",
       "date": "Дата"
     },
-    "masterFallback": "Мастер",
     "promoPlaceholder": "Промокод",
     "discount": "Скидка {n}%",
     "insufficientBalance": "Недостаточно средств. Ваш баланс: {balance}",

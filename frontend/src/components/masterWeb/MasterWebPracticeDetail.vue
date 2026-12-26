@@ -429,7 +429,7 @@ const members = computed((): readonly AttendanceItemResponse[] => props.attendan
 const rows = computed(() =>
   members.value.map((item) => ({
     id: item.booking_id,
-    name: item.user_display_name || `#${item.user_id.slice(0, 8)}`,
+    name: item.user_display_name,
     avatarUrl: item.user_avatar_url,
     email: item.email,
     request: item.request,

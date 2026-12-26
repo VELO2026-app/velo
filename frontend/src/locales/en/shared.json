@@ -65,7 +65,6 @@
       "removeFailed": "Failed to remove from the group",
       "moodEmpty": "No marks yet",
       "moodOf": "{n} of {total}",
-      "masterFallback": "Master",
       "temporarilyHidden": "Temporarily hidden"
     },
     "discardChanges": {
@@ -84,10 +83,13 @@
     "limit": "You can choose up to 20 approaches."
   },
   "masterCard": {
+    "masterName": {
+      "label": "First and last name",
+      "required": "Please enter your first and last name"
+    },
     "profileUnavailable": "The master's profile is unavailable"
   },
   "admin": {
-    "fallbackUserName": "User",
     "masterStatus": {
       "pending": "Pending",
       "verified": "Verified",

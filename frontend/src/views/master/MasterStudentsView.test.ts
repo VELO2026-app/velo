@@ -8,10 +8,9 @@
 //
 //   PATTERN B (local-ref): state is `const students/loading/error = ref(...)`
 //   in the component, fed by a direct getStudents() call in onMounted
-//   (MasterStudentsView.vue:125-141). There is no store, so NO pinia is needed
-//   at all -- the seam is @/api/masters, the module the screen itself imports.
-//   The one store mock is for the invite on top (StudentInvite), which reads
-//   the master's name from the auth store.
+//   (MasterStudentsView.vue:125-141). There is no store -- the seam is @/api/masters, the module the screen itself imports.
+//   The query cache is for the invite on top (StudentInvite), which reads the
+//   master's name from the master profile.
 //
 // Honest scope note on the error rung: MasterStudentsView.vue:135-137 does
 // `catch { error.value = t('common.tryAgain') }` -- the backend's own message is
@@ -26,8 +25,11 @@
 import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
+import { createPinia } from 'pinia'
+import { PiniaColada } from '@pinia/colada'
 import MasterStudentsView from '@/views/master/MasterStudentsView.vue'
 import * as mastersApi from '@/api/masters'
+import { coladaOptions } from '@/composables/queries/setup'
 import type { StudentListItem } from '@/api/types'
 
 vi.mock('@/api/masters')
@@ -43,8 +45,6 @@ vi.mock('@/components/shared/SendMessageModal.vue', async () => {
     }),
   }
 })
-
-vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: null }) }))
 
 const push = vi.fn()
 vi.mock('vue-router', () => ({
@@ -72,7 +72,10 @@ let host: HTMLElement | null = null
 function mount(): HTMLElement {
   host = document.createElement('div')
   document.body.appendChild(host)
-  app = createApp(MasterStudentsView).use(createTestI18n())
+  app = createApp(MasterStudentsView)
+    .use(createPinia())
+    .use(PiniaColada, coladaOptions)
+    .use(createTestI18n())
   app.mount(host)
   return host
 }
@@ -95,6 +98,7 @@ function rows(): HTMLElement[] {
 
 beforeEach(() => {
   vi.mocked(mastersApi.getStudents).mockReset().mockResolvedValue(page([]))
+  vi.mocked(mastersApi.getMyMasterProfile).mockReturnValue(new Promise(() => {}))
   push.mockReset()
 })
 

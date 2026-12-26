@@ -202,6 +202,18 @@ export function updateMasterBio(bio: string): Promise<MasterProfileResponse> {
 }
 
 /**
+ * Set the master's name -- the one his practices, notifications and students'
+ * chats carry (BE-127, no moderation). The server cuts the edges and refuses
+ * an empty one. Returns the refreshed profile. The account's name
+ * (`PATCH /users/me`) is another field.
+ */
+export function updateMasterDisplayName(displayName: string): Promise<MasterProfileResponse> {
+  return api.patch<MasterProfileResponse>('/api/v1/masters/me/display-name', {
+    display_name: displayName,
+  })
+}
+
+/**
  * Set the master's gender (BE-393, freely editable — no moderation). There is
  * no clearing it. Returns the refreshed profile.
  */

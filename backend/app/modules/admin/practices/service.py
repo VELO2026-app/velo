@@ -108,7 +108,7 @@ from app.modules.practices.service_kinds import check_service_kind_change
 from app.modules.stream import connected
 from app.modules.stream.models import MeetingPresence, PracticeMeeting
 from app.modules.stream.places import running_now
-from app.modules.users.helpers import display_name, telegram_username
+from app.modules.users.helpers import display_name, master_name_in, telegram_username
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -152,12 +152,6 @@ def _list_status(practice: Practice, now: datetime) -> str:
     if practice.status == PracticeStatus.DRAFT.value:
         return PracticeStatus.DRAFT.value
     return _temporal_status(practice.scheduled_at, now)
-
-
-def _master_name(profile: MasterProfile, user: User) -> str:
-    """Master display name: profile display_name -> first_name -> fallback."""
-    display = profile.data.get("profile", {}).get("display_name")
-    return display or user.first_name or "Мастер"
 
 
 def _master_verified(profile: MasterProfile) -> bool:
@@ -287,9 +281,8 @@ async def list_admin_practices(
 
     rows = (
         await session.execute(
-            select(Practice, MasterProfile, User)
+            select(Practice, MasterProfile)
             .join(MasterProfile, Practice.master_id == MasterProfile.user_id)
-            .join(User, MasterProfile.user_id == User.id)
             .where(*conditions)
             .order_by(*order)
             .limit(limit)
@@ -297,7 +290,7 @@ async def list_admin_practices(
         )
     ).all()
 
-    page_ids = [practice.id for practice, _profile, _user in rows]
+    page_ids = [practice.id for practice, _profile in rows]
     booked_map: dict[UUID, int] = {}
     if page_ids:
         booked_rows = (
@@ -317,7 +310,7 @@ async def list_admin_practices(
             id=practice.id,
             title=practice.title,
             direction=practice.direction,
-            master_name=_master_name(profile, user),
+            master_name=master_name_in(profile.data),
             master_verified=_master_verified(profile),
             scheduled_at=practice.scheduled_at,
             duration_minutes=practice.duration_minutes,
@@ -330,7 +323,7 @@ async def list_admin_practices(
             price_cents=practice.price_cents,
             currency=settings.currency,
         )
-        for practice, profile, user in rows
+        for practice, profile in rows
     ]
 
     return PaginatedAdminPracticesResponse(
@@ -362,16 +355,15 @@ async def get_admin_practice_detail(
 
     row = (
         await session.execute(
-            select(Practice, MasterProfile, User)
+            select(Practice, MasterProfile)
             .join(MasterProfile, Practice.master_id == MasterProfile.user_id)
-            .join(User, MasterProfile.user_id == User.id)
             .where(Practice.id == practice_id)
         )
     ).one_or_none()
 
     if row is None:
         raise NotFoundError("Practice not found")
-    practice, profile, user = row
+    practice, profile = row
     if practice.status == PracticeStatus.DELETED.value:
         raise NotFoundError("Practice not found")
 
@@ -455,7 +447,7 @@ async def get_admin_practice_detail(
         title=practice.title,
         direction=practice.direction,
         service_kind=practice.service_kind,
-        master_name=_master_name(profile, user),
+        master_name=master_name_in(profile.data),
         master_verified=_master_verified(profile),
         scheduled_at=practice.scheduled_at,
         duration_minutes=practice.duration_minutes,

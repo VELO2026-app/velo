@@ -263,6 +263,7 @@ export interface AdminMasterDetail {
   id: string
   telegram_id?: number | null
   account_email?: string | null
+  display_name: string
   first_name?: string | null
   last_name?: string | null
   avatar_url?: string | null
@@ -280,7 +281,6 @@ export interface AdminMasterDetail {
   school_names: string[]
   experience_years?: number
   bio?: string | null
-  display_name?: string | null
   email?: string | null
   languages?: string[]
   documents: AdminMasterDocumentResponse[]
@@ -325,11 +325,12 @@ export interface AdminMasterInvitesPage {
   offset: number
 }
 
-/** Single item in admin masters list -- user data + master status. CR-01: role narrowed from str to UserRole for type safety. R8: rich-card fields, additive over the F8-fix shape. - methods: read straight off the already-joined MasterProfile.data.profile (zero extra cost -- see list_masters). - practices_count / students_count: real all-time aggregates, computed in ONE batched query each over the page's master_ids (no N+1, mirrors practices/enrichment_service.py attendance_counts_for_practices). None only if a master somehow falls outside the batch (should not happen; honest stub -- FE shows "-"). - available_cents: MasterProfile.available_cents, a plain column already loaded by the list_masters join -- zero extra cost. P4/GT-9: - schools_count: how many schools this master OWNS, in the same batched shape as the two counts above. Counts ACTIVE AND FROZEN alike: revoking a master's verification does not dissolve their schools, and an admin looking at the person needs to see what is still attached to them. Same None semantics as its neighbours -- null only if a master somehow falls outside the batch, which should not happen; the FE shows "-". GT-15: - can_create_schools: whether the admin has granted this master the right to FOUND schools. Read off the profile row the list already joined -- zero extra cost, like methods and available_cents. ITS NONE-SEMANTICS DELIBERATELY DIFFER FROM ITS NEIGHBOURS above, which is why this says so out loud. Those are `int | None` because a count can genuinely be unknown: null means "this master fell outside the batch". A right cannot be unknown here -- the profile is in hand on every row -- so this is a plain bool defaulting to false, and false always means "no right", never "could not tell". A `| None` would invent a third state that the data cannot produce, and the FE would need a "-" branch that never renders. Distinct from schools_count next to it: the count says what this master already owns (schools survive both a revoked right and a revoked verification), the flag says what they may found next. A master with three schools and no flag is a normal state. BE-254 -- what the search finds a master by, and his schools: - telegram_username: bare, without "@" (users/helpers.py). - phone: the one of his application (data.profile.phone), the same the card shows -- not the account's own (users.credentials.phone). - school_names: every school he teaches in or runs, active and frozen, companies too -- his own first, then by name. A list and not one name: a master may be in several. */
+/** Single item in admin masters list -- user data + master status. CR-01: role narrowed from str to UserRole for type safety. R8: rich-card fields, additive over the F8-fix shape. - methods: read straight off the already-joined MasterProfile.data.profile (zero extra cost -- see list_masters). - practices_count / students_count: real all-time aggregates, computed in ONE batched query each over the page's master_ids (no N+1, mirrors practices/enrichment_service.py attendance_counts_for_practices). None only if a master somehow falls outside the batch (should not happen; honest stub -- FE shows "-"). - available_cents: MasterProfile.available_cents, a plain column already loaded by the list_masters join -- zero extra cost. P4/GT-9: - schools_count: how many schools this master OWNS, in the same batched shape as the two counts above. Counts ACTIVE AND FROZEN alike: revoking a master's verification does not dissolve their schools, and an admin looking at the person needs to see what is still attached to them. Same None semantics as its neighbours -- null only if a master somehow falls outside the batch, which should not happen; the FE shows "-". GT-15: - can_create_schools: whether the admin has granted this master the right to FOUND schools. Read off the profile row the list already joined -- zero extra cost, like methods and available_cents. ITS NONE-SEMANTICS DELIBERATELY DIFFER FROM ITS NEIGHBOURS above, which is why this says so out loud. Those are `int | None` because a count can genuinely be unknown: null means "this master fell outside the batch". A right cannot be unknown here -- the profile is in hand on every row -- so this is a plain bool defaulting to false, and false always means "no right", never "could not tell". A `| None` would invent a third state that the data cannot produce, and the FE would need a "-" branch that never renders. Distinct from schools_count next to it: the count says what this master already owns (schools survive both a revoked right and a revoked verification), the flag says what they may found next. A master with three schools and no flag is a normal state. BE-127 -- both names: display_name is the master's, of his profile, the one the masters' lists and cards show him by; first_name / last_name are the account's, his name as a participant. BE-254 -- what the search finds a master by, and his schools: - telegram_username: bare, without "@" (users/helpers.py). - phone: the one of his application (data.profile.phone), the same the card shows -- not the account's own (users.credentials.phone). - school_names: every school he teaches in or runs, active and frozen, companies too -- his own first, then by name. A list and not one name: a master may be in several. */
 export interface AdminMasterListItem {
   id: string
   telegram_id?: number | null
   account_email?: string | null
+  display_name: string
   first_name?: string | null
   last_name?: string | null
   avatar_url?: string | null
@@ -347,9 +348,9 @@ export interface AdminMasterListItem {
   school_names: string[]
 }
 
-/** PATCH /admin/masters/{user_id}/profile -- partial admin edit of EVERY master-authored field (batch H). ALL fields optional; only the keys the client actually SENDS are applied (the service reads model_dump(exclude_unset=True)), so a partial PATCH never clobbers an unsent sibling. Constraints are reused from the apply form (MasterApplyProfile / MasterApplyExperience, masters/schemas.py:49-70) and users/me (UserUpdate first/last, users/schemas.py:577-578) so admin-edit validation can never drift from what the master could originally submit. Field homes: display_name / email / phone / bio / methods / experience_years / languages / gender / topic_ids -> MasterProfile.data.profile.* first_name / last_name -> User.* (the account name shown in admin lists) bio is BioText, the one rule of «О себе» of the three writers (BE-391). topic_ids (BE-314) is the shown part of the master's topics, through the same rule as his own PATCH (topics/service.py resolve_topic_ids): the hidden ones he holds stay. gender (BE-393) is never null -- a null is a 422; the admin fills it for the masters who came before the setting. */
+/** PATCH /admin/masters/{user_id}/profile -- partial admin edit of EVERY master-authored field (batch H). ALL fields optional; only the keys the client actually SENDS are applied (the service reads model_dump(exclude_unset=True)), so a partial PATCH never clobbers an unsent sibling. Constraints are reused from the apply form (MasterApplyProfile / MasterApplyExperience, masters/schemas.py:49-70) and users/me (UserUpdate first/last, users/schemas.py:577-578) so admin-edit validation can never drift from what the master could originally submit. Field homes: display_name / email / phone / bio / methods / experience_years / languages / gender / topic_ids -> MasterProfile.data.profile.* first_name / last_name -> User.* (the account name) bio is BioText, the one rule of «О себе» of the three writers (BE-391). topic_ids (BE-314) is the shown part of the master's topics, through the same rule as his own PATCH (topics/service.py resolve_topic_ids): the hidden ones he holds stay. gender (BE-393) is never null -- a null is a 422; the admin fills it for the masters who came before the setting. display_name and first_name (BE-127) are never null either: a master and an account keep a name; last_name is cleared by null. */
 export interface AdminMasterProfileUpdate {
-  display_name?: string | null
+  display_name?: string
   email?: string | null
   phone?: string | null
   bio?: string | null
@@ -358,14 +359,14 @@ export interface AdminMasterProfileUpdate {
   languages?: string[]
   topic_ids?: string[]
   gender?: 'female' | 'male'
-  first_name?: string | null
+  first_name?: string
   last_name?: string | null
 }
 
 /** One pending method change-request in the admin moderation list. Carries the master's identity + the current vs proposed flat method sets so the admin can decide without a second fetch. */
 export interface AdminMethodChangeItem {
   user_id: string
-  display_name?: string | null
+  display_name: string
   first_name?: string | null
   last_name?: string | null
   avatar_url?: string | null
@@ -463,7 +464,7 @@ export interface AdminPracticeMeeting {
   last_sync_error: string | null
 }
 
-/** PromoResponse + the owning master's name, for the admin all-promos view. Company promos (master_id=None) leave both name fields None. Raw first_name/last_name parts, not a pre-joined display string -- mirrors AdminMasterListItem, formatted client-side via the same masterDisplayName() helper so name formatting lives in one place. */
+/** PromoResponse + the owning master's name, for the admin all-promos view. master_name -- the masters' one rule (users/helpers.py); null for a company promo, which has no master. */
 export interface AdminPromoResponse {
   id: string
   code: string
@@ -479,15 +480,14 @@ export interface AdminPromoResponse {
   is_active: boolean
   created_at: string
   updated_at: string | null
-  master_first_name?: string | null
-  master_last_name?: string | null
+  master_name: string | null
 }
 
 export interface AdminReplyIn {
   body: string
 }
 
-/** A report with the names of its two sides (BE-258): the user's own answer does not carry them. reporter_name -- who complained ("Участник" for a person without a name). target_name -- a user by the same rule, a master by the masters' one (practices/service.py master_full_name), a practice by its title, a deleted draft's too; null -- the target is gone from the database. */
+/** A report with the names of its two sides (BE-258): the user's own answer does not carry them. reporter_name -- who complained ("Участник" for a person without a name). target_name -- a user by the same rule, a master by the masters' one (users/helpers.py), a practice by its title, a deleted draft's too; null -- the target is gone from the database. */
 export interface AdminReportResponse {
   id: string
   reporter_id: string
@@ -736,7 +736,7 @@ export interface AdminUserListItem {
   telegram_username: string | null
 }
 
-/** Single withdrawal record for admin view. master_name (BE-226) -- the masters' one rule (practices/service.py master_full_name): "First Last", "Мастер" for a person without a name; a revoked master keeps his. */
+/** Single withdrawal record for admin view. master_name (BE-226) -- the masters' one rule (users/helpers.py); a revoked master keeps his. */
 export interface AdminWithdrawalResponse {
   id: string
   user_id: string
@@ -808,7 +808,7 @@ export interface AttendanceItemResponse {
   status: BookingStatus
   joined_at: string | null
   left_at: string | null
-  user_display_name: string | null
+  user_display_name: string
   user_avatar_url: string | null
   checkin: AttendanceCheckinResponse | null
   email: string | null
@@ -1691,6 +1691,11 @@ export interface MasterCancelPracticeRequest {
   late_change?: LateChangeConfirmation | null
 }
 
+/** PATCH /api/v1/masters/me/display-name -- the name of the master's profile, no moderation (BE-127). The account's name (PATCH /users/me) is another field and is not touched. There is no clearing it. */
+export interface MasterDisplayNameUpdate {
+  display_name: string
+}
+
 /** GET /masters/me/documents -- my documents, the oldest first. */
 export interface MasterDocumentListResponse {
   documents: MasterDocumentResponse[]
@@ -1737,7 +1742,7 @@ export interface MasterMonthAccrual {
 export interface MasterProfileResponse {
   user_id: string
   status: string
-  display_name?: string | null
+  display_name: string
   bio?: string | null
   methods?: string[]
   languages?: string[]
@@ -1759,7 +1764,7 @@ export interface MasterProfileResponse {
 export interface MasterPublicResponse {
   user_id: string
   status: string
-  display_name?: string | null
+  display_name: string
   bio?: string | null
   bio_translated: string | null
   methods?: string[]
@@ -2366,7 +2371,7 @@ export interface PracticePriceResponse {
 export interface PracticeResponse {
   id: string
   master_id: string
-  master_name?: string | null
+  master_name: string
   master_avatar_url?: string | null
   master_methods?: string[]
   practice_type: PracticeType
@@ -2429,7 +2434,7 @@ export interface PracticeSummary {
   duration_minutes: number
   timezone: string
   master_id: string
-  master_name?: string | null
+  master_name: string
   direction?: string | null
   is_free: boolean
   price_cents: number
@@ -2725,7 +2730,7 @@ export interface SchoolConductedPracticeItem {
 /** The school's owner, as anyone in the school may see them. A strict subset of MasterPublicResponse -- the declared isolation boundary in masters/schemas.py. Nothing financial, nothing contact-like, and no status: a school is only ever visible while its curator is verified (I-6), so exposing the status would only ever print one value. */
 export interface SchoolCuratorRef {
   user_id: string
-  display_name: string | null
+  display_name: string
   avatar_url: string | null
 }
 
@@ -2787,7 +2792,7 @@ export interface SchoolInvitePreviewSchool {
   name: string
   description: string | null
   avatar_url?: string | null
-  curator_name: string | null
+  curator_name: string
   masters_count: number
   students_count: number
 }
@@ -2811,7 +2816,7 @@ export interface SchoolListResponse {
 /** One master in a school's roster. Fields are a STRICT SUBSET of MasterPublicResponse plus is_curator -- the isolation boundary is reused, not restated. reviews_count is deliberately absent: the roster card does not show it, and it would cost a second aggregate per page for nothing. Only VISIBLE masters appear here (verified right now, I-4), so a suspended master-member drops out of the list and out of the total -- the same predicate that drives masters_count, so the two cannot disagree. */
 export interface SchoolMasterItem {
   user_id: string
-  display_name: string | null
+  display_name: string
   avatar_url: string | null
   methods?: string[]
   experience_years: number | null
@@ -2972,7 +2977,7 @@ export interface SchoolTopPracticeItem {
   reviews_count: number
 }
 
-/** A pending offer to hand the school over. ONE schema for all three places that report an offer (the curator's own row, that row after a PATCH, and the school page). Three flat triples of the same fields would drift the first time one of them gained a fourth. to_display_name uses display_name(first_name, last_name) from users/helpers.py, NOT the master-profile lookup _curator_display_name uses. The tree holds two different naming rules and this is a deliberate pick between them: the addressee here is a PERSON being offered something, not a public master card, and the profile-based rule may return None -- which would leave the confirm dialog reading "offer sent to —". display_name always yields something, falling back to the neutral «Участник». */
+/** A pending offer to hand the school over. ONE schema for all three places that report an offer (the curator's own row, that row after a PATCH, and the school page). Three flat triples of the same fields would drift the first time one of them gained a fourth. to_display_name is the master's name (users/helpers.py, BE-127): a school is offered to a master of it. */
 export interface SchoolTransferRef {
   to_user_id: string
   to_display_name: string
@@ -3501,9 +3506,9 @@ export interface UserStatsResponse {
   has_unread_messages: boolean
 }
 
-/** PATCH /api/v1/users/me — updatable profile fields. All fields are optional. Only provided fields are updated. avatar_url is excluded — managed by Telegram (future: Bot API). Empty strings are rejected (min_length=1). To clear a field, send null explicitly: {"last_name": null}. timezone and language are NOT NULL in DB — sending null for them is rejected by _reject_null_for_required_fields (mode="before"). onboarding_completed is written into the credentials JSONB by the service layer (not a column). null is meaningless here, so only true/false are accepted; "not sent" leaves it untouched. phone and bio also live in the credentials JSONB (schema-on-read, same pattern). Unlike the name fields, they allow an EMPTY STRING as a valid value: sending "" clears the field (stored as "" in credentials). They have no min_length for that reason -- only a max_length cap. "Not sent" leaves them untouched; null is treated the same as "not sent" by the service (dropped), so use "" (not null) to clear. */
+/** PATCH /api/v1/users/me — updatable profile fields. All fields are optional. Only provided fields are updated. avatar_url is excluded — managed by Telegram (future: Bot API). Empty strings are rejected (min_length=1), a name of blanks too. To clear a field, send null explicitly: {"last_name": null}. first_name is not cleared: null is a 422 (BE-127), an account keeps a name. timezone and language are NOT NULL in DB — sending null for them is rejected by _reject_null_for_required_fields (mode="before"). onboarding_completed is written into the credentials JSONB by the service layer (not a column). null is meaningless here, so only true/false are accepted; "not sent" leaves it untouched. phone and bio also live in the credentials JSONB (schema-on-read, same pattern). Unlike the name fields, they allow an EMPTY STRING as a valid value: sending "" clears the field (stored as "" in credentials). They have no min_length for that reason -- only a max_length cap. "Not sent" leaves them untouched; null is treated the same as "not sent" by the service (dropped), so use "" (not null) to clear. */
 export interface UserUpdate {
-  first_name?: string | null
+  first_name?: string
   last_name?: string | null
   timezone?: string | null
   language?: string | null

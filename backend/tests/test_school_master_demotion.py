@@ -108,7 +108,7 @@ async def _person(
                 user_id=uid,
                 data={
                     "account": {"status": "verified", "can_create_schools": True},
-                    "profile": {"bio": "m"},
+                    "profile": {"display_name": f"M{tid}", "bio": "m"},
                 },
             )
         )
@@ -233,7 +233,7 @@ async def test_a_master_is_demoted_and_told(
     [note] = await _demoted_notes_for(_uid(master))
     assert note["action_data"]["action"] == "open_school"
     assert note["action_data"]["school_name"] == "Школа понижения"
-    assert note["action_data"]["actor_name"] == f"P{_TID_CURATOR}"
+    assert note["action_data"]["actor_name"] == f"M{_TID_CURATOR}"
     assert await _demoted_notes_for(_uid(curator)) == []
 
     profile = await fresh_get(MasterProfile, _uid(master))
@@ -620,7 +620,7 @@ async def test_a_former_curator_cannot_demote_in_the_new_owners_school(
     result = await race(
         monkeypatch,
         holder=_accept_transfer_call(s),
-        pause_in=(school_service, "_frozen_name"),
+        pause_in=(school_service, "_name_in_school"),
         rival=_demote_call(s, s.curator, s.second),
     )
     assert_no_deadlock(result)

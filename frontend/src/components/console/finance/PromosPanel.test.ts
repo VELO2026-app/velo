@@ -90,8 +90,7 @@ function promo(id: string, overrides: Partial<AdminPromoResponse> = {}): AdminPr
     is_active: true,
     created_at: '2026-11-01T00:00:00Z',
     updated_at: null,
-    master_first_name: null,
-    master_last_name: null,
+    master_name: null,
     ...overrides,
   }
 }
@@ -259,8 +258,7 @@ beforeEach(() => {
       max_uses: null,
       used_count: 23,
       valid_until: null,
-      master_first_name: 'Анна',
-      master_last_name: 'Лебедева',
+      master_name: 'Анна Лебедева',
     }),
   ]
   vi.mocked(adminApi.getAdminPromos)
@@ -333,13 +331,6 @@ describe('PromosPanel', () => {
         ],
         ['ANNA50', 'Анна Лебедева', '50%', '23', '—', 'Активен', 'Деактивировать'],
       ])
-    })
-
-    it('a master without a name is the generic user', async () => {
-      server = [promo('p_m', { type: 'master', master_id: 'm1' })]
-      await mount()
-
-      expect(tableRows()[0]?.[1]).toBe('Пользователь')
     })
 
     it.each([

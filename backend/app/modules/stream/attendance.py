@@ -63,6 +63,7 @@ from app.modules.stream.contract import (
     held,
 )
 from app.modules.stream.models import MeetingParticipant, PracticeMeeting
+from app.modules.users.helpers import master_name_of
 
 logger = structlog.get_logger()
 
@@ -245,7 +246,6 @@ async def _decide(
     UPDATE and commits."""
     from app.modules.bookings.service import resolve_bookings_via_legacy_proxy
     from app.modules.diary.projections import project_practice_outcome
-    from app.modules.masters.service import get_master_display_name
 
     bookings = await _confirmed(practice.id, session)
     if not bookings:
@@ -263,7 +263,7 @@ async def _decide(
     await project_practice_outcome(
         session,
         practice=practice,
-        master_name=await get_master_display_name(practice.master_id, session),
+        master_name=await master_name_of(practice.master_id, session),
         outcomes=outcomes,
         occurred_at=datetime.now(UTC),
     )

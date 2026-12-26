@@ -60,7 +60,8 @@ async def _cleanup(db_session: AsyncSession) -> AsyncGenerator[None, None]:
 @pytest.fixture
 async def host(client: AsyncClient) -> dict:
     return await person(
-        client, HOST, "Анна", "Смирнова", role=UserRole.MASTER, profile={},
+        client, HOST, "Account", role=UserRole.MASTER,
+        profile={"display_name": "Анна Смирнова"},
     )
 
 
@@ -228,7 +229,7 @@ async def test_an_open_practice_is_shown(
         await s.commit()
     landing, guest, enter = await _pages(client, practice)
     assert TITLE in landing.text
-    assert "24 декабря в 19:00. Ведёт Анна." in landing.text
+    assert "24 декабря в 19:00. Ведёт Анна Смирнова." in landing.text
     for answer in (landing, guest, enter):
         assert INVITATION_MESSAGE not in answer.text
         _assert_words(answer.text)
@@ -269,7 +270,7 @@ async def test_an_open_cancelled_practice_says_so_in_neutral_words(
 ) -> None:
     practice = await _practice(host, paid=paid, status="cancelled")
     landing, *_ = pages = await _pages(client, practice)
-    assert "Встреча отменена. Ведёт Анна." in landing.text
+    assert "Встреча отменена. Ведёт Анна Смирнова." in landing.text
     assert "Расписание — в приложении." in landing.text
     for page in pages:
         _assert_words(page.text)
@@ -279,14 +280,19 @@ async def test_an_open_cancelled_practice_says_so_in_neutral_words(
     "status,said",
     [("scheduled", "24 декабря в 19:00."), ("cancelled", "Встреча отменена.")],
 )
-async def test_a_master_without_a_name_is_not_named(
+async def test_a_master_without_an_account_name_is_named_too(
     client: AsyncClient, status: str, said: str,
 ) -> None:
-    host = await person(client, HOST, None, role=UserRole.MASTER, profile={})
+    """By his application (BE-127), escaped as a value of the page is. The
+    page used to read the account's first name and to say nothing of a master
+    without one."""
+    host = await person(
+        client, HOST, None, role=UserRole.MASTER,
+        profile={"display_name": "Анна <Смирнова>"},
+    )
     practice = await _practice(host, status=status)
     landing = (await _pages(client, practice))[0].text
-    assert said in landing
-    assert "Ведёт" not in landing
+    assert f"{said} Ведёт Анна &lt;Смирнова&gt;." in landing
     _assert_words(landing)
 
 

@@ -158,7 +158,7 @@ const practiceDuration = computed(() =>
 // from detail.rel.*).
 const contextLine = computed(() => {
   if (!practice.value) return ''
-  const name = practice.value.master_name ?? t('shared.form.hostFallback')
+  const name = practice.value.master_name
   const rel =
     detailType.value === 'checkin'
       ? t('user.screens.detail.rel.checkin')

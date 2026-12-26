@@ -671,21 +671,6 @@ describe('EntryView', () => {
       )
     })
 
-    it('a nameless master degrades to «Мастером», not to «null»', async () => {
-      // `practice.master_name ??` the host fallback
-      // (i18n:user.screens.entry.shared.form.hostFallback) (.vue:208).
-      vi.mocked(diaryApi.getDiaryEntry).mockResolvedValue(entry({ practice_id: 'p7' }))
-      vi.mocked(practicesApi.getPractice).mockResolvedValue(
-        practice({ id: 'p7', title: 'Утренняя йога', master_name: null }),
-      )
-      mount()
-      await flush()
-
-      expect(bodyEl().querySelector('.entry__context')?.textContent).toBe(
-        'Связано с практикой: Утренняя йога с Мастером',
-      )
-    })
-
     it('a FAILED practice fetch degrades to the no-header layout -- the note still renders', async () => {
       // .vue:228-231, best-effort by design: a deleted or forbidden practice must
       // never cost the user their own note. Positive set pinned first (SC-15).

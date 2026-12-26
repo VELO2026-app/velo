@@ -61,7 +61,7 @@ async def _person(client: AsyncClient, n: int, role: UserRole | None = None) -> 
                     user_id=uid,
                     data={
                         "account": {"status": "verified", "can_create_schools": True},
-                        "profile": {"bio": "m"},
+                        "profile": {"display_name": "Test Master", "bio": "m"},
                     },
                 )
             )

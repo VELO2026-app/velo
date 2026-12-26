@@ -121,7 +121,10 @@ async def _person(
                     user_id=uid,
                     data={
                         "account": {"status": "verified"},
-                        "profile": {"bio": "m", "methods": []},
+                        "profile": {
+                            "display_name": "Test Master",
+                            "bio": "m", "methods": [],
+                        },
                     },
                 )
             )

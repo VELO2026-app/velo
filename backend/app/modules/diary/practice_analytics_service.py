@@ -65,13 +65,12 @@ from app.modules.practices.audience_service import (
     master_broadcasts_to_school_clause,
 )
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
-from app.modules.practices.service import master_full_name
 from app.modules.schools.models import (
     School,
     SchoolMember,
     SchoolMemberKind,
 )
-from app.modules.users.helpers import display_name
+from app.modules.users.helpers import display_name, master_name_of
 from app.modules.users.models import User
 
 
@@ -295,10 +294,7 @@ async def get_practice_analytics(
         "direction": practice.direction,
         "scheduled_at": practice.scheduled_at,
         "timezone": practice.timezone,
-        "master_name": master_full_name(
-            master.first_name if master else None,
-            master.last_name if master else None,
-        ),
+        "master_name": await master_name_of(practice.master_id, session),
         "master_avatar_url": master.avatar_url if master else None,
         **counts,
     }

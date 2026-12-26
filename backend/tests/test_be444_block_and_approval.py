@@ -428,14 +428,14 @@ async def test_a_block_and_another_end_of_the_offer(
                     w["school"], u.id, s, actor=u,
                 ),
             ),
-            (schools_module, "_frozen_name"),
+            (schools_module, "_name_in_school"),
         ),
         "reject": (
             _by(
                 w["admin"],
                 lambda u, s: admin_masters.reject_master(one, u, "no", s),
             ),
-            (schools_module, "_frozen_name"),
+            (schools_module, "_name_in_school"),
         ),
         "delete school": (
             _by(

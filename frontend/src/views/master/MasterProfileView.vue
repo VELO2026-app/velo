@@ -209,7 +209,7 @@ const router = useRouter()
 // to the startup chunk's exports (the startup JS is at its ceiling).
 const web = masterWebFrame
 const authStore = useAuthStore()
-// The display name. GET /masters/me answers only a role=master account.
+// His name as a master (BE-127). GET /masters/me answers only a role=master account.
 const { profile: masterProfile } = useMasterProfile(() => authStore.role === 'master')
 
 // FE-112 (tz-whitelabel §4): hides the withdraw entry
@@ -222,9 +222,8 @@ const settings = useAppSettings()
 
 const displayName = computed(
   () =>
-    masterProfile.value?.display_name ??
-    authStore.user?.first_name ??
-    t('masterScreens.masterProfile.masterWord'),
+    // No profile: not read yet, or an admin in the master mode with no application.
+    masterProfile.value?.display_name ?? t('masterScreens.masterProfile.masterWord'),
 )
 const avatarUrl = computed(() => authStore.user?.avatar_url ?? undefined)
 

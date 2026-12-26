@@ -294,9 +294,9 @@ async def get_master_student_detail(
     # Identity for the detail header — same source as the list (StudentListItem):
     # the student's User record. Guaranteed present (the booking FK references it).
     student = await session.get(User, student_id)
-    name = (
-        display_name(student.first_name, student.last_name)
-        if student is not None else "Участник"
+    name = display_name(
+        student.first_name if student else None,
+        student.last_name if student else None,
     )
     avatar_url = student.avatar_url if student is not None else None
 

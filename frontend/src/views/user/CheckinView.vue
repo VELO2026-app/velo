@@ -33,13 +33,9 @@
     @skip="onSkip"
   >
     <!-- Practice meta — two columns (Figma 2266:716): master | date. -->
-    <template #practice-meta>
+    <template #practice-meta="{ practice: shown }">
       <span class="form-shell__practice-meta-cell">
-        {{
-          t('shared.form.hostLine', {
-            name: practice?.master_name ?? t('shared.form.hostFallback'),
-          })
-        }}
+        {{ t('shared.form.hostLine', { name: shown.master_name }) }}
       </span>
       <span class="form-shell__practice-meta-cell">
         <IconCalendar :size="14" /> {{ formattedDate }}

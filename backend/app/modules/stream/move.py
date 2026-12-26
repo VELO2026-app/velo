@@ -53,6 +53,7 @@ from app.modules.stream.models import (
     PracticeMeeting,
 )
 from app.modules.stream.places import NoMove, hold_next_place
+from app.modules.users.helpers import master_name_of
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -92,11 +93,10 @@ async def _drop(service: Connection, made: Made, practice_id: UUID) -> None:
 async def _tell_moved(practice: Practice, generation: int, session) -> None:
     """Everybody booked, and the admins. One notice a move: a practice may be
     moved again, further down the list."""
-    from app.modules.masters.service import get_master_display_name
 
     words = {
         "practice_title": practice.title,
-        "master_name": await get_master_display_name(practice.master_id, session),
+        "master_name": await master_name_of(practice.master_id, session),
     }
     action = {
         "action": "open_practice",
@@ -137,7 +137,6 @@ async def _tell_moved(practice: Practice, generation: int, session) -> None:
 async def _tell_busy(practice_id: UUID) -> None:
     """The admins hear of a move refused for want of a place, once a minute a
     practice: the refusal asks the master to try again in a minute."""
-    from app.modules.masters.service import get_master_display_name
 
     async with get_session_factory()() as session:
         practice = await session.get(Practice, practice_id)
@@ -153,7 +152,7 @@ async def _tell_busy(practice_id: UUID) -> None:
                 "action": "open_practice",
                 "params": {"practice_id": str(practice_id)},
                 "practice_title": practice.title,
-                "master_name": await get_master_display_name(
+                "master_name": await master_name_of(
                     practice.master_id, session
                 ),
             },

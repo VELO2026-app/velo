@@ -75,7 +75,7 @@ async def _curator(
             user_id=user.id,
             data={
                 "account": {"status": "verified", "can_create_schools": True},
-                "profile": {"bio": "m"},
+                "profile": {"display_name": "Test Master", "bio": "m"},
             },
         )
     )

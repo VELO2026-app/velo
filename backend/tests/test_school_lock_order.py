@@ -68,7 +68,7 @@ async def _user(client, db_session, tid: int, *, master: bool) -> UUID:
                         "status": "verified",
                         "can_create_schools": True,
                     },
-                    "profile": {"bio": "m"},
+                    "profile": {"display_name": "Test Master", "bio": "m"},
                 },
             )
         )
@@ -325,7 +325,7 @@ async def test_a_delete_waits_for_a_declined_appointment(
     result = await race(
         monkeypatch,
         holder=_decline_master(s),
-        pause_in=(school_service, "_frozen_name"),
+        pause_in=(school_service, "_name_in_school"),
         rival=_delete(s),
     )
     assert_no_deadlock(result)
@@ -768,7 +768,7 @@ async def test_a_curator_who_handed_the_school_over_cannot_remove_from_it(
     result = await race(
         monkeypatch,
         holder=_accept_transfer(s),
-        pause_in=(school_service, "_frozen_name"),
+        pause_in=(school_service, "_name_in_school"),
         rival=_remove(s, s.third),
     )
     assert_no_deadlock(result)
@@ -802,7 +802,7 @@ async def test_a_curator_who_handed_the_school_over_cannot_revoke_its_link(
     result = await race(
         monkeypatch,
         holder=_accept_transfer(s),
-        pause_in=(school_service, "_frozen_name"),
+        pause_in=(school_service, "_name_in_school"),
         rival=_revoke_invite(s),
     )
     assert_no_deadlock(result)

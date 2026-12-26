@@ -74,13 +74,9 @@
     @submit="onSubmit"
   >
     <!-- Practice meta — two columns (Figma 2266:2988): master | status. -->
-    <template #practice-meta>
+    <template #practice-meta="{ practice: shown }">
       <span class="form-shell__practice-meta-cell">
-        {{
-          t('shared.form.hostLine', {
-            name: practice?.master_name ?? t('shared.form.hostFallback'),
-          })
-        }}
+        {{ t('shared.form.hostLine', { name: shown.master_name }) }}
       </span>
       <span class="form-shell__practice-meta-cell">
         <IconCalendar :size="14" />{{ t('user.screens.feedback.state.completed') }}</span

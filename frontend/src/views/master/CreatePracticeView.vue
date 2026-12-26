@@ -447,7 +447,7 @@ async function lookupDelegatedMaster(masterId: string): Promise<void> {
     const profile = await getPublicMaster(masterId)
     delegatedMaster.value = {
       id: masterId,
-      name: profile.display_name ?? t('masterScreens.createPractice.fields.master'),
+      name: profile.display_name,
     }
     // The same lookup feeds the pickers: without it they would filter by
     // the CALLER's confirmed set while the backend validates the master's.

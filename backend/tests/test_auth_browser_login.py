@@ -384,8 +384,10 @@ async def test_a_deactivated_account_gets_no_session_and_no_profile_write(
 async def test_null_fields_are_written_as_null_like_initdata(
     client: AsyncClient, db_session: AsyncSession, telegram: FakeCommsLogin
 ) -> None:
-    """The same rule as a field initData leaves out: the upsert writes None.
-    BE-284: comms answers a claim Telegram did not send as null (§16)."""
+    """The same rule as a field initData leaves out: the upsert writes None
+    over the avatar and the username. BE-284: comms answers a claim Telegram
+    did not send as null (§16). The name is not Telegram's after the first
+    sign-in (BE-127): this test used to see it overwritten here."""
     await login_user(client, 74112, first_name="Old", username="old_nick")
     telegram.profile = {
         "first_name": "New",
@@ -399,7 +401,7 @@ async def test_null_fields_are_written_as_null_like_initdata(
 
     user = await _user(db_session, 74112)
     assert user is not None
-    assert user.first_name == "New"
+    assert user.first_name == "Old"
     assert user.last_name is None
     assert user.avatar_url is None
     assert (user.credentials or {}).get("telegram_username") is None

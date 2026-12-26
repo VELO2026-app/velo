@@ -55,9 +55,9 @@
 #
 # MASTER_NAME (Frontend F3 prep):
 #   master_name added to PracticeResponse and PracticeSummary.
-#   Populated via JOIN with users table in service layer.
-#   Default None for backward compatibility with model_validate()
-#   on raw Practice ORM objects (e.g. in booking/waitlist schemas).
+#   Not a column of the practice: from_practice() of each takes it from the
+#   caller (users/helpers.py, BE-127). Required -- a practice always has a
+#   master, and a master a name.
 #
 # P-02 NOTE:
 #   NOT NULL fields are typed as `X | None` in UpdatePracticeRequest
@@ -780,6 +780,18 @@ MeetingState = Literal[
 ]
 
 
+class _NamedPractice:
+    """A practice row together with its master's name -- one object for
+    from_attributes: the name has no column on the row."""
+
+    def __init__(self, practice: Practice, master_name: str) -> None:
+        self._practice = practice
+        self.master_name = master_name
+
+    def __getattr__(self, field: str) -> Any:
+        return getattr(self._practice, field)
+
+
 class PracticeResponse(BaseModel):
     """Practice representation returned by all endpoints.
 
@@ -793,7 +805,7 @@ class PracticeResponse(BaseModel):
 
     id: UUID
     master_id: UUID
-    master_name: str | None = None
+    master_name: str
     # Master avatar (User.avatar_url, synced from Telegram photo_url on login).
     # Populated only by the detail endpoint via _practice_row(); list endpoints
     # leave it None (avatars are not shown on feed cards).
@@ -976,6 +988,14 @@ class PracticeResponse(BaseModel):
 
     model_config = {"from_attributes": True}
 
+    @classmethod
+    def from_practice(
+        cls, practice: Practice, *, master_name: str,
+    ) -> "PracticeResponse":
+        """The row with its master's name; the fields without a column keep
+        their defaults for the caller to fill."""
+        return cls.model_validate(_NamedPractice(practice, master_name))
+
 
 class PaginatedPracticesResponse(BaseModel):
     """GET /api/v1/practices -- paginated public list."""
@@ -1015,7 +1035,7 @@ class PracticeSummary(BaseModel):
     duration_minutes: int
     timezone: str
     master_id: UUID
-    master_name: str | None = None
+    master_name: str
     # B-1 (2026-05-28): direction surfaced so list-view consumers (booking /
     # waitlist / purchase responses) can render the practice icon without a
     # separate GET /practices/{id}. Lives in JSONB data.taxonomy → picked up
@@ -1045,7 +1065,7 @@ class PracticeSummary(BaseModel):
         cls,
         practice: Practice,
         *,
-        master_name: str | None = None,
+        master_name: str,
         meeting_fallback: bool = False,
     ) -> "PracticeSummary":
         """Build a summary from a Practice ORM row -- the single construction
@@ -1053,11 +1073,9 @@ class PracticeSummary(BaseModel):
 
         Nothing here enters a meeting: a list's button reads whether the
         person can (BookingWithPracticeResponse.entry_state) and opens the
-        practice screen. master_name is filled here -- it has no ORM source on
-        the practice row (it lives on the joined user).
+        practice screen.
         """
-        summary = cls.model_validate(practice)
-        summary.master_name = master_name
+        summary = cls.model_validate(_NamedPractice(practice, master_name))
         summary.meeting_fallback = meeting_fallback
         return summary
 

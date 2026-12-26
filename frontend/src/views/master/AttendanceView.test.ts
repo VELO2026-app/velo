@@ -398,19 +398,7 @@ describe('AttendanceView', () => {
   })
 
   // ===========================================================================
-  describe('displayName / initials (.vue:147-153) fallbacks', () => {
-    it('user_display_name absent: falls back to "#" + first 8 chars of user_id', async () => {
-      vi.mocked(practicesApi.getAttendance).mockResolvedValue(
-        attendanceResponse({
-          items: [attendanceItem({ user_display_name: null, user_id: '12345678-abcd-ef00' })],
-        }),
-      )
-      mount()
-      await flush()
-
-      expect(rowByName('#12345678')).toBeDefined()
-    })
-
+  describe('initials', () => {
     it('initials: first letter of the display name, uppercased', async () => {
       vi.mocked(practicesApi.getAttendance).mockResolvedValue(
         attendanceResponse({

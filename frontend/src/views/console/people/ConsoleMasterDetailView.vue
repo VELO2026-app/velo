@@ -43,7 +43,7 @@
 
 <template>
   <ConsolePage
-    :title="master ? masterDisplayName(master) : t('console.modules.masters')"
+    :title="master ? master.display_name : t('console.modules.masters')"
     :crumbs="crumbs"
     testid="console-master-detail"
   >
@@ -89,13 +89,9 @@
       <aside class="master-detail__side">
         <ConsoleCard>
           <div class="master-summary">
-            <VAvatar
-              :name="masterDisplayName(master)"
-              :url="master.avatar_url ?? undefined"
-              size="xl"
-            />
+            <VAvatar :name="master.display_name" :url="master.avatar_url ?? undefined" size="xl" />
             <div class="master-summary__who">
-              <span class="master-summary__name">{{ masterDisplayName(master) }}</span>
+              <span class="master-summary__name">{{ master.display_name }}</span>
             </div>
           </div>
           <div class="master-summary__chips">
@@ -208,7 +204,6 @@ import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { routeParam } from '@/router/routeParam'
-import { masterDisplayName } from '@/utils/adminHelpers'
 import { consoleHasPayments } from '@/utils/console/options'
 import { CONSOLE_BASE } from '@/utils/console/modules'
 

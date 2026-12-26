@@ -78,7 +78,7 @@
           <span v-else class="checkins__face checkins__face--pending">{{ initials(item) }}</span>
 
           <div class="checkins__body">
-            <div class="checkins__name">{{ displayName(item) }}</div>
+            <div class="checkins__name">{{ item.user_display_name }}</div>
             <ClientEmail :email="item.email" />
             <div v-if="item.checkin?.comment" class="checkins__comment ph-no-capture">
               {{ item.checkin.comment }}
@@ -166,12 +166,8 @@ const sortedItems = computed((): AttendanceItemResponse[] => {
 })
 
 // -- Display helpers --
-function displayName(item: AttendanceItemResponse): string {
-  return item.user_display_name || `#${item.user_id.slice(0, 8)}`
-}
 function initials(item: AttendanceItemResponse): string {
-  const name = (item.user_display_name || item.user_id).trim()
-  return (name.charAt(0) || '?').toUpperCase()
+  return item.user_display_name.charAt(0).toUpperCase()
 }
 
 function goBack(): void {

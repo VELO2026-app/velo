@@ -31,7 +31,7 @@
             :placeholder="t('adminScreens.adminMasterReview.fields.displayName')"
           />
         </template>
-        {{ master.display_name || DASH }}
+        {{ master.display_name }}
       </ConsoleFieldRow>
 
       <ConsoleFieldRow
@@ -53,7 +53,7 @@
             :placeholder="t('adminScreens.adminMasterReview.fields.lastNamePlaceholder')"
           />
         </template>
-        {{ masterDisplayName(master) }}
+        {{ accountName(master) || DASH }}
       </ConsoleFieldRow>
 
       <ConsoleFieldRow
@@ -234,7 +234,7 @@ import { patchAdminMaster, useAdminMutation } from '@/composables/queries/admin'
 import { useAppSettings } from '@/composables/queries/appSettings'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
-import { masterDisplayName } from '@/utils/adminHelpers'
+import { accountName } from '@/utils/adminHelpers'
 import { LANGUAGES, orderedLanguages, practiceLanguageName } from '@/utils/languages'
 import { flattenMethods, parseMethods } from '@/utils/methodTaxonomy'
 
@@ -339,7 +339,7 @@ function startField(field: ProfileField): void {
   const m = props.master
   switch (field) {
     case 'display_name':
-      draftText.value = m.display_name ?? ''
+      draftText.value = m.display_name
       break
     case 'bio':
       draftText.value = m.bio ?? ''
@@ -389,6 +389,8 @@ function onGender(value: string): void {
 
 function problemText(problem: PatchProblem): string {
   switch (problem) {
+    case 'accountNameRequired':
+      return t('masterCard.masterName.required')
     case 'displayNameRequired':
       return t('adminScreens.adminMasterReview.validation.enterDisplayName')
     case 'experienceRange':

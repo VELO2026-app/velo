@@ -52,7 +52,7 @@
         <h2 class="velo-section-title">{{ t('masterScreens.createPractice.fields.master') }}</h2>
         <VCard class="create-practice__repeat" padding="none">
           <div class="create-practice__repeat-title" data-testid="practice-for-master-name">
-            {{ masterDisplayName(master) }}
+            {{ master.display_name }}
           </div>
         </VCard>
       </div>
@@ -174,7 +174,6 @@ import {
 import { useToast } from '@/composables/useToast'
 import { isOptionEnabled } from '@/platform/instance'
 import { useAuthStore } from '@/stores/auth'
-import { masterDisplayName } from '@/utils/adminHelpers'
 import { formatUtcOffset } from '@/utils/practiceOptions'
 
 const props = defineProps<{

@@ -53,7 +53,6 @@
       "total": "Разом",
       "date": "Дата"
     },
-    "masterFallback": "Майстер",
     "promoPlaceholder": "Промокод",
     "discount": "Знижка {n}%",
     "insufficientBalance": "Недостатньо коштів. Ваш баланс: {balance}",

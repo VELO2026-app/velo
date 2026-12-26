@@ -52,7 +52,7 @@ class AdminReportResponse(ReportResponse):
 
     reporter_name -- who complained ("Участник" for a person without a name).
     target_name -- a user by the same rule, a master by the masters' one
-    (practices/service.py master_full_name), a practice by its title, a
+    (users/helpers.py), a practice by its title, a
     deleted draft's too; null -- the target is gone from the database.
     """
 

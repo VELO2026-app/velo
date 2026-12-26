@@ -111,7 +111,11 @@ async def _make_verified_master(
             user_id=user_id,
             data={
                 "account": {"status": "verified"},
-                "profile": {"bio": "bio", "methods": ["meditation"]},
+                "profile": {
+                    "display_name": "Test Master",
+                    "bio": "bio",
+                    "methods": ["meditation"],
+                },
             },
         )
     )
@@ -200,7 +204,7 @@ async def test_booking_creates_feed_event(
     )
     assert event["source_type"] == "booking"
     assert event["snapshot"]["practice_title"] == "Evening meditation"
-    assert event["snapshot"]["master_name"] == "MasterMind"
+    assert event["snapshot"]["master_name"] == "Test Master"
     assert event["snapshot"]["direction"] == "meditation"
 
 
@@ -277,13 +281,13 @@ async def test_checkin_projects_event_and_is_immutable(
 
 
 @pytest.mark.asyncio
-async def test_checkin_master_name_matches_telegram_name_not_display_name(
+async def test_checkin_names_the_master_by_his_profile(
     client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    """W7 fix: diary events use the master's Telegram name, same as practice
-    cards -- a custom MasterProfile.display_name must NOT leak into the
-    diary feed and disagree with what the practice list shows."""
+    """A diary event names the master as the practice card does. The W7 fix
+    held that by the account's name, which the cards showed then; since
+    PM-13 (BE-127) both show the name of the master's profile."""
     master = await _make_verified_master(client, db_session)
     await db_session.execute(
         update(MasterProfile)
@@ -322,9 +326,8 @@ async def test_checkin_master_name_matches_telegram_name_not_display_name(
     body = await _feed(client, token, category="checkins")
     checkin_events = [i for i in body["items"] if i["kind"] == "checkin"]
     assert len(checkin_events) == 1
-    # Telegram first_name ("MasterMind", set in _make_verified_master), NOT
-    # the custom display_name -- matches practices/service.master_full_name.
-    assert checkin_events[0]["snapshot"]["master_name"] == "MasterMind"
+    # Not the account's first_name ("MasterMind", _make_verified_master).
+    assert checkin_events[0]["snapshot"]["master_name"] == "Custom Display Name"
 
 
 # ===================================================================

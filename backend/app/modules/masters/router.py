@@ -10,6 +10,7 @@
 #   PATCH  /api/v1/masters/me/topics      -- my shown topics (BE-314)
 #   PATCH  /api/v1/masters/me/gender      -- my gender (BE-393)
 #   PATCH  /api/v1/masters/me/bio         -- «О себе» of my profile (BE-391)
+#   PATCH  /api/v1/masters/me/display-name -- my name as a master (BE-127)
 #   GET    /api/v1/masters/me/practices   -- list my practices (Phase 4.2)
 #   GET    /api/v1/masters/{user_id}      -- public master profile (S-4)
 #
@@ -46,6 +47,7 @@ from app.modules.masters.schemas import (
     MasterApplyRequest,
     MasterApplyResponse,
     MasterBioUpdate,
+    MasterDisplayNameUpdate,
     MasterGenderUpdate,
     MasterLanguagesUpdate,
     MasterProfileResponse,
@@ -64,6 +66,7 @@ from app.modules.masters.service import (
     set_master_payout,
     submit_method_change_request,
     update_master_bio,
+    update_master_display_name,
     update_master_gender,
     update_master_languages,
     update_master_topics,
@@ -72,6 +75,7 @@ from app.modules.masters.service import (
 from app.modules.practices.listing_service import list_master_practices
 from app.modules.practices.schemas import PaginatedPracticesResponse
 from app.modules.topics.service import shown_topic_ids
+from app.modules.users.helpers import master_name_in
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -115,7 +119,7 @@ async def _make_profile_response(
     return MasterProfileResponse(
         user_id=profile.user_id,
         status=account.get("status", "pending"),
-        display_name=prof.get("display_name"),
+        display_name=master_name_in(data),
         bio=prof.get("bio"),
         methods=prof.get("methods", []),
         languages=prof.get("languages", []),
@@ -379,6 +383,25 @@ async def update_bio(
     (PATCH /users/me) is another field and is not touched."""
     user, _profile = master_tuple
     profile = await update_master_bio(user.id, body.bio, session)
+    await session.flush()
+    await session.refresh(profile)
+    return await _make_profile_response((user, profile), session)
+
+
+@router.patch("/me/display-name", response_model=MasterProfileResponse)
+async def update_display_name(
+    body: MasterDisplayNameUpdate,
+    master_tuple: tuple[User, MasterProfile] = Depends(get_current_master),
+    session: AsyncSession = Depends(get_db_session),
+) -> MasterProfileResponse:
+    """Set my name as a master (BE-127, no moderation): the name on my
+    practices, in notifications, in chats with my students. Cut at its edges,
+    1-100. The account's name (PATCH /users/me) is another field and is not
+    touched."""
+    user, _profile = master_tuple
+    profile = await update_master_display_name(
+        user.id, body.display_name, session,
+    )
     await session.flush()
     await session.refresh(profile)
     return await _make_profile_response((user, profile), session)

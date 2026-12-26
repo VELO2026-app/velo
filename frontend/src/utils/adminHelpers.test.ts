@@ -14,9 +14,9 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
+  accountName,
   formatDateTime,
   formatRelative,
-  masterDisplayName,
   masterStatusLabel,
   reportStatusLabel,
   reportStatusVariant,
@@ -118,11 +118,11 @@ describe('formatRelative', () => {
   })
 })
 
-describe('masterDisplayName', () => {
-  it('joins the names it has, and falls back when there is none', () => {
-    expect(masterDisplayName({ first_name: 'Анна', last_name: 'Лебедева' })).toBe('Анна Лебедева')
-    expect(masterDisplayName({ first_name: 'Анна', last_name: null })).toBe('Анна')
-    expect(masterDisplayName({ first_name: null, last_name: null })).toBe('Пользователь')
+describe('accountName', () => {
+  it('joins the names the account has, and is empty when there is none', () => {
+    expect(accountName({ first_name: 'Анна', last_name: 'Лебедева' })).toBe('Анна Лебедева')
+    expect(accountName({ first_name: 'Анна', last_name: null })).toBe('Анна')
+    expect(accountName({ first_name: null, last_name: null })).toBe('')
   })
 })
 

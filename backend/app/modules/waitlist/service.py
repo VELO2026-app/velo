@@ -71,7 +71,6 @@ from app.modules.bookings.service import (
     announce_booking_confirmed,
     recalculate_participants,
 )
-from app.modules.masters.service import get_master_display_name
 from app.modules.payments.purchase import create_purchase_for_booking
 from app.modules.practices.audience_service import (
     assert_viewer_can_access_practice,
@@ -79,6 +78,7 @@ from app.modules.practices.audience_service import (
 )
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.stream.people import person_comes
+from app.modules.users.helpers import master_name_of
 from app.modules.users.models import User
 from app.modules.waitlist.models import (
     ACTIVE_STATUSES,
@@ -622,7 +622,7 @@ async def process_waitlist(
 
     # Load practice for template variables.
     practice = await session.get(Practice, practice_id)
-    master_name = await get_master_display_name(
+    master_name = await master_name_of(
         practice.master_id, session,
     )
 

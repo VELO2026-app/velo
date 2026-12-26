@@ -136,7 +136,7 @@ async def _master(
             user_id=uid,
             data={
                 "account": {"status": "verified", "can_create_schools": True},
-                "profile": {"bio": "m"},
+                "profile": {"display_name": f"Profile {tid}", "bio": "m"},
             },
         )
     )
@@ -385,7 +385,7 @@ async def test_verification_turns_the_offer_into_a_question(
         "Первая школа", "Вторая школа",
     }
     assert {p["action_data"]["actor_name"] for p in offered} == {
-        f"M{_TID_CURATOR}", f"M{_TID_SECOND_CURATOR}",
+        f"Profile {_TID_CURATOR}", f"Profile {_TID_SECOND_CURATOR}",
     }
     # Links (3 October): master_offered has its own verb -- the Telegram
     # button carries no type, and open_school could only open the
@@ -909,7 +909,7 @@ async def _race_setup(
                     "status": "verified" if verified else "pending",
                     "rejections": [],
                 },
-                "profile": {"bio": "c"},
+                "profile": {"display_name": "Test Master", "bio": "c"},
             },
         )
     )

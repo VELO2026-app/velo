@@ -7,12 +7,11 @@
 #
 # MASTER_NAME / MASTER_METHODS (Frontend F3 prep, DS-sprint):
 #   practice_to_response() builds PracticeResponse with master_name and
-#   master_methods. master_name is the full "First Last" name, built by
-#   master_full_name() from User.first_name + User.last_name in every JOIN /
-#   mutation path (MVP rule: Telegram name, surname appended only if present).
-#   master_methods come from MasterProfile.data via OUTER JOIN; _practice_row()
-#   outer-joins MasterProfile to return methods. If MasterProfile is missing,
-#   master_methods defaults to [].
+#   master_methods. master_name is the name of the master's application
+#   (users/helpers.py, BE-127), in every list, detail and answer to an act.
+#   master_methods come from MasterProfile.data, joined by _practice_row():
+#   a practice belongs only to a person with a profile, and the app deletes
+#   none.
 #   List functions pass master_methods=[] (methods not shown in list cards).
 #
 # CALENDAR TAXONOMY (Calendar iteration):
@@ -174,6 +173,7 @@ from app.modules.schools.models import (
 from app.modules.stream.entry import EntryState, MeetingFacts, meeting_facts_of
 from app.modules.stream.links import build_public_practice_link, link_access
 from app.modules.stream.meetings import meeting_must_follow, want_meeting
+from app.modules.users.helpers import display_name, master_name_in, master_name_of
 from app.modules.users.models import User
 
 logger = structlog.get_logger()
@@ -1107,7 +1107,6 @@ async def _tell_master_of_act(
         practice_correlation,
         revoke_practice_state,
     )
-    from app.modules.users.helpers import display_name
 
     await record_audit(
         event=act.event,
@@ -1147,7 +1146,8 @@ async def _tell_master_of_act(
                 )
             )
         ).scalar_one()
-        words["actor_name"] = display_name(actor.first_name, actor.last_name)
+        # The curator is a master (BE-127).
+        words["actor_name"] = await master_name_of(actor.id, session)
     # BE-171: each act is the practice's current state for its master --
     # an earlier act of this actor's kind not yet delivered is revoked
     # first, so the master is not told a superseded state last.
@@ -1225,7 +1225,6 @@ async def addressee_name_of(
     """
     if practice.addressee_user_id is None:
         return None
-    from app.modules.users.helpers import display_name
     addressee = await session.get(User, practice.addressee_user_id)
     if addressee is None:
         return None
@@ -1809,25 +1808,9 @@ async def _active_booking_count(
     return result.scalar_one()
 
 
-def master_full_name(
-    first_name: str | None,
-    last_name: str | None,
-) -> str:
-    """Build the master's display name as "First Last".
-
-    MVP rule (mirrors the frontend masterDisplayName helper): always use the
-    Telegram first_name + last_name, ignoring MasterProfile.display_name.
-    Telegram guarantees first_name but last_name is optional, so the surname
-    is appended only when present; if both are empty we fall back to "Мастер".
-    Empty parts are filtered out so there is no trailing space or "None".
-    """
-    parts = [p for p in (first_name, last_name) if p]
-    return " ".join(parts) if parts else "Мастер"
-
-
 def practice_to_response(
     practice: Practice,
-    master_name: str | None = None,
+    master_name: str,
     master_methods: list[str] | None = None,
     *,
     master_avatar_url: str | None = None,
@@ -1850,9 +1833,8 @@ def practice_to_response(
 ) -> PracticeResponse:
     """Build PracticeResponse from ORM object with master_name and master_methods.
 
-    master_name:       full "First Last" built via master_full_name() from the
-                       User row in the JOIN (or the mutation's User object).
-    master_methods:    MasterProfile.data.profile.methods from outer join in
+    master_name:       the master's name (users/helpers.py).
+    master_methods:    MasterProfile.data.profile.methods from the join in
                        _practice_row(). List endpoints pass [] (not shown on cards).
     master_avatar_url: User.avatar_url from JOIN in _practice_row() (detail only).
                        List endpoints leave it None -- avatars are not shown on
@@ -1862,8 +1844,7 @@ def practice_to_response(
     practice.data.taxonomy. Missing keys (e.g. practices created before the
     Calendar iteration, whose data sandbox is empty) resolve to None.
     """
-    resp = PracticeResponse.model_validate(practice)
-    resp.master_name = master_name
+    resp = PracticeResponse.from_practice(practice, master_name=master_name)
     resp.master_avatar_url = master_avatar_url
     resp.master_methods = master_methods or []
 
@@ -2181,14 +2162,8 @@ async def managed_practice_response(
     audience_group_names = await group_names_for_practice(practice, session)
     school_name = await school_name_for_practice(practice, session)
     audience_unavailable = await school_audience_is_dark(practice, session)
-    # The master's row exists: practices.master_id is a FK, read in the
-    # transaction that just wrote or matched the practice.
-    master_first_name = (
-        caller.first_name if is_owner
-        else (await session.get(User, practice.master_id)).first_name
-    )
     return practice_to_response(
-        practice, master_first_name,
+        practice, await master_name_of(practice.master_id, session),
         public_link_visible=is_owner,
         link_access=await link_access(practice, session),
         meeting=await meeting_facts_of(practice.id, session),
@@ -2595,29 +2570,24 @@ async def create_practice(
 async def _practice_row(
     practice_id: UUID,
     session: AsyncSession,
-) -> tuple[Practice, str | None, str | None, list[str]]:
+) -> tuple[Practice, str, str | None, list[str]]:
     """A practice by id with its master's fields, for get_practice_detail --
     whoever asks: who may read it is assert_practice_readable's.
 
     Returns (Practice, master_name, master_avatar_url, master_methods) tuple.
 
-    Uses OUTER JOIN to MasterProfile so that a practice is never hidden
-    just because its master profile was deleted (review #3 finding).
-    master_methods extracted from MasterProfile.data.profile.methods;
-    defaults to [] when profile row is missing.
+    master_name and master_methods are the master's profile's.
     master_avatar_url is User.avatar_url (synced from Telegram on login);
     None when the master has no Telegram photo.
     """
     stmt = (
         select(
             Practice,
-            User.first_name,
-            User.last_name,
             User.avatar_url,
             MasterProfile.data,
         )
         .join(User, Practice.master_id == User.id)
-        .outerjoin(MasterProfile, Practice.master_id == MasterProfile.user_id)
+        .join(MasterProfile, Practice.master_id == MasterProfile.user_id)
         .where(Practice.id == practice_id)
     )
     result = await session.execute(stmt)
@@ -2626,16 +2596,10 @@ async def _practice_row(
     if not row:
         raise NotFoundError("Practice not found")
 
-    practice, first_name, last_name, master_avatar_url, profile_data = row
-    master_name = master_full_name(first_name, last_name)
+    practice, master_avatar_url, profile_data = row
+    master_methods: list[str] = profile_data["profile"].get("methods", [])
 
-    master_methods: list[str] = (
-        profile_data.get("profile", {}).get("methods", [])
-        if profile_data
-        else []
-    )
-
-    return practice, master_name, master_avatar_url, master_methods
+    return practice, master_name_in(profile_data), master_avatar_url, master_methods
 
 
 # The refusals of assert_viewer_can_access_practice that say "you are not one
@@ -2662,15 +2626,13 @@ async def closed_practice_refusal(
         and practice.status in _PUBLIC_STATUSES
         and (await read_instance_settings(session)).closed_practice_reveals_master
     ):
-        # The master's row exists: practices.master_id is a FK.
-        master = await session.get(User, practice.master_id)
         return VeloError(
             refusal.message,
             code=refusal.code,
             status_code=refusal.status_code,
             extra={
-                "master_id": str(master.id),
-                "master_name": master_full_name(master.first_name, master.last_name),
+                "master_id": str(practice.master_id),
+                "master_name": await master_name_of(practice.master_id, session),
             },
         )
     return NotFoundError("Practice not found")
@@ -2747,7 +2709,7 @@ async def get_practice_detail(
     and response assembly so the router stays thin and does not reach into
     private helpers (C-1: no cross-layer import of user_flags_for_practices).
     """
-    practice, master_name, master_avatar_url, master_methods = (
+    practice, shown_master, master_avatar_url, master_methods = (
         await _practice_row(practice_id, session)
     )
     is_manager = await assert_practice_readable(practice, user, session)
@@ -2786,7 +2748,7 @@ async def get_practice_detail(
     )
     return practice_to_response(
         practice,
-        master_name,
+        shown_master,
         master_methods,
         master_avatar_url=master_avatar_url,
         is_booked=is_booked,
@@ -3395,18 +3357,13 @@ async def update_practice(
         from app.modules.diary.projections import (
             project_practice_rescheduled,
         )
-        # Master name for the diary card: full "First Last" (MVP rule), same
-        # as practice cards. Load the User directly -- get_master_display_name
-        # is for notifications and would return the profile display_name.
-        master_user = await session.get(User, practice.master_id)
-        master_name = master_full_name(
-            master_user.first_name if master_user else None,
-            master_user.last_name if master_user else None,
-        )
+        # One name for the diary card, the notice and the reminders made
+        # anew -- the one the reminders of the booking carried (BE-351).
+        shown_master = await master_name_of(practice.master_id, session)
         await project_practice_rescheduled(
             session,
             practice=practice,
-            master_name=master_name,
+            master_name=shown_master,
             old_scheduled_at=old_scheduled_at,
             new_scheduled_at=new_scheduled_at,
             occurred_at=datetime.now(UTC),
@@ -3482,7 +3439,7 @@ async def update_practice(
                     "action": "open_practice",
                     "params": {"practice_id": str(practice.id)},
                     "practice_title": practice.title,
-                    "master_name": master_name,
+                    "master_name": shown_master,
                     "scheduled_at": when_text,
                 },
             )
@@ -3503,7 +3460,7 @@ async def update_practice(
                 user_id=str(booking.user_id),
                 practice_id=str(practice.id),
                 practice_title=practice.title,
-                master_name=master_name,
+                master_name=shown_master,
                 scheduled_at=new_scheduled_at,
                 act=act,
                 timezone=reader_tz.get(str(booking.user_id), "UTC"),

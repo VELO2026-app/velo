@@ -72,7 +72,7 @@ from app.modules.support.models import (
     SupportThread,
     SupportTicket,
 )
-from app.modules.users.helpers import telegram_username
+from app.modules.users.helpers import display_name, full_name, telegram_username
 from app.modules.users.models import User, UserRole
 
 logger = structlog.get_logger()
@@ -645,13 +645,14 @@ def _peer_payload(user: User | None) -> dict[str, Any] | None:
     """The thread opener as a display block -- P-1, same shape and reason
     as chats/router.py::_peer_payload: a raw client uuid tells an admin
     nothing, and support has no other endpoint to resolve a name through.
+    A person of support is there as himself: the account's name, a master's
+    too (users/helpers.py).
     """
     if user is None:
         return None
-    parts = [p for p in (user.first_name, user.last_name) if p]
     return {
         "user_id": str(user.id),
-        "name": " ".join(parts) if parts else None,
+        "name": display_name(user.first_name, user.last_name),
         "avatar_url": user.avatar_url,
     }
 
@@ -1868,11 +1869,7 @@ def _sender_name(user: User) -> str:
     never names anyone here. One chain for every signal that names a person
     (the client of a ticket and the admin who took or released it).
     """
-    name = " ".join(
-        part.strip()
-        for part in (user.first_name, user.last_name)
-        if part and part.strip()
-    )
+    name = full_name(user.first_name, user.last_name)
     if name:
         return name
     username = telegram_username((user.credentials or {}).get("telegram_username"))

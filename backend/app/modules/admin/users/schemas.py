@@ -79,6 +79,10 @@ class AdminMasterListItem(BaseModel):
         a revoked verification), the flag says what they may found next.
         A master with three schools and no flag is a normal state.
 
+    BE-127 -- both names: display_name is the master's, of his profile, the
+    one the masters' lists and cards show him by; first_name / last_name are
+    the account's, his name as a participant.
+
     BE-254 -- what the search finds a master by, and his schools:
       - telegram_username: bare, without "@" (users/helpers.py).
       - phone: the one of his application (data.profile.phone), the same the
@@ -96,6 +100,7 @@ class AdminMasterListItem(BaseModel):
     # card (AdminMasterDetail.email, data.profile): two different facts,
     # hence two names. None = the account has no confirmed address.
     account_email: str | None = None
+    display_name: str
     first_name: str | None = None
     last_name: str | None = None
     avatar_url: str | None = None
@@ -126,11 +131,9 @@ class AdminMasterDetail(AdminMasterListItem):
     experience_years: int = 0
     bio: str | None = None
     # Batch H: the remaining master-authored fields the admin edits, read from
-    # data.profile. display_name is the profile «визитка» name (distinct from the
-    # account first/last on the base item). email/phone are
+    # data.profile. email/phone are
     # ADMIN-ONLY -- they MUST NOT be added to the public MasterPublicResponse
     # (test_master_public forbids them on GET /masters/{id}).
-    display_name: str | None = None
     email: str | None = None
     languages: list[str] = Field(default_factory=list)
     # BE-137 / BE-338: his education documents -- the review of an application

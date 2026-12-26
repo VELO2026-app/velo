@@ -145,7 +145,7 @@ async def _make_verified_master(
                     "status": "verified",
                     "can_create_schools": True,
                 },
-                "profile": {"bio": "m"},
+                "profile": {"display_name": "Test Master", "bio": "m"},
             },
         )
     )
@@ -764,7 +764,7 @@ async def test_preview_carries_the_school_card_with_live_counters(
     assert card["name"] == "Школа дыхания"
     assert card["masters_count"] == 1
     assert card["students_count"] == 1
-    assert card["curator_name"] == "Master"
+    assert card["curator_name"] == "Test Master"
     assert "curator" not in card
 
 

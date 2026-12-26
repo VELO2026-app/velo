@@ -103,7 +103,7 @@ async def test_a_meeting_made_registers_its_people(
     assert all(p.external_id == f"r-{p.contact_email}" for p in (host, *students))
     names = {p.user_id: (p.is_host, p.display_name) for _, p in asked.asked("register")}
     assert names == {
-        world.master: (True, "Майк Master"),
+        world.master: (True, "Test Master"),
         bare: (False, "Student User"),
         known: (False, "Олена Коваль"),
     }

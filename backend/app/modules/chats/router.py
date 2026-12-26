@@ -110,6 +110,7 @@ from app.modules.support.service import (
     support_unread,
 )
 from app.modules.support.translation import render_for_client, reply_language
+from app.modules.users.helpers import display_name, master_name_of, master_names_of
 from app.modules.users.models import User, UserRole
 
 logger = structlog.get_logger()
@@ -219,25 +220,28 @@ def _is_participant(thread: ChatThread, user: User) -> bool:
     return user.id in (thread.client_user_id, thread.operator_user_id)
 
 
-def _peer_payload(user: User | None) -> dict[str, Any] | None:
+def _peer_payload(user: User, name: str) -> dict[str, Any]:
     """The counterparty as a chat row displays it: id + name + avatar (P-1).
 
-    Telegram first/last name -- the same convention as
-    masters.service.get_master_full_name, so a master carries one name
-    everywhere (diary feed, practice cards, chat list alike);
-    MasterProfile.display_name is deliberately not consulted here for the
-    same reason it isn't there. `name` may be null (the columns are
-    nullable even though Telegram guarantees a first_name) -- the frontend
-    owns the role-appropriate fallback wording.
+    ONE name, chosen here by his side of the pair (BE-127; users/helpers.py):
+    the operator is the master -- his profile's name --, the client is there
+    as a participant -- the account's, though he may be a master himself.
+    The pair is directed (module header), so the side is a fact of the
+    thread, and the frontend needs no second name to choose from. Always a
+    name: a peer who is gone is no peer at all, null in the row.
     """
-    if user is None:
-        return None
-    parts = [p for p in (user.first_name, user.last_name) if p]
     return {
         "user_id": str(user.id),
-        "name": " ".join(parts) if parts else None,
+        "name": name,
         "avatar_url": user.avatar_url,
     }
+
+
+def _client_payload(user: User | None) -> dict[str, Any] | None:
+    """The client of a thread, as its master sees him."""
+    if user is None:
+        return None
+    return _peer_payload(user, display_name(user.first_name, user.last_name))
 
 
 def _keep_only_user_form_threads(payload: dict[str, Any]) -> None:
@@ -469,7 +473,7 @@ async def _attach_peers_from_comms(
         users = {u.id: u for u in result.scalars()}
     for thread in threads:
         if _is_user_form_row(thread):
-            thread["peer"] = _peer_payload(users.get(_client_uuid(thread)))
+            thread["peer"] = _client_payload(users.get(_client_uuid(thread)))
 
 
 def _counterparty_id(thread: ChatThread, viewer_id: UUID) -> UUID:
@@ -549,6 +553,15 @@ async def _local_thread_list(
             select(User).where(User.id.in_(peer_ids))
         )
         peers = {u.id: u for u in result.scalars()}
+    masters = await master_names_of(
+        {r.operator_user_id for r in rows if r.client_user_id == viewer_id}, session,
+    )
+
+    def peer_of(row: ChatThread) -> dict[str, Any] | None:
+        peer = peers.get(_counterparty_id(row, viewer_id))
+        if peer is not None and row.client_user_id == viewer_id:
+            return _peer_payload(peer, masters[row.operator_user_id])
+        return _client_payload(peer)
 
     unread = await _unread_by_thread(
         [row.comms_thread_id for row in rows], participant=viewer_id,
@@ -560,7 +573,7 @@ async def _local_thread_list(
             "id": str(row.comms_thread_id),
             "operator_value": str(row.operator_user_id),
             "created_at": row.created_at.isoformat(),
-            "peer": _peer_payload(peers.get(_counterparty_id(row, viewer_id))),
+            "peer": peer_of(row),
         }
         count = unread.get(str(row.comms_thread_id))
         if count is not None:
@@ -710,7 +723,9 @@ async def _create_or_get_thread(
     return payload, comms_thread_id, repointed
 
 
-def _open_response(payload: dict[str, Any], peer: User | None) -> dict[str, Any]:
+def _open_response(
+    payload: dict[str, Any], peer: dict[str, Any] | None,
+) -> dict[str, Any]:
     """The open-a-chat response: the comms thread, minus the seam detail.
 
     `created` exists so the handler can act on it and is not the
@@ -720,7 +735,7 @@ def _open_response(payload: dict[str, Any], peer: User | None) -> dict[str, Any]
     """
     return {
         **{k: v for k, v in payload.items() if k != "created"},
-        "peer": _peer_payload(peer),
+        "peer": peer,
     }
 
 
@@ -767,7 +782,9 @@ async def open_chat(
         session, client_id=user.id, operator_id=body.master_id,
     )
 
-    return _open_response(payload, master)
+    return _open_response(
+        payload, _peer_payload(master, await master_name_of(master.id, session)),
+    )
 
 
 @router.post("/students")
@@ -836,7 +853,7 @@ async def open_student_chat(
         session, client_id=body.student_id, operator_id=user.id,
     )
 
-    return _open_response(payload, student)
+    return _open_response(payload, _client_payload(student))
 
 
 def _parsed_created_at(payload: dict[str, Any]) -> datetime:
@@ -996,6 +1013,7 @@ async def _client_rows(
     if peer_ids:
         result = await session.execute(select(User).where(User.id.in_(peer_ids)))
         peers = {u.id: u for u in result.scalars()}
+    masters = await master_names_of(peer_ids, session)
 
     viewer_id = str(viewer.id)
     rows: list[dict[str, Any]] = []
@@ -1010,8 +1028,10 @@ async def _client_rows(
             row = {k: v for k, v in t.items() if k != "last_message"}
             row["channel"] = CHANNEL_CHAT
             peer_id = _uuid_of(t.get("operator_value"))
-            row["peer"] = _peer_payload(
-                peers.get(peer_id) if peer_id is not None else None
+            row["peer"] = (
+                _peer_payload(peers[peer_id], masters[peer_id])
+                if peer_id in peers
+                else None
             )
             row["last_message"] = _dm_last_message(t.get("last_message"))
             rows.append(row)

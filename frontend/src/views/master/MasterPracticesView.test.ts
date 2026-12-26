@@ -139,6 +139,7 @@ function practice(id: string, overrides: Partial<PracticeResponse> = {}): Practi
   return {
     id,
     master_id: 'm1',
+    master_name: 'Мастер',
     practice_type: 'live',
     status: 'scheduled',
     title: `Практика ${id}`,

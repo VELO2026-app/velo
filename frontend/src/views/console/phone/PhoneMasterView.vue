@@ -15,7 +15,7 @@
 <template>
   <PhoneScreen
     class="phone-master"
-    :title="master ? masterDisplayName(master) : t('console.modules.masters')"
+    :title="master ? master.display_name : t('console.modules.masters')"
     :parent="{ name: 'console-masters' }"
     testid="phone-master"
   >
@@ -43,7 +43,7 @@
       <ConsoleCard>
         <div class="phone-master__summary">
           <PersonCell
-            :name="masterDisplayName(master)"
+            :name="master.display_name"
             :url="master.avatar_url"
             :sub="accountLines(master.telegram_id, master.account_email)"
           />
@@ -112,7 +112,6 @@ import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { routeParam } from '@/router/routeParam'
-import { masterDisplayName } from '@/utils/adminHelpers'
 
 const route = useRoute()
 const router = useRouter()

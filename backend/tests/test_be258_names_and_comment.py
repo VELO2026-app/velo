@@ -46,10 +46,12 @@ async def boss(client: AsyncClient) -> dict:
     return await admin(client, BAND_MIN)
 
 
-async def _master(client: AsyncClient, n: int, *name: str | None, **kw) -> dict:
+async def _master(
+    client: AsyncClient, n: int, *name: str | None, studio: str = "Studio", **kw,
+) -> dict:
     return await person(
         client, BAND_MIN + n, *name, role=UserRole.MASTER,
-        profile={"display_name": "Studio", "methods": ["yoga"]}, **kw,
+        profile={"display_name": studio, "methods": ["yoga"]}, **kw,
     )
 
 
@@ -76,11 +78,15 @@ async def _payout(master: dict, amount: int = 5000) -> UUID:
 async def test_the_payouts_name_their_masters(
     client: AsyncClient, boss: dict,
 ) -> None:
-    """"First Last" and not the display name; a nameless one and a revoked one
-    keep a row with a name; the filter takes one master."""
+    """The name of the application and not of the account (BE-127; it was the
+    account's "First Last", "Мастер" for one without): the account of a master
+    may be nameless; a revoked one keeps a row with his name; the filter takes
+    one master."""
     ira = await _master(client, 1, "Ira", "Bondar")
-    nameless = await _master(client, 2, None, None)
-    revoked = await _master(client, 3, "Taras", None, status="suspended")
+    nameless = await _master(client, 2, None, None, studio="Studio Two")
+    revoked = await _master(
+        client, 3, "Taras", None, studio="Studio Three", status="suspended",
+    )
     for who in (ira, ira, nameless, revoked):
         await _payout(who)
 
@@ -93,12 +99,12 @@ async def test_the_payouts_name_their_masters(
         assert body["total"] == len(body["items"])
         return [item["master_name"] for item in body["items"]]
 
-    assert await names(master_id=str(ira["id"])) == ["Ira Bondar"] * 2
-    assert await names(master_id=str(nameless["id"])) == ["Мастер"]
-    assert await names(master_id=str(revoked["id"])) == ["Taras"]
+    assert await names(master_id=str(ira["id"])) == ["Studio"] * 2
+    assert await names(master_id=str(nameless["id"])) == ["Studio Two"]
+    assert await names(master_id=str(revoked["id"])) == ["Studio Three"]
     assert await names(master_id=str(ira["id"]), status="approved") == []
     assert await names(master_id=str(uuid4())) == []
-    assert {"Ira Bondar", "Мастер", "Taras"} <= set(await names())
+    assert {"Studio", "Studio Two", "Studio Three"} <= set(await names())
 
 
 @pytest.mark.parametrize(
@@ -113,7 +119,7 @@ async def test_a_decision_answers_with_the_name(
         f"{WITHDRAWALS}/{payout}/{act}", headers=boss["h"], json=body,
     )
     assert resp.status_code == 200, resp.text
-    assert resp.json()["master_name"] == "Ira Bondar"
+    assert resp.json()["master_name"] == "Studio"
     assert resp.json()["payout_details"]["method"] == "bank"
 
 
@@ -144,12 +150,14 @@ async def _found(client: AsyncClient, boss: dict, **params) -> dict[str, dict]:
 async def test_the_reports_name_both_sides(
     client: AsyncClient, boss: dict,
 ) -> None:
+    """A master reported is named by his application, one who reports -- a
+    person, as any other -- by his account."""
     ira = await _master(client, 1, "Ira", "Bondar")
     mute = await person(client, BAND_MIN + 2, None, None)
     session_id = await practice(ira, "Morning", datetime.now(UTC))
     deleted = await practice(ira, "Gone draft", datetime.now(UTC), status="deleted")
     expected = {
-        await _report(mute, "master", ira["id"]): ("Участник", "Ira Bondar"),
+        await _report(mute, "master", ira["id"]): ("Участник", "Studio"),
         await _report(mute, "practice", session_id): ("Участник", "Morning"),
         await _report(mute, "practice", deleted): ("Участник", "Gone draft"),
         await _report(mute, "practice", uuid4()): ("Участник", None),
@@ -167,13 +175,15 @@ async def test_the_reports_name_both_sides(
         assert (card["reporter_name"], card["target_name"]) == names
 
 
-async def test_a_nameless_master_is_named_as_masters_are(
+async def test_a_master_without_an_account_name_is_named_as_masters_are(
     client: AsyncClient, boss: dict,
 ) -> None:
+    """By his application, as every master is; "Мастер" for him is gone with
+    the state it named (BE-127): no master is without a name."""
     mute = await _master(client, 1, None, None)
     who = await person(client, BAND_MIN + 2, "Lev")
     key = await _report(who, "master", mute["id"])
-    assert (await _found(client, boss))[key]["target_name"] == "Мастер"
+    assert (await _found(client, boss))[key]["target_name"] == "Studio"
 
 
 @pytest.mark.parametrize(

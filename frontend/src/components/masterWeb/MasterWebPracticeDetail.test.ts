@@ -31,6 +31,7 @@ function practice(overrides: Partial<PracticeResponse> = {}): PracticeResponse {
   return {
     id: 'p1',
     master_id: 'm1',
+    master_name: 'Мастер',
     practice_type: 'live',
     status: 'scheduled',
     title: 'Утренняя йога',
@@ -384,14 +385,6 @@ describe('the participants', () => {
     const badge = host?.querySelector('[data-testid="console-table-row"] .console-badge')
     expect(norm(badge?.textContent)).toBe('waitlisted')
     expect(badge?.classList.contains('console-badge--muted')).toBe(true)
-  })
-
-  it('call a participant with no name by the start of the account id', () => {
-    mount({
-      attendance: attendance({ items: [member(1, { user_display_name: null })] }),
-    })
-
-    expect(norm(host?.querySelector('.person-cell__name')?.textContent)).toBe('#user_100')
   })
 
   it('say that nobody has booked, with a table of nothing but its head', () => {

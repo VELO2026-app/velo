@@ -85,17 +85,12 @@
           :direction="practice.direction"
         >
           <template #meta>
-            <slot name="practice-meta">
+            <slot name="practice-meta" :practice="practice">
               <span class="form-shell__practice-meta-cell">
                 <!-- tz-i18n 2.2a: the whole phrase is one key with a name
                      param -- non-Russian locales assemble it differently
-                     ("with {name}"), the instrumental-case fallback is the
-                     hostFallback key. -->
-                {{
-                  t('shared.form.hostLine', {
-                    name: practice.master_name ?? t('shared.form.hostFallback'),
-                  })
-                }}
+                     ("with {name}"). -->
+                {{ t('shared.form.hostLine', { name: practice.master_name }) }}
               </span>
             </slot>
           </template>

@@ -162,7 +162,10 @@ async def world(client: AsyncClient) -> dict:
         s.add(
             MasterProfile(
                 user_id=master["id"],
-                data={"account": {"status": "verified"}, "profile": {"bio": "m"}},
+                data={"account": {"status": "verified"}, "profile": {
+                    "display_name": "Test Master",
+                    "bio": "m",
+                }},
             )
         )
         await s.commit()
