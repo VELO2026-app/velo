@@ -50,6 +50,9 @@ from tests.meet_stub import CALLS, DROP, KEY, FakeMeet, service
 from tests.stream_world import World
 
 T = datetime(2026, 12, 22, 10, 0, tzinfo=UTC)
+# The year of the practices here: the next one, whenever the suite runs -- the
+# service refuses a practice that is over (BE-447).
+YEAR = datetime.now(UTC).year + 1
 
 
 @pytest.fixture
@@ -85,7 +88,7 @@ def _terms(**more: object) -> Terms:
         "practice_id": uuid4(),
         "generation": 1,
         "title": "Ранок",
-        "starts_at": datetime(2030, 1, 2, 3, 4, 5, 678, tzinfo=UTC),
+        "starts_at": datetime(YEAR, 1, 2, 3, 4, 5, 678, tzinfo=UTC),
         "duration_minutes": 60,
         "timezone": "Europe/Kyiv",
         "places": 12,
@@ -113,7 +116,7 @@ async def test_a_creation_by_the_contract(fake: FakeMeet) -> None:
     [(method, path, body)] = fake.calls
     assert (method, path) == ("POST", "/v1/meetings")
     assert body == {
-        "closes_at": "2030-01-02T05:04:05Z",
+        "closes_at": f"{YEAR}-01-02T05:04:05Z",
         "max_participants": 12,
         "wait_for_host": True,
         "creation_key": f"{terms.practice_id}:3",
@@ -130,7 +133,7 @@ async def test_a_change_and_a_close(fake: FakeMeet) -> None:
     assert changed.data is None and not changed.entry_urls
     [(_, path, body)] = fake.calls_to("PATCH", "/v1/")
     assert path == f"/v1/meetings/{made.external_id}"
-    assert body == {"closes_at": "2030-01-02T05:04:05Z", "max_participants": 9}
+    assert body == {"closes_at": f"{YEAR}-01-02T05:04:05Z", "max_participants": 9}
     await CONNECTOR.close(service(), made)
     await CONNECTOR.close(service(), made)
     assert fake.meetings[made.external_id]["closed_by"] == "consumer"
@@ -280,8 +283,8 @@ async def test_the_refusals_a_person_is_told_of(state: str, fake: FakeMeet) -> N
         await CONNECTOR.close(service(), made)
         facts = {"closed_at": "2026-12-22T11:00:00Z", "closed_by": "consumer"}
     elif state == "too_early":
-        fake.opens[made.external_id] = "2030-01-01T00:00:00Z"
-        facts = {"opens_at": "2030-01-01T00:00:00Z"}
+        fake.opens[made.external_id] = f"{YEAR}-01-01T00:00:00Z"
+        facts = {"opens_at": f"{YEAR}-01-01T00:00:00Z"}
     else:
         await CONNECTOR.enter(service(), made, _person())
         facts = {"max_participants": 1}

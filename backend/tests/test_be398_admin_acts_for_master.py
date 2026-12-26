@@ -73,7 +73,8 @@ CANCELLED = "practice.cancelled_by_admin"
 DELETED = "practice.deleted_by_admin"
 CREATED = "practice.created_by_admin"
 
-_SLOT = datetime(2031, 6, 3, 10, 0, tzinfo=UTC)
+# Next year's, whenever the suite runs: a practice still to come (BE-447).
+_SLOT = datetime(datetime.now(UTC).year + 1, 6, 3, 10, 0, tzinfo=UTC)
 _PRICE = 4000
 
 

@@ -70,7 +70,8 @@ PRACTICES = "/api/v1/practices"
 OPEN_URL = "/api/v1/one-on-one/open"
 _BOT_URL = "https://t.me/be368_bot"
 PRICE = 1500
-_SLOT = datetime(2031, 6, 7, 10, 0, tzinfo=UTC)
+# Next year's, whenever the suite runs: a practice still to come (BE-447).
+_SLOT = datetime(datetime.now(UTC).year + 1, 6, 7, 10, 0, tzinfo=UTC)
 
 ASSIGNED = "practice.one_on_one_assigned"
 REQUESTED = "practice.one_on_one_requested"

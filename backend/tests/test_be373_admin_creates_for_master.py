@@ -67,7 +67,8 @@ ADMIN_EVENT = "practice_created_by_admin"
 ADMIN_TYPE = "practice.created_by_admin"
 CURATOR_TYPE = "school.practice_created_for_master"
 
-_SLOT = datetime(2031, 5, 6, 10, 0, tzinfo=UTC)
+# Next year's, whenever the suite runs: a practice still to come (BE-447).
+_SLOT = datetime(datetime.now(UTC).year + 1, 5, 6, 10, 0, tzinfo=UTC)
 _KIND = "be373_consultation"
 
 

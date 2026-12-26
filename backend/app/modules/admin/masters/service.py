@@ -223,8 +223,8 @@ async def verify_master(
 
     # BE-59: every school that offered this person a master role while
     # they were not verified now asks them "yes / no". Here, while the
-    # profile is held FOR UPDATE (_load_pending_profile) -- the order of
-    # schools/service.py's header, profile before offers.
+    # profile is held FOR UPDATE (_load_pending_profile) -- profile before
+    # offers (app/core/lock_order.py, 3).
     await announce_pending_master_offers(user_id, session)
 
     promoted = await _promote_custom_methods(promote or [], session)
@@ -555,7 +555,7 @@ async def reject_master(
 
     # BE-59: the appointments waiting for this verification are closed, and
     # each school's curator is told. Under the same FOR UPDATE as the
-    # status write -- profile before offers, schools' order.
+    # status write -- profile before offers (app/core/lock_order.py, 3).
     await close_pending_master_offers(user_id, session)
 
     # M-01: audit trail for master rejection.

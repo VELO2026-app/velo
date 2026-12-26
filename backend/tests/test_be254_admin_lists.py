@@ -517,9 +517,11 @@ async def test_the_days_are_the_instances_and_both_are_included(
 ) -> None:
     """The instance is in Kyiv (ci.env): its day starts at 21:00 or 22:00 UTC
     of the day before."""
-    day = date(2027, 3, 10)
+    # Next year's, whenever the suite runs: practices still to come (BE-447).
+    day = date(datetime.now(UTC).year + 1, 3, 10)
+    before, after = day - timedelta(days=1), day + timedelta(days=1)
     start, end = instance_day_bounds(day, day)
-    assert start.date() == date(2027, 3, 9), "the instance's day is UTC's here"
+    assert start.date() == before, "the instance's day is UTC's here"
     second = timedelta(seconds=1)
     await practice(master, f"{MARK} before", start - second)
     await practice(master, f"{MARK} first", start)
@@ -534,7 +536,7 @@ async def test_the_days_are_the_instances_and_both_are_included(
     assert await found(date_from=str(day)) == ["first", "last", "after"]
     assert await found(date_to=str(day)) == ["before", "first", "last"]
     # A range that ends before it starts holds nothing.
-    assert await found(date_from="2027-03-11", date_to="2027-03-09") == []
+    assert await found(date_from=str(after), date_to=str(before)) == []
 
 
 @pytest.mark.parametrize("name", ["date_from", "date_to"])

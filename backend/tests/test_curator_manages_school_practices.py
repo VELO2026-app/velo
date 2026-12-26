@@ -80,7 +80,8 @@ _TID_ADMIN = 89206
 _PUBLISHED = "school.master_practice_published"
 _EDITED = "school.master_practice_edited"
 _DELETED = "school.master_practice_deleted"
-_SLOT = datetime(2031, 5, 6, 9, 0, tzinfo=UTC)
+# Next year's, whenever the suite runs: a practice still to come (BE-447).
+_SLOT = datetime(datetime.now(UTC).year + 1, 5, 6, 9, 0, tzinfo=UTC)
 
 
 # ===========================================================================

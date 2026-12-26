@@ -1087,7 +1087,8 @@ async def test_every_variable_a_reminders_contract_lists_is_sent(
     format_event_time gives, and exactly the variables its texts contract
     lists (BE-268: the contract, not the profile's sheets, which left for
     the brands' packages); its action is open_practice."""
-    anchor = datetime(2031, 3, 7, 18, 30, tzinfo=UTC)
+    # Next year's, whenever the suite runs: still to come (BE-447).
+    anchor = datetime(datetime.now(UTC).year + 1, 3, 7, 18, 30, tzinfo=UTC)
     await schedule_booking_reminders(
         db_session,
         booking_id=SYNTH_BOOKING,

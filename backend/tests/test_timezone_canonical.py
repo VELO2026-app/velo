@@ -452,7 +452,8 @@ async def test_time_of_day_filter_for_a_viewer_who_came_with_an_old_name(
             description="x",
             practice_type=PracticeType.LIVE.value,
             status="scheduled",
-            scheduled_at=datetime(2031, 5, 6, 3, 0, tzinfo=UTC),
+            # Next year's, whenever the suite runs: still to come (BE-447).
+            scheduled_at=datetime(datetime.now(UTC).year + 1, 5, 6, 3, 0, tzinfo=UTC),
             duration_minutes=60,
             timezone="UTC",
             max_participants=20,

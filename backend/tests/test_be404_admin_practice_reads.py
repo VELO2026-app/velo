@@ -51,7 +51,8 @@ _TID_MAX = 82399
 ADMIN_URL = "/api/v1/admin/practices"
 MASTER_URL = "/api/v1/practices"
 
-_SLOT = datetime(2031, 7, 8, 10, 0, tzinfo=UTC)
+# Next year's, whenever the suite runs: a practice still to come (BE-447).
+_SLOT = datetime(datetime.now(UTC).year + 1, 7, 8, 10, 0, tzinfo=UTC)
 _PRICE = 4000
 
 

@@ -745,9 +745,9 @@ async def make_master(
     # arrives verified already and was announced (and told, BE-104) by
     # verify_master then. The profile is held FOR UPDATE since it was
     # loaded (or, freshly created, by its INSERT, flushed by the autoflush
-    # in front of the call) -- profile before offers, the order of
-    # schools/service.py's header. BE-104: the person is told
-    # before the schools ask.
+    # in front of the call) -- profile before offers
+    # (app/core/lock_order.py, 3). BE-104: the person is told before the
+    # schools ask.
     if not had_master:
         await emit_master_verified(session, user_id)
         await announce_pending_master_offers(user_id, session)

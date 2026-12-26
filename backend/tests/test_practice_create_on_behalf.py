@@ -73,7 +73,8 @@ _TID_OUTSIDER = 89148
 
 _EVENT = "practice_created_by_curator"
 _TYPE = "school.practice_created_for_master"
-_SLOT = datetime(2031, 3, 4, 10, 0, tzinfo=UTC)
+# Next year's, whenever the suite runs: a practice still to come (BE-447).
+_SLOT = datetime(datetime.now(UTC).year + 1, 3, 4, 10, 0, tzinfo=UTC)
 
 
 # ===========================================================================

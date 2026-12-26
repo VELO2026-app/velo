@@ -20,8 +20,8 @@ populate_existing where the session held the object).
      4  school_member
      5  users, then master_profiles FOR SHARE: section 3
      6  school_transfer
-     7  school_master_offer
-     8  school_invite, school_block
+     7  school_invite
+     8  school_block
      9  practices                all in one statement, ORDER BY id
     10  the rows under a practice: section 2
     11  users                    the people of the money, by id
@@ -29,7 +29,8 @@ populate_existing where the session held the object).
     13  the ledgers' owners      their users rows FOR KEY SHARE, then their
                                  master_profiles FOR UPDATE, each by user_id
     14  promos
-    15  school                   once
+    15  school_master_offer
+    16  school                   once
         new rows: a journal event, a member, a block, an offer
 
    A position is a rule because an INSERT locks too: its foreign keys take
@@ -87,13 +88,9 @@ populate_existing where the session held the object).
    drafts included: a publication for him takes his member row (4) first and
    meets the block there.
 
-   A person made a master, or refused, is at 5 as well: his users row, his
-   profile FOR UPDATE, then his offers (7).
-
-   AGAINST THIS LINE TODAY: a block in a school takes the person's offer (7)
-   and then, for his refund, his users row (11); an approval holds that row
-   and comes to the offer. 40P01, BE-444; the marker is in
-   schools/service.py _block_member_core.
+   A person made a master is at 5 as well: his users row, his profile FOR
+   UPDATE, then his offers (15). A refusal of his application takes the
+   profile and the offers.
 
 
 4. THE USERS ROW
@@ -122,9 +119,13 @@ populate_existing where the session held the object).
    Last of the rows somebody else may be waiting for, once, and before any
    row that references it is inserted, at the strength the function needs. Who
    has it goes on only to rows he holds, rows under a practice he holds, and
-   new rows. Deleting a school deletes its children first, by hand, in the
-   order of section 1, and clears its practices: a cascade would take them
-   after the school.
+   new rows. Deleting a school deletes its children first, by hand, and clears
+   its practices: a cascade would take them after the school.
+
+   ITS OFFERS GO BEFORE ITS PRACTICES THERE, 15 before 9. It closes no cycle:
+   the one writer that comes to an offer (15) holding practices (9) is a block
+   in the school, and it waits at the member row (4), which the deletion takes
+   first of all. Everybody else who takes an offer holds no practice.
 
 
 6. CHAINS OF THEIR OWN

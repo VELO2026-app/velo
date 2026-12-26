@@ -1527,8 +1527,8 @@ async def _block_member_core(
     kind: str | None = None,
 ) -> bool:
     """The school block (BE-79) after the caller's door: the member row
-    deleted, the transfer and the offer gone, the school's practices closed to
-    the person, the school re-locked, the block row in the member row's
+    deleted, the transfer gone, the school's practices closed to the person,
+    the offer gone, the school re-locked, the block row in the member row's
     place, the journal and the notification. True when it blocked; False when the
     person was already blocked (as a member of `kind`, if given) and
     nothing was written; `missing` raised for a person who is neither.
@@ -1568,31 +1568,6 @@ async def _block_member_core(
     transfer_cancelled = await _drop_pending_transfer_for(
         school.id, user_id, session,
     )
-    # KNOWN CEILING -- this block and an admin's approval of the same person:
-    #   1. Mechanics: the block takes the offer here, then the practices, then
-    #      the person's users row, which the refund of his booking writes. An
-    #      approval (verify_master, make_master, apply_for_master) takes his
-    #      users row, his profile, then his offers
-    #      (announce_pending_master_offers). A student with an offer waiting
-    #      for his verification and a future booking in the school, blocked
-    #      while he is approved: 40P01, a 500 to one of the two.
-    #   2. Status: acknowledged by design.
-    #   3. Task: BE-444.
-    #   4. Trigger: a 40P01 on a block in a school or on verify_master /
-    #      make_master / apply_for_master.
-    #   5. Agreed fix form: delete the offer after close_practices_to and
-    #      before the school is taken -- the offer then comes after the
-    #      users row on both sides.
-    #   6. Rejected: doing it in BE-443, which moves the procedure and leaves
-    #      the order of every lock as it was; and taking the person's users
-    #      row before the offer -- the practices would then come after it,
-    #      against every booking and cancellation.
-    await session.execute(
-        delete(SchoolMasterOffer).where(
-            SchoolMasterOffer.school_id == school.id,
-            SchoolMasterOffer.to_user_id == user_id,
-        )
-    )
 
     # The school's practices close to this person (gate ruling 2). HIS OWN
     # PRACTICES HERE ARE HELD TOO (K3) and left untouched: every one he could
@@ -1612,6 +1587,16 @@ async def _block_member_core(
             Practice.master_id == user_id,
             Practice.status != PracticeStatus.DELETED.value,
         ),
+    )
+    # The offer HERE, after the refunds and not beside the transfer (BE-444): an
+    # approval of this person (verify_master, make_master, apply_for_master)
+    # holds his users row and comes to his offers, and a refund above writes
+    # that row -- the offer first, the two waited for each other: 40P01.
+    await session.execute(
+        delete(SchoolMasterOffer).where(
+            SchoolMasterOffer.school_id == school.id,
+            SchoolMasterOffer.to_user_id == user_id,
+        )
     )
 
     data = {

@@ -37,6 +37,7 @@
 
 import os
 import subprocess
+import sys
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from functools import cache
 
@@ -143,7 +144,7 @@ async def setup_infrastructure():
 
     # Run Alembic migrations (ensures tables exist).
     result = subprocess.run(
-        ["python", "-m", "alembic", "upgrade", "head"],
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
         capture_output=True,
         text=True,
         env={**os.environ, "DATABASE_URL": suite_database_url},

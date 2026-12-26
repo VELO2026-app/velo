@@ -141,8 +141,6 @@ jobs:
       STORAGE_SECRET_KEY: e2e-no-storage
       PRIMER_RELEASE: ci
       PRIMER_COMMIT: ${{ github.sha }}
-      # Invite screens need it: the backend mints t.me links from it.
-      TELEGRAM_BOT_URL: https://t.me/velo_e2e_bot
       COMMS_API_URL: http://127.0.0.1:8899
       COMMS_SERVICE_TOKEN: e2e-comms
       COMMS_RELAY_ENABLED: 'false'
