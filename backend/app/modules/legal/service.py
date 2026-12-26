@@ -15,9 +15,10 @@
 # ALL OR NOTHING. The form of every document is checked by the request's
 # schema before the first row; the rows go in one statement.
 #
-# LOCK ORDER. The rows of a request are inserted in the order of (document,
-# version), whatever order they came in: two requests of one person naming
-# the same documents in opposite orders would otherwise wait for each other.
+# LOCK ORDER (app/core/lock_order.py, 6). The rows of a request are inserted in
+# the order of (document, version), whatever order they came in: two requests
+# of one person naming the same documents in opposite orders would otherwise
+# wait for each other.
 #
 # KNOWN CEILING -- a consent to a document that does not exist is recorded.
 #   1. Mechanics: the backend does not read the brand's package, so an id and

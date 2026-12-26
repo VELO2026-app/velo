@@ -33,6 +33,7 @@ import app.modules.bookings.service as bookings_module
 import app.modules.masters.groups_service as groups_module
 import app.modules.packages.service as packages_module
 import app.modules.practices.cancel_service as cancel_module
+import app.modules.practices.close_service as close_module
 import app.modules.practices.service as practices_module
 import app.modules.schools.service as schools_module
 import app.modules.waitlist.service as waitlist_module
@@ -302,7 +303,7 @@ async def test_a_block_and_a_confirmation(
     if block_first:
         result = await race(
             monkeypatch, holder=block,
-            pause_in=(groups_module, "lock_refund_owners"), pause="after",
+            pause_in=(close_module, "lock_refund_owners"), pause="after",
             rival=confirm,
         )
         assert_no_deadlock(result)
@@ -352,18 +353,21 @@ async def test_a_queue_entry_is_taken_only_under_its_practice(
 ) -> None:
     """A place on another practice, got after the block read what to take, is
     not touched: its practice is not held (KNOWN CEILING, block_student)."""
+    seen = await _queued(w["one"], await _practice(w, in_school=False))
     late = await _practice(w, in_school=False)
     made = []
-    real = groups_module.lock_refund_owners
+    real = close_module.open_request_practice_ids
 
-    async def _meanwhile(**kwargs):
+    # The last read before the practices are taken.
+    async def _meanwhile(*args, **kwargs):
         made.append(await _queued(w["one"], late, status="waiting"))
-        await real(**kwargs)
+        return await real(*args, **kwargs)
 
-    monkeypatch.setattr(groups_module, "lock_refund_owners", _meanwhile)
+    monkeypatch.setattr(close_module, "open_request_practice_ids", _meanwhile)
     async with get_session_factory()() as s:
         await _blocks_student(w, w["one"])(s)
         await s.commit()
+    assert await _entry(seen) == "removed"
     assert await _entry(made[0]) == "waiting"
 
 

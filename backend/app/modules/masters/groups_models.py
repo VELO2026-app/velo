@@ -232,8 +232,8 @@ class MasterStudentInvite(UUIDMixin, Base):
     token is stored, as group_invite's is: it grants a link to this master,
     which he can take back by a block.
 
-    THE ROW IS ALSO THE MEETING POINT of the writers it serves (LOCK ORDER,
-    groups_service.py header): a join holds it FOR SHARE, a block FOR
+    THE ROW IS ALSO THE MEETING POINT of the writers it serves (groups_service.py
+    header): a join holds it FOR SHARE, a block FOR
     UPDATE, a reset updates it.
     """
 

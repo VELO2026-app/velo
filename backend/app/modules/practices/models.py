@@ -277,7 +277,7 @@ class Practice(JSONBMixin, UUIDMixin, TimestampMixin, Base):
     # refuses any other value (practice_school_immutable); series children
     # copy it from their root at birth. The only writer after creation is
     # the school's own deletion, which sets it NULL (delete_school,
-    # explicitly and under the module's lock order; ondelete="SET NULL" is
+    # explicitly and in the order of app/core/lock_order.py; ondelete="SET NULL" is
     # the backstop for a row that reaches the column without passing
     # through that function). What NULL then means (owner ruling,
     # 2026-10-01): the practice becomes, or stays, an ordinary public

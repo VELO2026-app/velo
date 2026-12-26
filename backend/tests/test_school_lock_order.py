@@ -1,14 +1,13 @@
 # =============================================================================
 # VELO -- schools: one lock order, and the windows it closes (BE-95)
 # =============================================================================
-# The module's lock order is written once, in the header of
-# app/modules/schools/service.py. Every test here puts two real
-# service calls in flight at once through tests/school_race_harness.py:
-# the holder is paused inside its window by wrapping a real function, the
-# rival runs into it, and the holder is released. THE ASSERTION IS AN
-# INVARIANT, not a winner, and each one carries its pair: not only "the
-# transition did not happen" but "the row the rival left is exactly as the
-# rival left it".
+# The lock order is written once, in app/core/lock_order.py. Every test here
+# puts two real service calls in flight at once through
+# tests/school_race_harness.py: the holder is paused inside its window by
+# wrapping a real function, the rival runs into it, and the holder is released.
+# THE ASSERTION IS AN INVARIANT, not a winner, and each one carries its pair:
+# not only "the transition did not happen" but "the row the rival left is
+# exactly as the rival left it".
 #
 # Two families:
 #

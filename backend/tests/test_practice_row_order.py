@@ -1,5 +1,5 @@
 # =============================================================================
-# PRACTICE ROW ORDER (practices/service.py, header) -- every writer of
+# The order of practice rows (app/core/lock_order.py, 2) -- every writer of
 # several practice rows takes them in ONE statement ORDER BY id.
 # =============================================================================
 #

@@ -2,7 +2,7 @@
 # VELO -- schools: the windows that answered 500 (BE-95 F1, F3-F8)
 # =============================================================================
 # Same harness and the same lock order as test_school_lock_order.py (the
-# order itself is written once, in the header of schools/service.py).
+# order itself is written once, in app/core/lock_order.py).
 # These are the windows whose LOUD outcome was a 500: a deadlock between a
 # delete and an accept, or an FK failure escaping from a writer that read
 # a school a moment before somebody deleted it.

@@ -507,7 +507,7 @@ async def _lock_cancel_set(
     as_admin: bool = False,
 ) -> list[Practice]:
     """Lock every practice this cancellation may touch -- in ONE statement,
-    ORDER BY id (PRACTICE ROW ORDER, practices/service.py).
+    ORDER BY id (app/core/lock_order.py, 2).
 
     The set is the primary itself plus, for "this_and_future", its series:
     the same root, the actor's right over each row, still cancellable. The
@@ -588,13 +588,11 @@ async def _lock_money_of(
 ) -> None:
     """Take every row the refunds of this action write, once for all its
     occurrences: their live bookings, the buyers with the people of open
-    requests to a «Личная», the packages, the ledgers' owners
-    (payments/purchase.py LOCKS) -- after the practices and BEFORE THE
-    SCHOOL (BE-116).
+    requests to a «Личная», the packages, the ledgers' owners -- after the
+    practices and BEFORE THE SCHOOL (BE-116; app/core/lock_order.py).
 
     BEFORE THE SCHOOL: whoever creates, publishes or offers for a master
-    holds his profile and comes to the school (schools/service.py header,
-    member -> master profile -> ... -> school). Cancelling as the curator
+    holds his profile and comes to the school. Cancelling as the curator
     with the school first and the profile in the refund met him the other
     way round: 40P01.
 
@@ -693,7 +691,7 @@ async def cancel_practice(
     """
     # READ, not lock: the right and the shape of the set are decided on an
     # unlocked copy, and every row is then taken in ONE statement by id
-    # (PRACTICE ROW ORDER, practices/service.py). Taking the primary first
+    # (app/core/lock_order.py, 2). Taking the primary first
     # and its series after was a 40P01 against delete_school and
     # block_student (BE-64 follow-up, O1/O2).
     read = (
@@ -727,8 +725,7 @@ async def cancel_practice(
     occurrences = [primary, *siblings]
     await _lock_money_of(occurrences, session)
 
-    # The school comes AFTER every practice row and after the owners of the
-    # money (schools/service.py header).
+    # The school comes after the rows of the money (_lock_money_of).
     # BE-74 (the BE-59 finding, carried here): OWNERSHIP RE-CHECKED UNDER
     # THE SCHOOL LOCK before anything is written. curated_group_id_for_
     # practice is a read, and the school can change hands between it and

@@ -9,7 +9,7 @@
 # 2. dev_admin_simulator --reset-master goes through the projection: a
 #    verified profile deleted is group:masters left, role=user without the
 #    switched-away marker is group:admins and the support roster left --
-#    read from rows it holds (LOCK ORDER in app/modules/users/service.py),
+#    read from rows it holds (THE ADMIN ROSTER in app/modules/users/service.py),
 #    which the two races measure.
 #
 # Every drop of an admin capability here keeps another admin in the band:
@@ -325,7 +325,7 @@ async def test_reset_waits_for_a_verification_and_leaves_the_masters_it_joined(
 
     BE-324: verify_master held the profile alone and reset waited on it; the
     verification now writes the person's row (the comms roles), so it takes
-    the row first (LOCK ORDER users -> master_profiles) and reset waits on
+    the row first (app/core/lock_order.py, 4) and reset waits on
     the row. Before that order the two deadlocked -- this test caught it."""
     admin = await _keep_another_admin()
     uid = await _make_user(BAND_MIN + 10, role=UserRole.USER.value)

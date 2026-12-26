@@ -39,8 +39,8 @@
 # changes while their batch runs gets their own snapshot by the change;
 # comms orders the two by version.
 #
-# LOCK ORDER: the request's row, then the outbox rows the batch inserts.
-# The users rows are read, not locked. Nothing else takes comms_resyncs.
+# LOCK ORDER: app/core/lock_order.py, 6. The users rows are read, not locked.
+# Nothing else takes comms_resyncs.
 # =============================================================================
 
 from datetime import UTC, datetime

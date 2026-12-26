@@ -75,31 +75,22 @@
 # The platform's share is booked at the completion only, as it always was
 # (book_platform_share).
 #
-# LOCKS (BE-302). Every writer of a school practice's money writes two
-# ledgers: the master's and the curator's -- the purchase, the completion,
-# the late cancel, the refund. Each takes the owners' rows first, in one
-# order (payments/service.py lock_ledger_owners), after the practice its
-# caller holds: two of them where A curates B's school and B curates A's
-# would otherwise take the two profiles in opposite orders. A transaction
-# of several refunds takes the owners of all of them before the first
-# (refund.py lock_refund_owners) -- a cancellation of several occurrences
-# those of every occurrence, and before the school (BE-116,
-# practices/cancel_service.py _lock_money_of). The buyer's users row comes before the
-# owners: the purchase takes it FOR NO KEY UPDATE (P-07), and the refunds and
-# the late cancel their buyers' the same, sorted (payments/service.py
-# lock_people) -- owners first, a refund closed a cycle with a purchase by
-# the same buyer (BE-353). So does every other row of a person written
-# after the owners, a KEY SHARE of an FK included (BE-357): the completion
-# takes the participants it projects into the diary (lock_people, in
-# bookings/service.py _finalize_practice_core), a withdrawal the master's
-# own row (lock_ledger_owners, withdrawals/service.py). The writers that take a master profile
-# BEFORE a practice (schools/service.py LOCK ORDER: FOR SHARE by a curator
-# creating for a master or publishing his draft, by an offer of
-# mastership) hold a draft, a new practice or no practice at all; these
-# hold a practice that is bought or being bought, never a draft, so they
-# close no cycle with them over a practice. Over the master's users row
-# they did -- each wrote a row referencing him after his profile -- and
-# they take it before the profile now (BE-357, lock_people).
+# LOCKS (BE-302): app/core/lock_order.py, positions 11-13. Every writer of a
+# school practice's money writes two ledgers, the master's and the curator's
+# -- the purchase, the completion, the late cancel, the refund. Each takes the
+# owners' rows before its first write (payments/service.py
+# lock_ledger_owners): two of them where A curates B's school and B curates
+# A's would otherwise take the two profiles in opposite orders. A transaction
+# of several refunds takes the owners of all of them at once (refund.py
+# lock_refund_owners), a cancellation of several occurrences those of every
+# occurrence (practices/cancel_service.py _lock_money_of).
+#
+# The buyer comes before the owners: owners first, a refund closed a cycle
+# with a purchase by the same buyer (BE-353). So does every other row of a
+# person written after the owners, a KEY SHARE of an FK included (BE-357): the
+# completion takes the participants it projects into the diary
+# (bookings/service.py _finalize_practice_core), a withdrawal the master's
+# own row (withdrawals/service.py).
 #
 # WHY NOT FOR UPDATE (BE-419). The booking is inserted before its purchase,
 # and its FK holds KEY SHARE on the buyer. FOR UPDATE waits for that of every
@@ -108,16 +99,13 @@
 # one buyer is decided one purchase after the other, each on what the one
 # before it left.
 #
-# THE PACKAGE'S ROW (BE-307) comes after the buyer's and before the owners:
-# a purchase paid by a package takes it FOR UPDATE after the buyer (WHO
-# PAYS), a refund of such a purchase after lock_people of its buyer
-# (refund.py lock_package_of), an admin's refund of the rest after the
-# buyer (packages/service.py refund_remainder). It holds the
+# THE PACKAGE'S ROW (BE-307) stands between the two: a purchase paid by a
+# package takes it FOR UPDATE under the buyer's (WHO PAYS), a refund of such a
+# purchase the same way (packages/service.py lock_package_of), an admin's
+# refund of the rest too (packages/service.py refund_remainder). It holds the
 # count: two bookings never take its last session twice. Every writer of a
-# package holds its buyer's row first, so the buyer's row alone already
-# serializes them; the package's row is the lock of the count itself, and
-# no writer takes it in another order -- none takes a buyer or a practice
-# after it.
+# package holds its buyer's row, so that row alone already serializes them;
+# the package's row is the lock of the count itself.
 #
 # LIST USER PURCHASES (Frontend Backlog):
 #   Read-only paginated list with practice JOIN for display.

@@ -1082,7 +1082,13 @@ async def test_block_cancels_and_refunds_future_confirmed_bookings(
     """The reused path: refund_booking() (payments/refund.py), same call
     shape refund_all_bookings_for_practice() already uses for a
     master-initiated cancel. Asserted via ITS effect: Purchase -> REFUNDED,
-    no ledger internals re-implemented here."""
+    no ledger internals re-implemented here.
+
+    What is not a live future booking is left alone: a past one, and one he
+    cancelled himself. Until BE-443 the second was a PENDING booking made by
+    hand: the assertion was right while this block took CONFIRMED alone. The
+    two blocks share one list of live statuses now (difference 6 of the BE-443
+    gate), and no path makes a PENDING booking."""
     master = await _make_verified_master(client, db_session, 99723)
     master_id = master["user"]["id"]
     headers = auth_headers(master["session_token"])
@@ -1113,16 +1119,16 @@ async def test_block_cancels_and_refunds_future_confirmed_bookings(
     )
     past_booking = await _booking(db_session, past_practice, student_id)
 
-    # A future booking that is only PENDING, not CONFIRMED -- must NOT be
-    # touched (task's literal scope: booking status CONFIRMED).
-    pending_practice = await _practice(
+    # A future booking he has cancelled himself -- must NOT be touched, and
+    # not counted.
+    ended_practice = await _practice(
         db_session, master_id, scheduled_hours_from_now=72
     )
-    pending_booking = await _booking(
+    ended_booking = await _booking(
         db_session,
-        pending_practice,
+        ended_practice,
         student_id,
-        status=BookingStatus.PENDING.value,
+        status=BookingStatus.CANCELLED.value,
     )
     # Same cross-session visibility rule as _make_verified_master: the BLOCK
     # endpoint reads practices/bookings through its own request session.
@@ -1141,8 +1147,9 @@ async def test_block_cancels_and_refunds_future_confirmed_bookings(
     await db_session.refresh(past_booking)
     assert past_booking.status == BookingStatus.CONFIRMED.value  # untouched
 
-    await db_session.refresh(pending_booking)
-    assert pending_booking.status == BookingStatus.PENDING.value  # untouched
+    await db_session.refresh(ended_booking)
+    assert ended_booking.status == BookingStatus.CANCELLED.value
+    assert ended_booking.cancellation_reason is None  # untouched
 
 
 @pytest.mark.asyncio

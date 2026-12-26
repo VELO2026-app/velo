@@ -73,14 +73,12 @@
 #      at the platform's expense.
 #      - Purchase -> REFUNDED; commission_cents stays, a snapshot.
 #
-#   Every refund, the late cancel (B) included, takes its buyer's users row
-#   before the ledgers' owners (lock_people; BE-353); a refund of a session
-#   a package paid takes the package's row between the two (BE-307,
-#   packages/service.py lock_package_of; purchase.py LOCKS). Every path of several
-#   refunds in one transaction -- C, a block by the master
-#   (masters/groups_service.py block_student), a block in a school
-#   (schools/service.py) -- takes the buyers, then the ledgers' owners, of
-#   all of them before the first (lock_refund_owners; purchase.py LOCKS).
+#   LOCKS: app/core/lock_order.py, positions 11-13. Every refund, the late
+#   cancel (B) included, takes its buyer, the package that paid (BE-307) and
+#   the ledgers' owners before its first write. Every path of several refunds
+#   in one transaction -- C, a cancellation of a series, a block
+#   (practices/close_service.py) -- takes those of all of them before the
+#   first (lock_refund_owners).
 #
 # KEY PROMO INSIGHT:
 #   "Master reversal amount" = what master originally received (frozen),
@@ -191,7 +189,8 @@ async def lock_refund_owners(
     """Take the buyers of these bookings, then the ledgers' owners of
     every pending purchase of them -- the practices' masters and the
     curators of the purchases' snapshots -- each in one order, before a
-    transaction of several refunds writes the first (purchase.py LOCKS).
+    transaction of several refunds writes the first
+    (app/core/lock_order.py, 11-13).
 
     refund_booking takes its own buyer and pair; a transaction of several
     would take them booking by booking otherwise -- the master and a
@@ -203,8 +202,7 @@ async def lock_refund_owners(
     them, whatever the purchase. Taking a row it already holds changes
     nothing. Between the two, the packages that paid any of the pending
     purchases (BE-307), in the order of their id: refund_booking gives
-    each session back under its package's row, and the order is the
-    purchase's -- buyer, package, owners (purchase.py LOCKS).
+    each session back under its package's row.
     """
     booking_ids = [b.id for b in bookings]
     if not booking_ids:
@@ -316,10 +314,8 @@ async def refund_booking(
     trigger = "master_cancel" if cancelled_by_master else "user_cancel"
     reason_suffix = f"practice={practice.id}"
 
-    # purchase.py LOCKS: the buyer's row, the package's (BE-307), then every
-    # ledger this writes, in one order, before its first write -- owners
-    # first closed a cycle with a purchase by the same buyer (BE-353,
-    # lock_people).
+    # Before the first write (header, LOCKS): owners first closed a cycle with
+    # a purchase by the same buyer (BE-353, lock_people).
     await lock_people(user_ids={purchase.user_id}, session=session)
     await lock_package_of(session, purchase)
     await lock_ledger_owners(
@@ -499,9 +495,8 @@ async def early_finalize_booking(
 
     reason_suffix = f"practice={practice.id}"
 
-    # purchase.py LOCKS: the buyer's row (for the caller's write, see the
-    # docstring), then every ledger this writes, in one order, before its
-    # first write.
+    # Before the first write (header, LOCKS); the buyer's row for the caller's
+    # write, see the docstring.
     await lock_people(user_ids={purchase.user_id}, session=session)
     await lock_ledger_owners(
         user_ids=ledger_owners(practice, [purchase]), session=session,
@@ -609,9 +604,8 @@ async def refund_completed_purchase(
 
     The caller (bookings/outcome_service.py correct_session_outcome) holds
     the outcome's row and this purchase FOR UPDATE, and has decided that
-    it is completed and moved money (purchase_credit > 0). Here, in the
-    order the purchase takes them (purchase.py LOCKS) -- the buyer's row
-    first, then the ledgers' owners: a refund taking the owners first
+    it is completed and moved money (purchase_credit > 0). Here the buyer's
+    row, then the ledgers' owners: a refund taking the owners first
     closes a cycle with a purchase of the same buyer (BE-353) -- then the
     owners' available balances checked against their parts, then the rows.
 
@@ -795,8 +789,7 @@ async def refund_all_bookings_for_practice(
     )
     result = await session.execute(stmt)
     bookings = list(result.scalars().all())
-    # purchase.py LOCKS: the buyers, then the owners, of every refund below,
-    # before the first.
+    # The rows of every refund below, before the first (header, LOCKS).
     await lock_refund_owners(
         bookings=bookings, practices=[practice], session=session,
     )

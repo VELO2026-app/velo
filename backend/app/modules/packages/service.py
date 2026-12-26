@@ -28,19 +28,15 @@
 #       user_ledger    +r*p   the wallet
 # Every PACKAGE row names the package (reference_id).
 #
-# LOCKS -- the order of payments/purchase.py LOCKS: the buyer's users row,
-# then the package's row FOR UPDATE, then the ledgers' owners. A purchase
-# of a package takes the buyer's row (lock_user_row: its wallet; and it
-# serializes the presses of one person); a session paid holds the buyer
-# already (the purchase), the refunds take him with lock_people; an admin's
-# refund of the rest takes him, then the package.
-# THE PRACTICE BEFORE THE BUYER (BE-419), as the booking takes them: a
-# package's row references the practice it was bought from, and its INSERT
-# takes KEY SHARE on it. Taken there, after the buyer, it closed a cycle with
-# a booking of that practice by the same person, which holds the practice FOR
-# UPDATE and comes to the buyer: 40P01. So the purchase of a package takes
-# that KEY SHARE first of all. Nothing else here takes a practice after the
-# buyer.
+# LOCKS: app/core/lock_order.py. A purchase of a package takes the buyer's row
+# (lock_user_row: its wallet; and it serializes the presses of one person); a
+# session paid holds the buyer already (the purchase), the refunds take him
+# with lock_people; an admin's refund of the rest takes him, then the package.
+# THE PRACTICE BEFORE THE BUYER (BE-419): a package's row references the
+# practice it was bought from, and its INSERT takes KEY SHARE on it. Taken
+# there, after the buyer, it closed a cycle with a booking of that practice by
+# the same person, which holds the practice FOR UPDATE and comes to the buyer:
+# 40P01. So the purchase of a package takes that KEY SHARE first of all.
 #
 # ONE PACKAGE PER PRESS. The client names a press by its Idempotency-Key,
 # as a top-up does (core/idempotency.py): the same key

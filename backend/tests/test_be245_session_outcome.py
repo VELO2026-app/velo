@@ -466,7 +466,7 @@ async def test_a_block_in_the_school_is_not_billable(
     client: AsyncClient,
     db_session: AsyncSession,
 ) -> None:
-    from app.modules.schools.service import _close_school_practices_to
+    from app.modules.practices.close_service import close_practices_to
 
     master, _ = await _user(client, db_session, 24, UserRole.MASTER)
     student, h = await _user(client, db_session, 25)
@@ -476,7 +476,13 @@ async def test_a_block_in_the_school_is_not_billable(
     school_id = school.id
     practice = await _practice(db_session, master, hours_ahead=48, school_id=school_id)
     booking_id = await _api_booking(client, db_session, practice, h)
-    await _close_school_practices_to(school_id, student, db_session)
+    await close_practices_to(
+        student,
+        db_session,
+        scope=Practice.school_id == school_id,
+        now=datetime.now(UTC),
+        reason="Blocked in school",
+    )
     assert (await _outcome(db_session, booking_id)).outcome == "not_billable"
 
 

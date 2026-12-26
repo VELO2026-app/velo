@@ -11,105 +11,44 @@
 #
 # P-01: nothing here commits. The router flushes; get_db_session commits.
 #
-# LOCK ORDER (BE-95). THE ONE PLACE IT IS WRITTEN; everything below that
-# depends on it points here. The isolation level is READ COMMITTED. The
-# module's own rows are locked by the writes themselves and by the one FOR
-# SHARE named below; the one SELECT ... FOR UPDATE here is the school
-# block's, on practices and the rows under them (BE-79, below). Every
-# writer takes its locks in ONE order:
+# LOCK ORDER: app/core/lock_order.py. Below is why this module takes its rows
+# the way it does.
 #
-#     member -> master profile -> transfer -> master offer -> invite
-#            -> practice -> school
+# THE ROWS OF THIS MODULE ARE LOCKED BY THE WRITES THEMSELVES. Where there is
+# nothing to claim, the lock is a no-op UPDATE ... RETURNING that rewrites a
+# column with its own value (_lock_member, _lock_school_as_owner). It IS a
+# row lock, of FOR NO KEY UPDATE strength; it is spelled as an UPDATE rather
+# than as SELECT ... FOR UPDATE by decision.
 #
-# THE SCHOOL BLOCK ROW (BE-79) sits with the member row it replaces: block
-# takes member then block, unblock takes block then member. The two are
-# never held in opposite orders on ONE person, because that person has one
-# of the two rows, never both (SchoolBlock).
+# WHY THE SCHOOL COMES LAST AND NOT FIRST. The takers -- remove, leave,
+# revoke, cancel, both declines -- already take their child row first and
+# write the journal last. School-first would have to lock every one of them
+# on the school before its claim, which serialises every writer of a school.
+# The functions that were out of order were delete_school (school, then the
+# cascade) and the two accepts (claim, then the member row), and each was a
+# deadlock against a taker -- a 500 to one side, measured in both start
+# orders (BE-95 F2, BE-97).
 #
-# THE SCHOOL BLOCK REACHES BELOW THE PRACTICE (BE-79 (1b),
-# _close_school_practices_to): after the offer it takes the practices it
-# touches in one statement by id, then the person's bookings and queue
-# entries on them, and then each booked practice's MASTER PROFILE FOR
-# UPDATE (payments/refund.py::lock_refund_owners) -- master profile AFTER
-# practice, the one writer here that takes it on that side; the cancellation
-# of a practice (practices/cancel_service.py, below) is the other, outside
-# this module. It closes no cycle with the writers that take the profile before a
-# practice (FOR SHARE: a curator publishing a master's draft, creating for
-# a master, offering mastership): to wait on such a writer while holding a
-# practice it wants, the block would have to hold that writer's practice
-# -- a draft or a new practice of the master whose profile it refunds into
-# -- and the block holds only practices with this person's booking or
-# queue entry, which a draft never has, plus this person's own practices,
-# whose master is this person: a publication for HIM takes his member row
-# first and meets the block's DELETE there. Measured, both start orders,
-# block x publication of another draft of the same master
-# (tests/test_be79_school_block_access.py). The bookers' side is K2: a
-# booking or a queue entry in a school takes the viewer's member row FOR
-# KEY SHARE before the practice (member -> practice), so it serialises
-# with the block's DELETE.
+# OWNERSHIP IS RE-CHECKED UNDER THE SCHOOL LOCK (_lock_school_as_owner): after
+# the child rows the function locks, before the rows it inserts. A refusal
+# there can arrive after the function has already written, and those writes
+# are undone only because get_db_session rolls the request back on an
+# exception (P-01). That is a dependency of the functions that use it, not a
+# property of them.
 #
-# THE PRACTICE (BE-74) IS THE SECOND ROW HERE THIS MODULE DOES NOT OWN.
-# practices.school_id names the school a practice belongs to, and
-# the writers that meet both rows take the practice first: update_practice
-# and cancel_practice (practices/) hold it FOR UPDATE and then write a
-# journal row -- KEY SHARE on the school -- or, cancelling as the curator,
-# lock the school as its owner (_lock_school_as_owner) before writing
-# anything. That cancellation refunds, and takes every row of the money
-# BEFORE the school: practice -> booking -> users -> master profile ->
-# school (BE-116, _lock_money_of), as the block above does. The profile
-# after the school closed a cycle with every writer that takes it on the way
-# to the school -- creating or publishing for a master, offering mastership:
-# 40P01. A writer of SEVERAL practices takes them all before the school,
-# in the one order recorded in practices/service.py (PRACTICE ROW ORDER):
-# the series cancellation, update_practice changing a series root's
-# audience (the root and its children, before the school) and this
-# module's delete_school follow it. delete_school clears
-# its practices' owner (an UPDATE of practices) before it deletes the
-# school, so it waits for those writers
-# instead of holding the school they are waiting for. It replaced the
-# "practice audience" table at the same place in the order, for the same
-# reason. Of the module's own rows TWO practice writers take one, and
-# both before any practice row: create_practice for another master
-# (BE-102, _effective_master_id_or_4xx) and a curator publishing a master's
-# draft (BE-63, update_practice) read that master's member row and then
-# their master profile FOR SHARE (_lock_school_master_or_400); the first
-# then, for a series child, takes the parent practice FOR SHARE (its
-# INSERT will wait on the parent's holder: BE-103 N1), locks the school as
-# its owner and INSERTs the practice; the second takes the practice FOR
-# UPDATE and then the school as its owner -- member -> master profile ->
-# practice -> school, the order above. A
-# curator's edit and delete (BE-63/BE-64, update_practice, delete_practice)
-# take the practice and then the school as its owner, before any journal
-# row (_relock_school_or_404 in practices/service.py). Every other practice
-# writer takes none of member .. invite, so the position before the school
-# closes no cycle with them.
-#
-# THE MASTER PROFILE (BE-59) IS THE ONE ROW HERE THIS MODULE DOES NOT OWN,
-# and the one lock THIS MODULE takes by a read: offer_school_master
-# reads the candidate's master_profiles row FOR SHARE (_lock_master_profile).
-# The offer decides between "ask them to answer" and "ask them to get
-# verified" by that row, and the admin paths that move it -- verify_master,
-# reject_master, make_master, self-provision -- hold it FOR UPDATE
-# (or by their UPDATE) while they read this person's offers
+# THE MASTER PROFILE (BE-59) IS READ FOR SHARE by offer_school_master
+# (_lock_master_profile). The offer decides between "ask them to answer" and
+# "ask them to get verified" by that row, and the admin paths that move it --
+# verify_master, reject_master, make_master, self-provision -- hold it FOR
+# UPDATE (or by their UPDATE) while they read this person's offers
 # (announce_pending_master_offers, close_pending_master_offers). Without the
 # shared lock an offer and a verification landing together each read the
 # other as not-yet-there, and the "become a master of this school?" prompt
 # went to nobody. A FOR SHARE and not a no-op UPDATE: that idiom rewrites a
-# column, and this module does not write rows of masters/. The admin side
-# never takes a member row, so the position after member closes no cycle
-# it could open. JUST BEFORE THE PROFILE, THE PERSON'S USERS ROW (BE-357,
-# payments/service.py lock_people): users -> master_profiles
-# (users/service.py ORDER). The offer's INSERT references the candidate
-# (an FK's KEY SHARE); taken after the profile, it closed a cycle with a
-# purchase by the candidate where he owns a ledger (a curator buying in
-# his own school: his row, FOR UPDATE until BE-419, then his profile). The
-# same row is
-# what serialises the offer with the writers that CREATE a profile --
-# make_master and the self-provision take it FOR NO KEY UPDATE before
-# their INSERT -- where there is no profile row to lock (_lock_master_
-# profile). It comes after the member row, not before: a purchase of this
-# school's practice takes the member row (KEY SHARE) before its buyer's
-# row, and the offer's member lock would meet it the other way round.
+# column, and this module does not write rows of masters/. The candidate's
+# users row just before it (BE-357, payments/service.py lock_people) is what
+# serialises the offer with the writers that CREATE a profile, where there is
+# no profile row to lock.
 #
 # THE JOIN BY LINK INTO A CLOSED SCHOOL TAKES THE JOINER'S USERS ROW FOR
 # SHARE (BE-316, join_school_by_token, _company_email_or_409). A company
@@ -123,59 +62,17 @@
 # so whichever comes second waits for the first to commit and then reads
 # what it committed -- the removal finds the new member row, the join finds
 # no address (both start orders measured, tests/test_be316_company_email.py).
-# Its place: after the membership read and BEFORE the INSERT of the member
-# row, which is a new key and waits for nobody (below). Two joins of one
-# person into two companies at once do not wait for each other: FOR SHARE
-# is compatible with itself. Only that path takes it -- an open school or
-# an existing member takes nothing more than before. Rejected: KEY SHARE,
+# Two joins of one person into two companies at once do not wait for each
+# other: FOR SHARE is compatible with itself. Only that path takes it -- an
+# open school or an existing member takes nothing. Rejected: KEY SHARE,
 # which waits for a FOR UPDATE alone: the check would hang on the strength
-# the removal happens to take; FOR NO KEY UPDATE in the join, which conflicts with
-# itself and would make one person's joins queue behind each other.
-#
-# THE SCHOOL ROW COMES AFTER THE CHILD ROWS A FUNCTION LOCKS OR DELETES, AND
-# EACH FUNCTION TAKES IT ONCE, AT THE STRENGTH IT ENDS UP NEEDING. Inserting
-# a child row or a journal event locks the school too -- the FK check takes
-# KEY SHARE -- so "once" counts that lock as well: a function that will also
-# lock the school harder (_lock_school_as_owner, an UPDATE of the school) does
-# so BEFORE it inserts, never after. A KEY SHARE taken by an insert and
-# upgraded later deadlocks against anybody who took the school in between --
-# measured, an appointment against a rename, in the first form of this
-# order. Inserting a NEW child row after the school lock is safe: a fresh key
-# waits for nobody, and the FK check is covered by the lock already held.
-#
-# ONE FUNCTION UPGRADES, and it is the only one allowed to.
-# update_school locks the school to read what it is about to change,
-# and a rename then needs the stronger lock (name is in a UNIQUE index).
-# It holds no other row, and every other writer, once it has the school,
-# waits for nothing further -- so the upgrade may wait for them, and they
-# never wait for it in return.
-#
-# WHY CHILDREN FIRST AND NOT THE SCHOOL FIRST. The takers -- remove, leave,
-# revoke, cancel, both declines -- already take their child row first and
-# write the journal last. Group-first would have to lock every one of them
-# on the school before its claim, which serialises every writer of a school.
-# The functions that were out of order were delete_school (school,
-# then the cascade) and the two accepts (claim, then the member row), and
-# each was a deadlock against a taker -- a 500 to one side, measured in both
-# start orders before this was written (BE-95 F2, BE-97).
-#
-# WHERE THERE IS NOTHING TO CLAIM, THE LOCK IS A NO-OP UPDATE ... RETURNING
-# that rewrites a column with its own value (_lock_member, _lock_school_as_owner).
-# It IS a row lock, of FOR NO KEY UPDATE strength; it is spelled as an UPDATE
-# rather than as SELECT ... FOR UPDATE by decision, and it obeys the order
-# above like any other lock.
-#
-# OWNERSHIP IS RE-CHECKED UNDER THE SCHOOL LOCK (_lock_school_as_owner), in
-# the place the order gives it: after the child rows the function locks,
-# before the rows it inserts. A refusal there can arrive after the function
-# has already written, and those writes are undone only because
-# get_db_session rolls the request back on an exception (P-01). That is a
-# dependency of the functions that use it, not a property of them.
+# the removal happens to take; FOR NO KEY UPDATE in the join, which conflicts
+# with itself and would make one person's joins queue behind each other.
 #
 # THE ADMIN'S DOOR (BE-315): exclude_company_student and
 # bind_company_student act for the admin, who owns no school. In the place
 # of _lock_school_as_owner they take _lock_company -- the same no-op UPDATE
-# of the school row at the same place of the order, with "still a company"
+# of the school row at the same place, with "still a company"
 # (is_closed) as its condition instead of the curator: set_school_closed
 # holds that row FOR UPDATE while it opens the school, so an opening and an
 # admin's write serialise on it, and a write that finds the school open
@@ -219,7 +116,6 @@ from app.core.exceptions import (
     NotFoundError,
     VeloError,
 )
-from app.modules.bookings.models import Booking, BookingStatus
 
 # Read, not written: MasterStudent carries the curator's block (I-9), and
 # the same row is what join_group_by_token checks in masters/. Importing a
@@ -236,6 +132,7 @@ from app.modules.payments.service import lock_people
 from app.modules.practices.audience_service import (
     master_broadcasts_to_school_clause,
 )
+from app.modules.practices.close_service import close_practices_to
 from app.modules.practices.models import (
     Practice,
     PracticeStatus,
@@ -260,7 +157,6 @@ from app.modules.schools.models import (
 )
 from app.modules.users.helpers import display_name
 from app.modules.users.models import User
-from app.modules.waitlist.models import ACTIVE_STATUSES, Waitlist, WaitlistStatus
 
 _NAME_TAKEN_CODE = "school_name_taken"
 _NO_CREATE_RIGHT_CODE = "school_creation_not_allowed"
@@ -393,9 +289,9 @@ async def _lock_school_as_owner(
 ) -> bool:
     """Lock the school row IF it is still this curator's; True if it was.
 
-    The school's place in the module's order (see the header): after the
-    child rows the writer locks, before any row it inserts -- so that the
-    school is taken once, at this strength, and never upgraded.
+    After the child rows the writer locks, before any row it inserts -- so
+    that the school is taken once, at this strength, and never upgraded
+    (app/core/lock_order.py, 5).
     _get_school_or_404 at the top of the same function is the fast path that
     produces the 404 for a stranger; this is the check that still holds when
     a transfer committed in between and the school changed hands.
@@ -430,8 +326,8 @@ async def _lock_member(
 ) -> bool:
     """Lock this member row (of this kind, if given); True if there was one.
 
-    The first lock of the module's order (see the header). A row that is
-    gone, or whose kind has changed, answers False -- after waiting for
+    Taken before the module's other rows (app/core/lock_order.py). A row that
+    is gone, or whose kind has changed, answers False -- after waiting for
     whoever held it, because a concurrent writer's lock is waited out and
     the predicate is re-evaluated against what that writer committed. That
     re-evaluation is the whole point: a plain SELECT would have answered
@@ -1017,15 +913,12 @@ async def update_school(
     # journal says the field changed FROM; read before the lock, two tabs of
     # the same curator each recorded "from" the value they had loaded, and
     # the second rename said "old -> N2" about a school that was called N1.
-    # The school is the only row this function locks, so taking it first
-    # keeps the module's order (header). The same lock is why a concurrent
-    # delete now waits for this edit instead of meeting a vanished row
-    # mid-flush (StaleDataError, a 500), and why a curator who handed the
-    # school over cannot edit it after the new owner took it.
-    #
-    # THE MODULE'S ONE LOCK UPGRADE (header): a rename below needs a
-    # stronger lock than this one, because name is in a UNIQUE index. It is
-    # safe only because this function holds no other row -- keep it so.
+    # The same lock is why a concurrent delete now waits for this edit instead
+    # of meeting a vanished row mid-flush (StaleDataError, a 500), and why a
+    # curator who handed the school over cannot edit it after the new owner
+    # took it. A rename below needs nothing harder: the index that keeps names
+    # unique is one on an EXPRESSION (models.py school_name_key), so name is no
+    # key column.
     if not await _lock_school_as_owner(curator_user_id, school_id, session):
         raise NotFoundError("School not found")
     school = (
@@ -1116,7 +1009,7 @@ async def update_school(
 async def delete_school(
     curator_user_id: UUID, school_id: UUID, session: AsyncSession,
 ) -> None:
-    """Delete a school: its children explicitly, in the module's order, then it.
+    """Delete a school: its children explicitly, then it.
 
     NEVER blocked (I-11) -- explicitly unlike delete_group() in
     masters/groups_service.py, which raises 409 group_in_use when the group
@@ -1127,16 +1020,16 @@ async def delete_school(
     BE-95: THE CHILDREN ARE DELETED BY HAND, NOT LEFT TO ondelete=CASCADE.
     The cascade runs after the school row is already locked, so it took the
     school first and the children second -- the reverse of every taker in the
-    module (header). A remove, a decline or an accept holding one child row
+    module. A remove, a decline or an accept holding one child row
     and about to write its journal event (KEY SHARE on the school) met this
     function holding the school and waiting for that child: a deadlock, and
-    a 500 to one of them. Deleting the children first, in the header's
-    order, makes this function wait for the taker instead. The FK cascade
-    still stands behind it, for rows a concurrent join or event inserted
-    after the explicit deletes ran; those writers lock the school last, so
-    nothing they hold is something this function is waiting for. The block
-    rows are among them since BE-116: an unblock deletes its row and then
-    comes to the school, and the cascade met it there.
+    a 500 to one of them. Deleting the children first, in the order of
+    app/core/lock_order.py, makes this function wait for the taker instead.
+    The FK cascade still stands behind it, for rows a concurrent join or
+    event inserted after the explicit deletes ran; those writers lock the
+    school last, so nothing they hold is something this function is waiting
+    for. The block rows are among them since BE-116: an unblock deletes its row
+    and then comes to the school, and the cascade met it there.
 
     BE-74: THE SCHOOL'S PRACTICES LOSE THEIR OWNER, BY HAND, BEFORE THE
     SCHOOL. They are not the school's children to delete -- a practice is its
@@ -1145,7 +1038,7 @@ async def delete_school(
     the BE-95 paragraph above removed for the child tables, now against
     update_practice and cancel_practice, which hold a practice and then
     write a journal row (KEY SHARE on the school). So they are cleared here,
-    in the header's place for `practice`, and the FK action stays behind it
+    before the school is taken, and the FK action stays behind it
     for a practice created after this UPDATE ran and committed before the
     DELETE below. What losing the school means for them (owner ruling,
     2026-10-01): every one becomes or stays an ordinary public practice of
@@ -1176,7 +1069,7 @@ async def delete_school(
     ):
         await session.execute(delete(child).where(child.school_id == school.id))
     # The school's practices are LOCKED FIRST, in one statement by id
-    # (PRACTICE ROW ORDER, practices/service.py), and only then cleared.
+    # (app/core/lock_order.py, 2), and only then cleared.
     # The UPDATE alone locks them in scan order, and against a writer that
     # takes practices by id that is a 40P01: each holds a row the other
     # needs next (BE-64 follow-up, O1/G7).
@@ -1556,227 +1449,6 @@ def _blocked_in_school_error() -> ForbiddenError:
     )
 
 
-# Live bookings the block cancels (gate ruling B3). PENDING is in the set
-# as the ruling has it; no path creates a PENDING booking today
-# (create_booking and confirm_waitlist both write CONFIRMED), so nothing
-# here is built or tested for it.
-_SCHOOL_BLOCK_CANCELLED_STATUSES = (
-    BookingStatus.CONFIRMED.value,
-    BookingStatus.PENDING.value,
-)
-
-
-async def _close_school_practices_to(
-    school_id: UUID, user_id: UUID, session: AsyncSession,
-) -> None:
-    """The practice side of a school block (BE-79, gate rulings 2 and K3).
-
-    Follows masters/groups_service.py::block_student step for step -- the
-    refund (refund_booking, cancelled_by_master=True: an unconditional
-    100%), the reminders, the registration with the service, the participant count, the
-    waitlist entry set to REMOVED and the queue moved on for a held spot --
-    with three points of its own, each a gate ruling:
-
-      - the scope is the SCHOOL's practices (practices.school_id),
-        not one master's; only FUTURE bookings, the past stays history
-        (B6); CONFIRMED and PENDING (B3);
-      - THE PRACTICES OF THE QUEUE ARE TAKEN TOO (R1), in the one statement
-        with the bookings' ones: every writer of a waitlist row holds the
-        row's practice first (block_student too, since BE-111);
-      - THE BLOCKED PERSON'S OWN PRACTICES IN THE SCHOOL ARE TAKEN TOO (K3)
-        and left untouched: every one he could still write -- anything but
-        'deleted', which is what update_practice refuses. update_practice
-        and the series-child path of create_practice read the block on
-        their own lock of the same row, so an edit either commits before
-        this block or sees it. Cancelling and deleting them stays his
-        (B2); those writers wait here and proceed.
-
-    LOCK ORDER. All practices in ONE statement, ORDER BY id (PRACTICE ROW
-    ORDER, practices/service.py), then bookings, then queue entries, then,
-    before the first refund (payments/refund.py lock_refund_owners), the
-    student's users row FOR NO KEY UPDATE and the MASTERS' PROFILES FOR
-    UPDATE with the curators' (payments/purchase.py LOCKS), then -- inside
-    each refund_booking -- the purchase, then (the caller) the school. The
-    student's row before the profiles, as a purchase takes its buyer: the
-    refunds write that row, and the profiles first closed a cycle with a
-    purchase by the student of a practice of the same master outside the
-    school (BE-353). The profile after the practice is the one place this
-    module takes master_profiles later than the header's "member -> master
-    profile -> practice" line; the header says why it closes no cycle, and
-    the race test measures it.
-
-    Peek-then-lock, as block_student: ids read unlocked, the rows
-    re-selected under the lock with the same filters -- a booking cancelled
-    meanwhile, or a practice that lost its school (delete_school),
-    drops out.
-
-    No notification of its own for a cancelled booking (gate ruling R6):
-    block_student sends none either; the block's own notification tells
-    the person the school's practices are closed to them.
-    """
-    now = datetime.now(UTC)
-    booking_filters = (
-        Practice.school_id == school_id,
-        Practice.scheduled_at > now,
-        Booking.user_id == user_id,
-        Booking.status.in_(_SCHOOL_BLOCK_CANCELLED_STATUSES),
-    )
-    waitlist_filters = (
-        Practice.school_id == school_id,
-        Waitlist.user_id == user_id,
-        Waitlist.status.in_(ACTIVE_STATUSES),
-    )
-    own_filters = (
-        Practice.school_id == school_id,
-        Practice.master_id == user_id,
-        Practice.status != PracticeStatus.DELETED.value,
-    )
-    practice_ids = sorted(
-        set(
-            (
-                await session.execute(
-                    select(Booking.practice_id)
-                    .join(Practice, Booking.practice_id == Practice.id)
-                    .where(*booking_filters)
-                )
-            ).scalars().all()
-        )
-        | set(
-            (
-                await session.execute(
-                    select(Waitlist.practice_id)
-                    .join(Practice, Waitlist.practice_id == Practice.id)
-                    .where(*waitlist_filters)
-                )
-            ).scalars().all()
-        )
-        | set(
-            (
-                await session.execute(select(Practice.id).where(*own_filters))
-            ).scalars().all()
-        )
-    )
-    # BE-368: the school's «Личная» where he has an open request -- in the
-    # same one statement; the requests are declined under them (below).
-    from app.modules.practices.one_on_one_service import (
-        decline_requests_of,
-        open_request_practice_ids,
-    )
-    request_practice_ids = await open_request_practice_ids(
-        user_id, session, school_id=school_id,
-    )
-    practice_ids = sorted(set(practice_ids) | request_practice_ids)
-    if not practice_ids:
-        return
-
-    await session.execute(
-        select(Practice.id)
-        .where(Practice.id.in_(practice_ids))
-        .order_by(Practice.id)
-        .with_for_update()
-    )
-    booking_rows = (
-        await session.execute(
-            select(Booking, Practice)
-            .join(Practice, Booking.practice_id == Practice.id)
-            .where(Practice.id.in_(practice_ids), *booking_filters)
-            .order_by(Practice.id, Booking.id)
-            .with_for_update(of=Booking)
-            .execution_options(populate_existing=True)
-        )
-    ).all()
-    waitlist_rows = (
-        await session.execute(
-            select(Waitlist)
-            .join(Practice, Waitlist.practice_id == Practice.id)
-            .where(Practice.id.in_(practice_ids), *waitlist_filters)
-            .order_by(Waitlist.id)
-            .with_for_update(of=Waitlist)
-            .execution_options(populate_existing=True)
-        )
-    ).scalars().all()
-
-    # Lazy imports, the shape block_student and cancel_booking use: these
-    # services import back into modules that import this one.
-    from app.core.events.reminders import (
-        cancel_booking_reminders,
-        revoke_booking_state,
-    )
-    from app.modules.bookings.service import recalculate_participants
-    from app.modules.payments.refund import lock_refund_owners, refund_booking
-    from app.modules.stream.people import person_leaves
-
-    # BE-368: his users row before any owner's -- the hold of his declined
-    # requests goes back to his wallet; lock_refund_owners takes nothing
-    # when no booking is refunded.
-    if request_practice_ids:
-        from app.modules.payments.service import lock_people
-        await lock_people(user_ids={user_id}, session=session)
-    # BE-302, BE-353: the student's users row, then the ledgers' owners of
-    # every refund below -- the masters of the school's practices and the
-    # curators of the purchases -- in one order, before the first
-    # (payments/purchase.py LOCKS). Until BE-302 each refund took its
-    # master's profile in the order of this loop.
-    await lock_refund_owners(
-        bookings=[b for b, _p in booking_rows],
-        practices=[p for _b, p in booking_rows],
-        session=session,
-    )
-
-    touched_practice_ids: set[UUID] = set()
-    for booking, practice in booking_rows:
-        booking.status = BookingStatus.CANCELLED.value
-        booking.cancelled_at = now
-        booking.cancellation_reason = "Blocked in school"
-        # BE-245: the booking's fate is final -- not billable.
-        from app.modules.bookings.outcome_models import SessionOutcome
-        from app.modules.bookings.outcome_service import record_session_outcome
-
-        await record_session_outcome(
-            session, booking, practice, SessionOutcome.NOT_BILLABLE,
-        )
-        await refund_booking(
-            booking=booking,
-            practice=practice,
-            session=session,
-            cancelled_by_master=True,
-        )
-        await cancel_booking_reminders(
-            session, booking_id=str(booking.id), user_id=str(user_id),
-        )
-        # BE-171: the booking has ended -- its undelivered "you're booked"
-        # and "checked in" go with it.
-        await revoke_booking_state(session, booking_id=str(booking.id))
-        await person_leaves(booking, session)
-        touched_practice_ids.add(practice.id)
-    # BE-368 (gate В4): his open requests on the school's «Личная» end
-    # declined -- the hold back, he is told. Re-read under the locks above.
-    await decline_requests_of(
-        user_id, request_practice_ids & set(practice_ids), session,
-    )
-    # Id order, as the practices were locked; the rows are already held.
-    for practice_id in sorted(touched_practice_ids):
-        await recalculate_participants(practice_id, session)
-
-    notified_practice_ids = sorted(
-        {
-            row.practice_id
-            for row in waitlist_rows
-            if row.status == WaitlistStatus.NOTIFIED.value
-        }
-    )
-    for row in waitlist_rows:
-        row.status = WaitlistStatus.REMOVED.value
-    await session.flush()
-    # A removed NOTIFIED entry held a spot for this person: the next one in
-    # the queue gets it now, as block_student does.
-    if notified_practice_ids:
-        from app.modules.waitlist.service import process_waitlist
-
-        for practice_id in notified_practice_ids:
-            await process_waitlist(practice_id, session)
-
-
 async def block_school_member(
     curator_user_id: UUID,
     school_id: UUID,
@@ -1813,20 +1485,17 @@ async def block_school_member(
     rather than in a 404.
 
     The school's practices close to this person in the same transaction
-    (_close_school_practices_to, BE-79 (1b)): future bookings cancelled and
-    refunded, queue places removed, his own practices here held against
-    an edit racing the block.
+    (practices/close_service.py close_practices_to): future bookings
+    cancelled and refunded, queue places removed, open requests declined, his
+    own practices here held against an edit racing the block.
 
-    LOCK ORDER (module header): member (the DELETE) -> transfer -> master
-    offer -> practices (one statement, by id) -> bookings -> queue entries
-    -> master profiles (the refunds) -> school (the owner re-check, then the
-    KEY SHARE of the block row and the journal). A booking or a queue entry
-    racing this block took the member row FOR KEY SHARE first (K2,
-    practices/audience_service.py::lock_school_member_key_share), so the
-    DELETE here and that creation serialise. The block row is new; nothing
-    else writes it but unblock, which takes it first and the member row
-    after -- the two never wait on each other's rows in opposite orders,
-    because a block row and a member row of one person never both exist.
+    A booking or a queue entry racing this block took the member row FOR KEY
+    SHARE first (K2,
+    practices/audience_service.py::lock_school_member_key_share), so the DELETE
+    here and that creation serialise. The block row is new; nothing else writes
+    it but unblock, which takes it first and the member row after -- the two
+    never wait on each other's rows in opposite orders, because a block row and
+    a member row of one person never both exist.
     """
     school = await _get_school_or_404(curator_user_id, school_id, session)
 
@@ -1867,7 +1536,7 @@ async def _block_member_core(
     TWO DOORS (BE-315). The curator's (block_school_member) re-checks his
     ownership of the school in `relock`; the admin's
     (exclude_company_student) re-checks that the school is still a company
-    (_lock_company) at the same place of the order, and passes
+    (_lock_company) at the same place, and passes
     kind='student': an employee is a student, a master of the school is not
     one -- without the filter the DELETE would have blocked him as a
     master.
@@ -1899,6 +1568,25 @@ async def _block_member_core(
     transfer_cancelled = await _drop_pending_transfer_for(
         school.id, user_id, session,
     )
+    # KNOWN CEILING -- this block and an admin's approval of the same person:
+    #   1. Mechanics: the block takes the offer here, then the practices, then
+    #      the person's users row, which the refund of his booking writes. An
+    #      approval (verify_master, make_master, apply_for_master) takes his
+    #      users row, his profile, then his offers
+    #      (announce_pending_master_offers). A student with an offer waiting
+    #      for his verification and a future booking in the school, blocked
+    #      while he is approved: 40P01, a 500 to one of the two.
+    #   2. Status: acknowledged by design.
+    #   3. Task: BE-444.
+    #   4. Trigger: a 40P01 on a block in a school or on verify_master /
+    #      make_master / apply_for_master.
+    #   5. Agreed fix form: delete the offer after close_practices_to and
+    #      before the school is taken -- the offer then comes after the
+    #      users row on both sides.
+    #   6. Rejected: doing it in BE-443, which moves the procedure and leaves
+    #      the order of every lock as it was; and taking the person's users
+    #      row before the offer -- the practices would then come after it,
+    #      against every booking and cancellation.
     await session.execute(
         delete(SchoolMasterOffer).where(
             SchoolMasterOffer.school_id == school.id,
@@ -1906,11 +1594,25 @@ async def _block_member_core(
         )
     )
 
-    # The school's practices close to this person (gate ruling 2): future
-    # bookings cancelled and refunded, queue places removed, and -- for a
-    # master -- his practices here held until this commits (K3). After the
-    # offer, before the school: the order of the module header.
-    await _close_school_practices_to(school.id, user_id, session)
+    # The school's practices close to this person (gate ruling 2). HIS OWN
+    # PRACTICES HERE ARE HELD TOO (K3) and left untouched: every one he could
+    # still write -- anything but 'deleted', which is what update_practice
+    # refuses. update_practice and the series-child path of create_practice
+    # read the block on their own lock of the same row, so an edit either
+    # commits before this block or sees it. Cancelling and deleting them
+    # stays his (B2); those writers wait here and proceed.
+    await close_practices_to(
+        user_id,
+        session,
+        scope=Practice.school_id == school.id,
+        now=datetime.now(UTC),
+        reason="Blocked in school",
+        also_hold=(
+            Practice.school_id == school.id,
+            Practice.master_id == user_id,
+            Practice.status != PracticeStatus.DELETED.value,
+        ),
+    )
 
     data = {
         EVENT_DATA_KIND: removed.kind,
@@ -1919,9 +1621,9 @@ async def _block_member_core(
     if transfer_cancelled:
         data["transfer_cancelled"] = True
     await relock()
-    # The block row HERE, after the school and not beside the DELETE (BE-116,
-    # module header: the school is taken once, before the first row that
-    # references it). Nobody misses it in between: whoever asks whether this
+    # The block row HERE, after the school and not beside the DELETE (BE-116;
+    # app/core/lock_order.py, 5: the school is taken once, before the first
+    # row that references it). Nobody misses it in between: whoever asks whether this
     # person is blocked reads committed rows.
     session.add(
         SchoolBlock(
@@ -2023,8 +1725,7 @@ async def _unblock_member_core(
     if lifted is None:
         return False
 
-    # The school BEFORE the member row that references it (BE-116, module
-    # header).
+    # The school BEFORE the member row that references it (BE-116).
     await relock()
     session.add(
         SchoolMember(
@@ -2063,7 +1764,7 @@ async def _unblock_member_core(
 # platform, not of the school (owner ruling 25) -- excludes a student and
 # binds a person to the company by mail. Both go through the cores of the
 # block above; what replaces the curator's ownership is _lock_company: the
-# school row locked at the same place of the order, with "still a company"
+# school row locked at the same place, with "still a company"
 # as its condition.
 # ===========================================================================
 
@@ -2091,8 +1792,8 @@ async def _lock_company(school_id: UUID, session: AsyncSession) -> None:
     """Lock the school row IF it is still a company; the admin's
     _lock_school_as_owner (module header, THE ADMIN'S DOOR).
 
-    The same no-op UPDATE at the same place of the order -- after the child
-    rows the writer locks -- with is_closed instead of the curator as its
+    The same no-op UPDATE at the same place -- after the child rows the
+    writer locks -- with is_closed instead of the curator as its
     condition. set_school_closed holds the row FOR UPDATE while it opens
     the school, so an opening and an exclusion serialise: the exclusion
     either commits first or finds the school open here and refuses, rolled
@@ -2198,8 +1899,7 @@ async def bind_company_student(
     the company; a student of another company neither (a booking's payer
     is the practice's school, company_limits decide_payer).
 
-    LOCK ORDER (module header): the block row (restored), else the school
-    (_lock_company) and then the new member row and the journal. A join
+    A new member row is written after the school (_lock_company). A join
     by the link racing this binding INSERTs the same (school, person): the
     loser catches the unique index and answers with the winner's row, as
     join_school_by_token does.
@@ -2327,10 +2027,10 @@ async def demote_school_master(
     is not a master of my school", and that is the state afterwards either
     way. A stranger's school is the only 404 (P-08).
 
-    THE MEMBER ROW IS TAKEN, NOT READ, first in the module's order
-    (header): a no-op UPDATE ... RETURNING whose predicate is kind='master'
-    is the check, and the kind is written only on a row it took. A plain
-    read first would answer from the row as it was before a concurrent
+    THE MEMBER ROW IS TAKEN, NOT READ, first
+    (app/core/lock_order.py): a no-op UPDATE ... RETURNING whose predicate is
+    kind='master' is the check, and the kind is written only on a row it took.
+    A plain read first would answer from the row as it was before a concurrent
     removal, leave or promotion committed; the predicate is re-evaluated
     against what they committed.
 
@@ -2953,8 +2653,7 @@ async def _has_master_capability(user_id: UUID, session: AsyncSession) -> bool:
 async def _lock_master_profile(user_id: UUID, session: AsyncSession) -> None:
     """Hold this person's master_profiles row FOR SHARE, if there is one.
 
-    The "master profile" position of the module's order (header). Taken by
-    offer_school_master after the candidate's member row and before
+    Taken by offer_school_master after the candidate's member row and before
     it reads their verification, so that the read and every admin path that
     moves the status are serialised on one row: a verification either
     committed before this lock (the offer then sees "verified" and asks the
@@ -3035,8 +2734,8 @@ async def _company_email_or_409(user_id: UUID, session: AsyncSession) -> None:
 
     The address is read from the users row taken FOR SHARE, not from the
     User the auth dependency loaded: that copy was read before this
-    statement, and a removal committed since would pass unseen. The lock
-    and its place are in the module header (LOCK ORDER).
+    statement, and a removal committed since would pass unseen. Why FOR
+    SHARE: module header; its place: app/core/lock_order.py, 4.
     """
     email = (
         await session.execute(
@@ -3201,8 +2900,8 @@ async def rotate_company_invite(
     working, everybody who joined stays. (url, what was done).
 
     THE TOKEN IS CHANGED IN THE ROW ITSELF, so there is no moment with two
-    links or with none. The link's row first, the school after it -- the
-    module's order, revoke_school_invite's too. Of two changes at once the
+    links or with none. The link's row first, the school after it -- as
+    revoke_school_invite takes them. Of two changes at once the
     second waits for the first and replaces its link: one lives, the last.
 
     "rotated" -- the journal gets both lines, the old link's end and the new
@@ -3427,8 +3126,7 @@ async def join_school_by_token(
          stays already_member; and because a curator's or a blocked
          person's answer must not depend on their address. The address is
          read under a FOR SHARE lock on the users row, which serialises
-         this step with an address being removed (LOCK ORDER, module
-         header).
+         this step with an address being removed (module header).
 
     THERE USED TO BE A CAPABILITY STEP between 3 and 4, refusing a master
     link to an unverified account with master_required, and the ordering
@@ -3729,7 +3427,7 @@ async def offer_school_transfer(
     # remove landing between the read above and the INSERT found no offer to
     # retract, and the school was left with a pending transfer to a
     # non-member -- blocking every new transfer with 409 and acceptable the
-    # day they re-join. First lock of the module's order (header).
+    # day they re-join. Taken before the module's other rows.
     if not await _lock_member(
         school.id, to_user_id, session, kind=SchoolMemberKind.MASTER.value,
     ):
@@ -3819,10 +3517,10 @@ async def cancel_school_transfer(
         )
     ).first()
     if cancelled is not None:
-        # BE-95: OWNERSHIP RE-CHECKED AFTER THE TAKE, last in the module's
-        # order (header). The DELETE matches by school alone; if the school
-        # changed hands since _get_school_or_404, it would have withdrawn the
-        # NEW owner's offer. The rollback (P-01) puts that offer back.
+        # BE-95: OWNERSHIP RE-CHECKED AFTER THE TAKE. The DELETE matches by
+        # school alone; if the school changed hands since _get_school_or_404,
+        # it would have withdrawn the NEW owner's offer. The rollback (P-01)
+        # puts that offer back.
         if not await _lock_school_as_owner(curator_user_id, school.id, session):
             raise NotFoundError("School not found")
         _record_school_event(
@@ -3865,9 +3563,10 @@ async def accept_school_transfer(
     """Become the curator of this school. One transaction, seven steps.
 
     THE STEPS. TZ 3.5 describes their RESULT -- one transaction, all or
-    nothing -- and that has not changed. Their ORDER is this module's lock
-    order (see the header), and it has changed twice: BE-42 moved the claim
-    of the offer first, BE-95 put the caller's own member row ahead of it.
+    nothing -- and that has not changed. Their ORDER is the order
+    of the locks (app/core/lock_order.py), and it has changed twice: BE-42
+    moved the claim of the offer first, BE-95 put the caller's own member row
+    ahead of it.
 
       1. the school is active and the caller has a relation to it (a read)
       2. THE CALLER'S OWN MEMBER ROW IS TAKEN -- deleted and returned. I-2
@@ -3879,7 +3578,7 @@ async def accept_school_transfer(
          mutation in one statement (BE-42, see the body)
       4. the caller is a verified master right now; the caller has no school
          of their own by this name
-      5. curator_user_id := caller -- the school row, taken once (header)
+      5. curator_user_id := caller -- the school row, taken once
       6. the previous curator gets a member row, kind='master', joined_at
          = now() -- a new key, after the school row
       7. invite links and every other membership are left alone -- the
@@ -3925,14 +3624,13 @@ async def accept_school_transfer(
     """
     school, _relation = await _relation_or_404(school_id, user_id, session)
 
-    # BE-97: THE CALLER'S OWN MEMBER ROW FIRST -- the first lock of the
-    # module's order (header). Until BE-95 the claim below came first and
-    # the member row near the end, while remove and leave take the member
-    # row first and the transfer second. A removal of the heir landing
-    # between the two held the member row and waited for the transfer; this
-    # function then asked for the member row -- a deadlock, a 500 to one of
-    # the two, measured in both start orders. The BE-42 race tests could
-    # not see it: their competitor ran to completion inside a pause of this
+    # BE-97: THE CALLER'S OWN MEMBER ROW FIRST. Until BE-95 the claim below
+    # came first and the member row near the end, while remove and leave take
+    # the member row first and the transfer second. A removal of the heir
+    # landing between the two held the member row and waited for the transfer;
+    # this function then asked for the member row -- a deadlock, a 500 to one
+    # of the two, measured in both start orders. The BE-42 race tests could not
+    # see it: their competitor ran to completion inside a pause of this
     # function, so the two never waited at the same time.
     #
     # Nothing to take means the caller is no member here. Past
@@ -4019,8 +3717,8 @@ async def accept_school_transfer(
         ) from None
 
     # The previous curator's member row: a NEW key, written after the school
-    # row, which the header allows -- (this school, the previous curator) has
-    # no row (I-2), so the INSERT waits for nobody.
+    # row, which waits for nobody -- (this school, the previous curator) has
+    # no row (I-2).
     session.add(
         SchoolMember(
             school_id=school.id,
@@ -4425,17 +4123,16 @@ async def offer_school_master(
             code="already_master",
         )
     # BE-95: THE CANDIDATE'S MEMBER ROW IS LOCKED BEFORE THE OFFER IS
-    # WRITTEN -- the first lock of the module's order (header). The reads
-    # above answered from the row as it was; between them and the INSERT a
-    # remove or a leave could delete the membership, find no offer yet to
-    # take with it, and commit -- leaving an appointment addressed to a
-    # non-member, which springs back to life if they ever re-join (GT-27
+    # WRITTEN. The reads above answered from the row as it was; between them
+    # and the INSERT a remove or a leave could delete the membership, find no
+    # offer yet to take with it, and commit -- leaving an appointment addressed
+    # to a non-member, which springs back to life if they ever re-join (GT-27
     # deletes it at the source precisely so that cannot happen). Measured.
-    # Holding the row makes the departure wait for this offer and then take
-    # it, and makes this offer wait for a departure and then find nothing.
-    # The same lock closes the other half: an accept that has just made them
-    # a master leaves kind='master', the predicate fails, and the curator
-    # gets the honest 409 instead of a second appointment of a master.
+    # Holding the row makes the departure wait for this offer and then take it,
+    # and makes this offer wait for a departure and then find nothing. The same
+    # lock closes the other half: an accept that has just made them a master
+    # leaves kind='master', the predicate fails, and the curator gets the
+    # honest 409 instead of a second appointment of a master.
     if not await _lock_member(
         school.id, to_user_id, session, kind=SchoolMemberKind.STUDENT.value,
     ):
@@ -4451,7 +4148,7 @@ async def offer_school_master(
     # writers that create a profile wait for this row.
     await lock_people(user_ids={to_user_id}, session=session)
     # BE-59: THE CANDIDATE'S MASTER PROFILE, FOR SHARE, AND ONLY THEN THEIR
-    # VERIFICATION -- the second position of the module's order (header).
+    # VERIFICATION.
     # Read before this lock, the status could be the one a verification was
     # replacing at that moment, and the verification would then announce
     # an offer set that did not include this one yet.
@@ -4565,7 +4262,7 @@ async def accept_school_master_offer(
     school, _relation = await _relation_or_404(school_id, user_id, session)
 
     # BE-97: THE APPOINTEE'S MEMBER ROW IS LOCKED FIRST, the offer claimed
-    # second -- the module's order (header). Until BE-95 the claim came
+    # second. Until BE-95 the claim came
     # first and the membership write last, while remove and leave take the
     # member row first and the offer second. A removal landing between the
     # two held the member row and waited for the offer; this function then
@@ -4748,10 +4445,9 @@ async def cancel_school_master_offer(
     ).first()
     if cancelled is None:
         return
-    # OWNERSHIP RE-CHECKED AFTER THE TAKE, last in the module's order
-    # (header) -- as in cancel_school_transfer: if the school changed
-    # hands since _get_school_or_404, this would have withdrawn the NEW
-    # owner's appointment. The rollback (P-01) puts it back.
+    # OWNERSHIP RE-CHECKED AFTER THE TAKE -- as in cancel_school_transfer: if
+    # the school changed hands since _get_school_or_404, this would have
+    # withdrawn the NEW owner's appointment. The rollback (P-01) puts it back.
     if not await _lock_school_as_owner(curator_user_id, school.id, session):
         raise NotFoundError("School not found")
     _record_school_event(
@@ -4815,9 +4511,8 @@ async def announce_pending_master_offers(
     contact book would start deciding who gets asked to teach.
 
     THE OFFERS ARE LOCKED, NOT READ -- a no-op UPDATE ... RETURNING, the
-    module's idiom, in the "master offer" position of the order (header),
-    after the profile row the caller already holds. A decline or a
-    withdrawal landing at the same instant either commits first (the row
+    module's idiom, after the profile row the caller already holds. A
+    decline or a withdrawal landing at the same instant either commits first (the row
     is gone, nothing is announced) or waits for this transaction (and
     removes an offer that was, honestly, announced). The callers hold the
     profile by a FOR UPDATE or by their own UPDATE of it; for the latter
@@ -4880,8 +4575,8 @@ async def close_pending_master_offers(
     """This person's master application was rejected: close their offers.
 
     CALLED BY reject_master, after it has written the rejection, while it
-    holds the profile FOR UPDATE -- the "master profile" position, so the
-    DELETE below is the "master offer" one (header). Every offer waiting
+    holds the profile FOR UPDATE -- the offers come after it
+    (app/core/lock_order.py, 3). Every offer waiting
     for this person's verification is deleted, and each school's CURRENT
     curator (_offer_schools) is told the appointment is closed and why.
     Returns how many.
@@ -4975,7 +4670,7 @@ async def announce_published_practice(
     NO "SCHOOL VANISHED" BRANCH, and none is missing. The caller,
     update_practice, holds the practice row FOR UPDATE, and
     delete_school clears its practices' owner BEFORE it deletes the
-    school (header: practice before school). A deletion that started first
+    school (app/core/lock_order.py). A deletion that started first
     has already cleared this row's owner (and turned it public, BE-74
     migration trigger); update_practice reads that after waiting on it --
     the row is that session's first load of the practice, so it is read

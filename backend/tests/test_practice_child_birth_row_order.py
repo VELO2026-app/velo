@@ -1,6 +1,6 @@
 # =============================================================================
 # A series child born by path A (create_practice with parent_practice_id)
-# in the PRACTICE ROW ORDER -- BE-103 W-a (and what became of N1).
+# in the order of app/core/lock_order.py -- BE-103 W-a (and what became of N1).
 # =============================================================================
 #
 #   Wa1  own child of a 'groups' root  x the root switched groups -> public

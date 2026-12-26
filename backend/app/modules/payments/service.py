@@ -91,7 +91,7 @@ async def record_user_ledger(
     # the KEY SHARE an FK check takes -- which closed a cycle with
     # block_student (its master_student upsert holds KEY SHARE on the
     # student's row while it waits for a practice a refunding cancellation
-    # holds): see PRACTICE ROW ORDER in practices/service.py.
+    # holds; BE-64 follow-up, O2).
     #
     # populate_existing (BE-362): the object is refreshed from the locked
     # row. SQLAlchemy writes a column only when the new value differs from
@@ -327,8 +327,7 @@ async def lock_ledger_owners(
     purchase BY C of M's other practice holding C's row and waiting for M's
     profile. The purchase's lock lets a KEY SHARE pass now (BE-419); the order
     stands, for a FOR UPDATE of the row (users/service.py, THE KEY COLUMNS)
-    waits for one. Users before profiles is the order users/service.py writes
-    down (ORDER: users -> master_profiles); the KEY SHARE taken here early is
+    waits for one (app/core/lock_order.py, 4). The KEY SHARE taken here early is
     the one the writes would take anyway.
 
     A missing profile locks nothing here; the write that needs it refuses
@@ -353,10 +352,7 @@ async def lock_people(
 ) -> None:
     """Take the users rows of the people a transaction is about to write
     or reference, FOR NO KEY UPDATE, in the order of user_id, BEFORE any
-    master_profiles row it takes -- users -> master_profiles (users/
-    service.py ORDER), the order a purchase takes its buyer and the
-    ledgers' owners (purchase.py LOCKS: the buyer, then the
-    owners) (BE-353, BE-357).
+    master_profiles row it takes (BE-353, BE-357; app/core/lock_order.py, 4).
 
     WHY. A purchase holds the buyer's row and waits for the profiles of
     the practice's master and of its school's curator. A writer holding one

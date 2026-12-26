@@ -372,7 +372,7 @@ async def _post_and_route(
     if reopened is None:
         return message
     # BE-409: counted against the person's day; the counter is held after
-    # the ticket and before the row (translation.py header: lock order).
+    # the ticket and before the row (app/core/lock_order.py, 6).
     await translation.enqueue(
         session,
         pointer=pointer,

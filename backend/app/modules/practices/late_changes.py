@@ -95,7 +95,7 @@ class LatePracticeChange(UUIDMixin, Base):
     )
     # Who did it: the master or the curator. No FK: its check would lock a
     # users row out of the order in which a cancellation takes the buyers'
-    # (payments/purchase.py LOCKS).
+    # (app/core/lock_order.py).
     actor_id: Mapped[UUID]
     kind: Mapped[str] = mapped_column(String(10))
     # The start the clients knew, and the new one of a move.

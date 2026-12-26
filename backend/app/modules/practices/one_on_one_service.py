@@ -44,17 +44,12 @@
 # declined). Every end gives the hold back and revokes the master's
 # "a request came".
 #
-# LOCK ORDER (the module's own writers; every one follows the line of
-# masters/groups_service.py and of a booking):
-#   master_student_invite (a request and an acceptance: FOR SHARE, the
-#   meeting point with a block, hold_student_invite_share) -> the person's
-#   member row in the practice's school (KEY SHARE,
-#   lock_school_member_key_share -- as a booking) -> Practice (FOR UPDATE;
-#   the opening of a link FOR SHARE) -> one_on_one_link ->
-#   one_on_one_request -> Booking (create_booking) -> users (FOR NO
-#   KEY UPDATE: the hold and the purchase) -> master_profiles.
-#   The block's own order, and why the link row is where the two meet:
-#   masters/groups_service.py, LOCK ORDER -- the one record of it.
+# LOCK ORDER: app/core/lock_order.py. A request and its acceptance hold the
+# master's link row FOR SHARE first (hold_student_invite_share): there they
+# meet a block by the master (masters/groups_service.py header). They take the
+# person's member row in the practice's school as a booking does
+# (lock_school_member_key_share), and the practice FOR UPDATE; the opening of
+# a link takes it FOR SHARE.
 #
 # SESSION RULES: no commit here -- the caller's session (P-01).
 # =============================================================================
@@ -70,6 +65,7 @@ from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.app_links import PERSONAL_INVITE, invite_url
 from app.core.audit import record_audit
@@ -612,9 +608,9 @@ async def _hold(
     UPDATE, the strength of the wallet's own writer (record_user_ledger,
     lock_people): it excludes a purchase and every other balance writer, and
     lets through the KEY SHARE a block's master_student upsert holds on this row
-    while it waits for this practice (practices/service.py PRACTICE ROW ORDER,
-    "Second cycle"). 400 insufficient_balance as a purchase answers -- the
-    client leads to the top-up, as for a booking."""
+    while it waits for this practice (BE-64 follow-up, O2). 400
+    insufficient_balance as a purchase answers -- the client leads to the
+    top-up, as for a booking."""
     if practice.is_free or practice.price_cents <= 0:
         return 0
     buyer = (
@@ -910,10 +906,8 @@ async def accept_request(
     person's payment: held 0 and nothing to pay with, ruling 57; he is
     then told as on path 1 and books himself).
 
-    LOCK ORDER (module header): the master's link row FOR SHARE -- the
-    meeting point with a block --, the person's member row in the school,
-    the practice, the request; then create_booking takes the same two again
-    (held already) and goes on as for any booking.
+    Its rows: module header; create_booking then takes the member row and the
+    practice again (held already) and goes on as for any booking.
     """
     from app.modules.bookings.service import create_booking
     from app.modules.masters.groups_service import hold_student_invite_share
@@ -1031,13 +1025,11 @@ async def open_request_practice_ids(
     user_id: UUID,
     session: AsyncSession,
     *,
-    master_id: UUID | None = None,
-    school_id: UUID | None = None,
+    scope: ColumnElement[bool],
 ) -> set[UUID]:
-    """The practices -- of `master_id`, or of `school_id` -- where `user_id`
-    has an open request: a block adds them to the practices it locks, in
-    its one statement (masters/groups_service.py block_student,
-    schools/service.py _close_school_practices_to). Read unlocked; the
+    """The practices of `scope` (a condition on Practice) where `user_id` has
+    an open request: a block adds them to the practices it locks, in its one
+    statement (close_service.py close_practices_to). Read unlocked; the
     caller re-reads under its locks (decline_requests_of)."""
     stmt = (
         select(OneOnOneRequest.practice_id)
@@ -1045,12 +1037,9 @@ async def open_request_practice_ids(
         .where(
             OneOnOneRequest.user_id == user_id,
             OneOnOneRequest.status == OneOnOneRequestStatus.OPEN.value,
+            scope,
         )
     )
-    if master_id is not None:
-        stmt = stmt.where(Practice.master_id == master_id)
-    if school_id is not None:
-        stmt = stmt.where(Practice.school_id == school_id)
     return set((await session.execute(stmt)).scalars().all())
 
 

@@ -41,6 +41,12 @@ KIND_PREFIX = "be345_"
 EVENT_KIND = f"{KIND_PREFIX}webinar"
 CONSULTATION_KIND = f"{KIND_PREFIX}consultation"
 PRICE = 10_000
+# The days of every practice here are counted from it (BE-446). A limit counts
+# the sessions of one calendar period, by the day of the session: counted
+# from today, those of one scenario fell into two years at the end of
+# December, and each year had a free seat. Next year's March, as
+# tests/test_be317_company_session_limit.py takes it.
+SEASON = datetime(datetime.now(UTC).year + 1, 3, 10, 10, tzinfo=UTC)
 
 
 async def _clean(session: AsyncSession) -> None:
@@ -146,12 +152,15 @@ async def _practice(
     days: int = 7,
     kind: str | None = None,
 ) -> UUID:
+    """A scheduled practice of the master, created as he creates one, on the
+    day SEASON + `days`; the day and the school are put on the row
+    afterwards."""
     body = {
         "practice_type": "live",
         "direction": "meditation",
         "difficulty": "beginner",
         "title": f"BE-345 {uuid4().hex[:8]}",
-        "scheduled_at": (datetime.now(UTC) + timedelta(days=days)).isoformat(),
+        "scheduled_at": (datetime.now(UTC) + timedelta(days=7)).isoformat(),
         "duration_minutes": 60,
         "timezone": "UTC",
         "is_free": price == 0,
@@ -168,14 +177,14 @@ async def _practice(
         headers=master["h"],
     )
     assert resp.status_code == 200, resp.text
+    values: dict = {"scheduled_at": SEASON + timedelta(days=days)}
     if school_id is not None:
-        async with get_session_factory()() as s:
-            await s.execute(
-                update(Practice)
-                .where(Practice.id == practice_id)
-                .values(school_id=school_id)
-            )
-            await s.commit()
+        values["school_id"] = school_id
+    async with get_session_factory()() as s:
+        await s.execute(
+            update(Practice).where(Practice.id == practice_id).values(**values)
+        )
+        await s.commit()
     return practice_id
 
 

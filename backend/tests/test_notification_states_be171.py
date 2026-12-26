@@ -468,7 +468,7 @@ async def test_a_school_block_revokes_the_booking_state(
     practices (BE-79): each booking's reminder series is cancelled and,
     since BE-171, its undelivered state revoked -- the school path, next to
     the master's (tests/test_master_groups.py)."""
-    from app.modules.schools.service import _close_school_practices_to
+    from app.modules.practices.close_service import close_practices_to
 
     master = await _master(client, db_session, 13)
     student = await login_user(client, telegram_id=BAND_MIN + 14, first_name="S")
@@ -484,7 +484,13 @@ async def test_a_school_block_revokes_the_booking_state(
     practice.school_id = school.id
     await db_session.commit()
 
-    await _close_school_practices_to(school.id, UUID(student["user"]["id"]), db_session)
+    await close_practices_to(
+        UUID(student["user"]["id"]),
+        db_session,
+        scope=Practice.school_id == school.id,
+        now=datetime.now(UTC),
+        reason="Blocked in school",
+    )
     await db_session.commit()
 
     rows = await _outbox({booking_correlation(booking_id)})

@@ -28,9 +28,10 @@
 #   the PATCH's phone is in the row beside what the rival wrote.
 #
 #   Now each writer takes the row with lock_user_row (FOR NO KEY UPDATE,
-#   populate_existing) before it reads it, and the order with
-#   master_profiles is users -> master_profiles. Both are written once, in
-#   the header of app/modules/users/service.py (ROW LOCK ON users).
+#   populate_existing) before it reads it, and before
+#   master_profiles. The first is written in the header of
+#   app/modules/users/service.py (ROW LOCK ON users), the order in
+#   app/core/lock_order.py.
 #
 # HOW THE CROSSING IS BUILT. tests/school_race_harness.race: the holder is
 # paused inside its window by wrapping a real call it makes there, the

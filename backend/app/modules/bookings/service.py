@@ -170,8 +170,7 @@ async def recalculate_participants(
       - auto_finalize_practice (bookings/service.py, via _finalize_practice_core)
       - confirm_waitlist (waitlist/service.py)
       - refund_all_bookings_for_practice (payments/refund.py)
-      - block_student (masters/groups_service.py)
-      - _close_school_practices_to (schools/service.py)
+      - close_practices_to (practices/close_service.py)
 
     Returns the new participant count.
     """

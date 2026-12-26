@@ -60,14 +60,13 @@
 #   6. Rejected: deleting drafts at the next sign-in or upload -- a person who
 #      comes back to finish the application loses what he uploaded.
 #
-# LOCKS: users FOR NO KEY UPDATE -> master_profiles FOR UPDATE (LOCK ORDER,
-# users/service.py) -> master_documents. The application takes the users row
-# first as well, so an upload, a deletion of a draft and the application of
-# one person go one after another; the profile's row stands the upload against
-# the admin's verdict and the withdrawal, which take that row alone. A method
-# change-request takes the profile's row and then the document's
-# (submit_document). A mark and a deletion by an admin take the document's
-# row alone.
+# LOCK ORDER: app/core/lock_order.py, 6. The application takes the users row
+# first as an upload does, so an upload, a deletion of a draft and the
+# application of one person go one after another; the profile's row stands the
+# upload against the admin's verdict and the withdrawal, which take that row
+# alone. A method change-request takes the profile's row and then the
+# document's (submit_document). A mark and a deletion by an admin take the
+# document's row alone.
 #
 # PERSONAL DATA: neither the caption nor the file's name goes to the log or
 # the audit -- ids only. The name is not kept at all.
@@ -245,7 +244,7 @@ def _profile_status(profile: MasterProfile | None) -> str | None:
 
 
 async def _lock_person(session: AsyncSession, user_id: UUID) -> str | None:
-    """The users row, then the profile's (LOCKS, module header); the
+    """The users row, then the profile's (LOCK ORDER, module header); the
     profile's status under them."""
     await lock_user_row(session, user_id)
     profile = (

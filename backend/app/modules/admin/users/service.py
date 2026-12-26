@@ -637,8 +637,7 @@ async def make_master(
     BE-85: the users row is taken FOR NO KEY UPDATE first (after the admin
     roster lock, BE-202) and the already_master check reads it under that
     lock; the profile comes
-    after it -- the users -> master_profiles order written in
-    users/service.py (ROW LOCK ON users).
+    after it (app/core/lock_order.py, 4).
 
     BE-104: the profile is taken FOR UPDATE, not read. It used to be a
     plain session.get: verify_master / reject_master / apply_for_master
@@ -660,7 +659,7 @@ async def make_master(
     BE-202: this path drops the admin capability of whoever holds it (role
     master, marker cleared), so it takes the admin roster lock first and
     refuses the last holder with 409 last_admin before writing anything --
-    LOCK ORDER in users/service.py.
+    users/service.py, THE ADMIN ROSTER.
     """
     await take_admin_roster_lock(session)
     user = await lock_user_row(session, user_id)

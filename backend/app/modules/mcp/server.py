@@ -37,9 +37,9 @@
 # Authorization header is cut out of the ASGI scope, so the SDK, the tools and
 # the SDK's request context never hold it. It is never read from the URL.
 #
-# ROW ORDER (app/modules/mcp/service.py header): mcp_tokens -> users. The
-# gate's verification is the first write of a request and touches the token
-# row; the read tools of this phase lock nothing after it.
+# LOCK ORDER (app/modules/mcp/service.py header). The gate's verification is
+# the first write of a request and touches the token row; the read tools of
+# this phase lock nothing after it.
 #
 # TOOL ERRORS. The SDK has no error-code field (a ToolError becomes plain
 # text), so a refusal is returned as CallToolResult(isError=True) carrying
@@ -486,7 +486,7 @@ async def _run_write_tool(
 
     The session opens after the gate's verification session has closed (the
     BE-146 rule: one connection at a time) and never touches mcp_tokens, so
-    the mcp_tokens -> users row order holds by construction. The body does
+    the order of the two rows holds by construction. The body does
     the service call AND its own mcp_* audit row (_mcp_audit) in this one
     transaction: both commit or neither. A refusal rolls everything back.
     """

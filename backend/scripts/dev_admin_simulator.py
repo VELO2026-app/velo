@@ -338,8 +338,8 @@ async def reset_master(
     """Delete the master profile and set role=user, through the projection.
 
     No commit (the caller's, run_reset_master); returns the user, or None
-    on a dry run. Locks in the order of LOCK ORDER in
-    app/modules/users/service.py: the admin roster lock, the users row
+    on a dry run. Locks in the order of
+    app/core/lock_order.py: the admin roster lock, the users row
     (lock_user_row, refreshed), then the profile FOR UPDATE (refreshed) --
     every capability is read from rows this transaction holds, so a
     verify_master or a role switch that committed while it waited is seen.

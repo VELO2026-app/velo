@@ -14,8 +14,8 @@
 # series' occurrences. The edit holds that practice and waits for the
 # school as its owner; a cascade that took the school before the siblings
 # deadlocked against it (40P01). The fixed order -- every practice row
-# first, in one statement by id, then the school -- is written once, under
-# PRACTICE ROW ORDER in practices/service.py.
+# first, in one statement by id, then the school -- is written once, in
+# app/core/lock_order.py.
 #
 # Practices are built with the same helper shape as
 # test_practice_cancel_by_curator.py: every occurrence of a series has its

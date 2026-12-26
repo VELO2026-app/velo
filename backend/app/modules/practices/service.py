@@ -72,51 +72,28 @@
 #   update_practice(), delete_practice(), and cancel_practice() use
 #   with_for_update() (P-12) to prevent lost updates on status transitions.
 #
-# PRACTICE ROW ORDER (the ONE record of it; every other place points here):
-#   A writer that holds MORE THAN ONE practice row in a transaction takes
-#   ALL of them in ONE statement, ORDER BY Practice.id, FOR UPDATE -- and
-#   takes no practice row before or after that statement. LockRows sits
-#   above the Sort in that plan (EXPLAIN, BE-64 follow-up), so the rows are
-#   locked in id order. Two such writers then meet at the lowest common id
-#   and the second waits holding nothing it shares with the first; a
-#   writer of ONE practice cannot close a cycle among practices at all.
-#   Rows a writer must decide on (status, right, the series boundary) are
-#   read WITHOUT a lock first and re-checked on the locked rows -- with
-#   populate_existing=True wherever the read already put the row in the
-#   session (BE-85).
+# LOCK ORDER: app/core/lock_order.py. Several practices are taken as its
+# section 2 says. LockRows sits above the Sort in that plan (EXPLAIN, BE-64
+# follow-up), so the rows are locked in id order; populate_existing=True
+# wherever the unlocked read already put the row in the session (BE-85).
 #
 #   Writers of several practices and where they take them:
 #     cancel_practice, this_and_future (practices/cancel_service.py):
-#       the primary and its series in one statement, the time boundary
-#       applied after the lock (_lock_cancel_set);
-#     delete_school (schools/service.py): the school's
-#       practices, before its UPDATE of them;
-#     block_student (masters/groups_service.py): the student's future
-#       practices of the master (BE-99, already in this form), those of his
-#       queue entries and open requests included (BE-111, BE-368).
-#     block_school_member (schools/service.py,
-#       _close_school_practices_to, BE-79): the school's practices where the
-#       blocked person has a future booking or a queue entry, and his own
-#       practices of the school (K3), in one statement, before their
-#       bookings.
+#       the primary and its series, the time boundary applied after the lock
+#       (_lock_cancel_set);
+#     delete_school (schools/service.py): the school's practices, before its
+#       UPDATE of them;
+#     a block, by a master or in a school (practices/close_service.py
+#       close_practices_to): those where the person has a future booking, a
+#       queue entry or an open request; a school's, his own practices of the
+#       school as well (K3);
 #     update_practice changing a series root's audience: the root and its
-#       non-terminal children, before the school (_lock_practice_and_
-#       children); whether to take the children is decided on the
-#       unlocked read and re-decided on the locked root, and a
-#       non-terminal child the lock does not hold -- the read went stale,
-#       or the child was born while the lock waited -- refuses the edit
-#       with 409 series_audience_changed rather than taking a practice
-#       outside the statement (_refuse_unheld_children_or_409).
-#   Second cycle of the same pair, not through practices: block_student's
-#   master_student upsert holds KEY SHARE on the student's users row, and a
-#   cancellation refunding that student locks the row for the balance --
-#   payments/service.py::lock_people (before the master's profile, BE-353)
-#   and record_user_ledger take it FOR NO KEY UPDATE, which does not
-#   conflict with KEY SHARE (BE-64 follow-up, O2).
-#
-#   What comes after the practice rows stays as recorded elsewhere:
-#   practice -> the rows of a refund -> school (schools/service.py, header) and
-#   practice -> booking (masters/groups_service.py, header).
+#       non-terminal children (_lock_practice_and_children); whether to take
+#       the children is decided on the unlocked read and re-decided on the
+#       locked root, and a non-terminal child the lock does not hold -- the
+#       read went stale, or the child was born while the lock waited --
+#       refuses the edit with 409 series_audience_changed
+#       (_refuse_unheld_children_or_409).
 #
 # DELETE vs CANCEL:
 #   DELETE sets status=deleted (only from draft).
@@ -315,12 +292,8 @@ async def _owned_root_parent_or_400(
     its lock statement waits on the root is not in that statement's set,
     and the edit is refused with 409 (_refuse_unheld_children_or_409).
 
-    WHERE it is called is part of the order (PRACTICE ROW ORDER, and the
-    schools module header: member -> master profile -> practice ->
-    school): before any school lock. On the path for another master that is
-    inside _effective_master_id_or_4xx, between the target's rows and the
-    school; on the caller's own path, in create_practice, which locks no
-    school at all.
+    Called on the caller's own path alone (create_practice): for another
+    master a parent is refused (_effective_master_id_or_4xx).
 
     populate_existing: no read on today's create path loads the parent
     before this lock, but the session is the caller's, and a lock does not
@@ -502,9 +475,8 @@ async def _effective_master_id_or_4xx(
     _usable_school_or_400 and the school's audience apply.
 
     THE TARGET'S ROWS ARE TAKEN, NOT READ (BE-102, owner ruling Q5): the
-    member row, then the master profile, both FOR SHARE, in the order of
-    the schools module header (member -> master profile -> ... ->
-    practice -> school); the practice INSERT comes after both. A demotion
+    member row and the master profile, both FOR SHARE, before the practice
+    INSERT (app/core/lock_order.py, 3). A demotion
     or removal of the target (an UPDATE / DELETE of the member row) and an
     admin taking verification away (an UPDATE of the profile) conflict
     with FOR SHARE, so either they commit first -- and READ COMMITTED
@@ -546,8 +518,7 @@ async def _effective_master_id_or_4xx(
         raise ForbiddenError(_CURATOR_ONLY, code="curator_only")
     await _lock_school_master_or_400(school_id, target_id, session)
     # BE-63: the curator's right, re-checked UNDER THE SCHOOL LOCK, after the
-    # target's rows (module order: member -> master profile -> practice ->
-    # school) and before the INSERT. The INSERT's FK checks are covered by
+    # target's rows and before the INSERT. The INSERT's FK checks are covered by
     # locks already held: this school's here (no parent on this path). The
     # read above is the fast path; the school can change hands
     # between it and here (accept of a transfer), and a former curator must
@@ -612,12 +583,11 @@ async def _admin_target_or_4xx(
     The target is checked by the master profile, NOT by users.role (the
     mode he browses in), as the curator's target is.
 
-    THE TARGET'S ROWS ARE TAKEN, NOT READ, in the schools module order
-    (member -> users -> master profile -> ... -> school), before the
-    INSERT -- what _lock_school_master_or_400's docstring says of a
-    curator's target holds here: a verification taken away, a removal from
-    the school, a transfer of it either commits first, and the predicates
-    re-read under the lock refuse, or wait for this commit:
+    THE TARGET'S ROWS ARE TAKEN, NOT READ, before the INSERT -- what
+    _lock_school_master_or_400's docstring says of a curator's target holds
+    here: a verification taken away, a removal from the school, a transfer of
+    it either commits first, and the predicates re-read under the lock refuse,
+    or wait for this commit:
       - a kind='master' member: _lock_school_master_or_400;
       - the school's curator (no member row, I-2): users -> profile, then
         the school's row as its owner (_lock_school_as_owner);
@@ -653,9 +623,8 @@ async def _lock_verified_master_or_400(
     master_id: UUID, session: AsyncSession,
 ) -> None:
     """Take a verified master's rows: users (lock_people), then the master
-    profile verified NOW, FOR SHARE (users -> master_profiles,
-    users/service.py ORDER) -- or refuse with one 400 master_not_verified
-    (BE-373).
+    profile verified NOW, FOR SHARE (app/core/lock_order.py, 3) -- or refuse
+    with one 400 master_not_verified (BE-373).
 
     WHAT MAKES A VERIFICATION TAKEN AWAY WAIT is the users row: the one
     writer that takes it away, revoke_master (admin/masters/service.py),
@@ -689,21 +658,18 @@ async def _lock_school_master_or_400(
     """Take this master's place in this school, or refuse (BE-102, BE-63).
 
     kind='master' member row of THIS school, then the master profile
-    verified NOW -- both FOR SHARE, in the schools module order
-    (member -> master profile), and before the caller locks the practice
-    or the school. A demotion / removal (UPDATE / DELETE of the member row)
-    or a verification taken away (UPDATE of the profile) either commits
-    first -- READ COMMITTED re-evaluates the predicates against it, and
-    this refuses -- or waits for the caller's commit.
+    verified NOW -- both FOR SHARE, before the caller locks the practice or
+    the school (app/core/lock_order.py, 3). A demotion / removal (UPDATE /
+    DELETE of the member row) or a verification taken away (UPDATE of the
+    profile) either commits first -- READ COMMITTED re-evaluates the predicates
+    against it, and this refuses -- or waits for the caller's commit.
 
     Between the two, the master's users row (BE-357, payments/service.py
     lock_people): the caller writes a row referencing him after the
     profile -- the practice itself, its FK's KEY SHARE -- and
     a purchase by him of a practice where he owns a
     ledger (a curator buying in his own school) held that row FOR UPDATE
-    (until BE-419) and waited for his profile: 40P01. users -> master_profiles
-    (users/service.py ORDER); the member row stays first, as a purchase of
-    this school's practice takes it before its buyer.
+    (until BE-419) and waited for his profile: 40P01.
 
     ONE 400 master_not_in_school for every cause: split by cause, the code
     would tell whether an arbitrary user id is a verified master.
@@ -845,9 +811,9 @@ async def _relock_school_or_404(
     """The curator's right, re-checked under the school lock (BE-63).
 
     Called by a writer that holds the practice FOR UPDATE, before it writes
-    anything that takes the school (a journal row: KEY SHARE) -- the module
-    order practice -> school, the school taken once at the strength it ends
-    up needing. A school that changed hands since the read answers 404;
+    anything that takes the school (a journal row: KEY SHARE):
+    app/core/lock_order.py, 5. A school that changed hands since the read
+    answers 404;
     writes already made are undone by get_db_session's rollback (P-01).
     """
     if not await _lock_school_as_owner(user.id, school_id, session):
@@ -861,7 +827,7 @@ async def _root_audience_change(
     -- the change update_practice pushes down to the children
     (propagate_audience_to_children). Called twice by update_practice: on
     the unlocked read, to choose what to lock, and on the locked row, to
-    decide (PRACTICE ROW ORDER: decide on a read, re-check on the lock).
+    decide (app/core/lock_order.py, 2).
 
     A change is (a) a sent audience_kind other than the stored one, or (b)
     a sent group_ids set other than the stored set -- compared as SETS,
@@ -898,7 +864,7 @@ async def _lock_practice_and_children(
     practice_id: UUID, with_children: bool, session: AsyncSession,
 ) -> tuple[Practice | None, list[Practice]]:
     """Lock the practice -- and, with_children, its non-terminal children
-    -- in ONE statement, ORDER BY id (PRACTICE ROW ORDER, module header).
+    -- in ONE statement, ORDER BY id (app/core/lock_order.py, 2).
 
     Returns (the practice or None, the locked children). The children's
     status filter is IN the statement on purpose: FOR UPDATE re-checks the
@@ -957,9 +923,9 @@ async def _refuse_unheld_children_or_409(
     A plain read: the transaction holds the root FOR UPDATE, so no child
     can be born from here on (its INSERT needs KEY SHARE on the root), and
     the answer cannot go stale before the commit. Taking the missing
-    children now would lock practices outside the one statement (PRACTICE
-    ROW ORDER); the request is refused whole instead, before anything is
-    written, and a retry locks the right set.
+    children now would lock practices outside the one statement
+    (app/core/lock_order.py, 2); the request is refused whole instead, before
+    anything is written, and a retry locks the right set.
     """
     held = [c.id for c in children]
     query = select(Practice.id).where(
@@ -2852,8 +2818,8 @@ async def _after_publish(
     school's master rows, _lock_school_master_or_400), create_practice the
     target's member and profile rows and the school's row
     (_effective_master_id_or_4xx) with the INSERT behind them -- the same
-    rows, so the announcement's journal insert and the meeting's meet no new
-    lock order.
+    rows, so the announcement's journal insert and the meeting's take no new
+    lock.
 
     author: who the school hears it from -- the MASTER, also when the
     curator pressed the button (BE-63, owner ruling); the master is the one
@@ -2963,9 +2929,8 @@ async def update_practice(
     school (_manager_of_practice_or_404, the one rule). For a curator:
       - publishing a master's draft needs that master to be a master of
         the school NOW (owner Q5): their member row and profile are taken
-        FOR SHARE first (_lock_school_master_or_400), BEFORE the practice
-        -- the module order is member -> master profile -> practice ->
-        school, and delete_school takes members and then practices;
+        FOR SHARE first (_lock_school_master_or_400), BEFORE the practice:
+        delete_school takes members and then practices;
       - the practice is then taken FOR UPDATE, and the curator's right is
         re-checked under the school lock before anything is written;
       - "whose" stays the MASTER's everywhere it meant the owner: the
@@ -3017,8 +2982,8 @@ async def update_practice(
             managing_school, pre.master_id, session,
         )
 
-    # PRACTICE ROW ORDER (module header): an audience change of a series
-    # root writes the root AND its children, so all of them are taken in
+    # app/core/lock_order.py, 2: an audience change of a series root
+    # writes the root AND its children, so all of them are taken in
     # one statement, by id, before the school. WHETHER to take the
     # children is decided here, on the unlocked read, and decided again on
     # the locked root below -- the read can go stale, the lock cannot.
@@ -3774,10 +3739,10 @@ async def delete_practice(
 
     BE-63/BE-64: the owner is the master or the curator of the practice's
     school (_manager_of_practice_or_404). A curator's right is re-checked
-    under the school lock after the practice row (order practice -> school),
-    and the deletion is audited and told to the master. Only a draft is
-    deleted, so there is no series cascade here: a series root's sessions
-    are born at its publication, and a draft has none.
+    under the school lock after the practice row, and the deletion is audited
+    and told to the master. Only a draft is deleted, so there is no series
+    cascade here: a series root's sessions are born at its publication, and a
+    draft has none.
 
     BE-398: as_admin -- an admin deletes any master's draft on the admin's
     route (owner, 15.12, ruling 51): his own practice refused

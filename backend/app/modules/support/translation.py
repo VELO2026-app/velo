@@ -65,7 +65,7 @@
 # listener's second attempt, the admin's retry -- that is the admin's
 # spending -- and the user's feed, which catches up admins' replies only.
 #
-# LOCK ORDER: the counter BEFORE the first row inserted under it. The send
+# LOCK ORDER (app/core/lock_order.py, 6): the counter first. The send
 # holds the ticket, then the counter, then inserts; the catch-up holds the
 # counter, then inserts in the feed's order (catch_up). A catch-up that
 # inserted a row first and asked for the counter second could wait on a

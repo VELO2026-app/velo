@@ -1,7 +1,7 @@
 # =============================================================================
-# PRACTICE ROW ORDER for update_practice (BE-103 W4) -- an audience change of
+# The order of rows for update_practice (BE-103 W4) -- an audience change of
 # a series root takes the root and its non-terminal children in ONE
-# statement ORDER BY id, before the school (practices/service.py, header;
+# statement ORDER BY id, before the school (app/core/lock_order.py, 2;
 # _lock_practice_and_children), and the propagation writes those rows.
 # =============================================================================
 #

@@ -6,7 +6,7 @@
 #
 # CREATE FLOW:
 #   1. Lock the master's users row FOR KEY SHARE, then MasterProfile FOR
-#      UPDATE (P-07) -- lock_ledger_owners, users -> master_profiles -- and
+#      UPDATE (P-07) -- lock_ledger_owners -- and
 #      read the profile under it. Every decision below is taken on that
 #      row (BE-403): its status is verified (refuse_unverified_profile --
 #      a master revoked after get_current_master read his profile writes

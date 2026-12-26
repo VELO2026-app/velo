@@ -249,8 +249,8 @@ async def apply_for_master(
 
     Creates a new MasterProfile or updates an existing rejected one.
     """
-    # The person's users row before anything is read: LOCK ORDER users ->
-    # master_profiles (users/service.py). The self-provision writes it (the
+    # The person's users row before anything is read
+    # (app/core/lock_order.py, 4). The self-provision writes it (the
     # comms roles, BE-324); every path counts and sends the person's
     # education documents under it (BE-137, module header).
     await lock_user_row(session, user.id)

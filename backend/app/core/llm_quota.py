@@ -31,9 +31,8 @@
 #
 # THE LOCK. hold() takes the row FOR UPDATE and keeps it to the end of the
 # caller's transaction: "below the limit" and the write it decides are one
-# step for that person. LOCK ORDER: a caller takes the hold BEFORE the first
-# row it writes under it (support/translation.py header; the bio sweep
-# holds a master's counter before his rows) -- a writer that took a row
+# step for that person. A caller takes the hold BEFORE the first row it
+# writes under it (app/core/lock_order.py, 6) -- a writer that took a row
 # first and the counter second could wait on a holder that waits on it.
 # =============================================================================
 

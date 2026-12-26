@@ -30,7 +30,7 @@
 # is the way out. A master of a closed school is not its student. The
 # join reads the address under FOR SHARE on the users row, which this
 # module's lock excludes in either strength -- so a removal and a join landing
-# together cannot both pass (schools/service.py, LOCK ORDER).
+# together cannot both pass (schools/service.py header).
 #
 # EVERY WRITE takes the users row first (users/service.py, ROW LOCK ON users;
 # FOR UPDATE where telegram_id or email is written) and decides on the locked
@@ -208,7 +208,7 @@ async def remove_email(session: AsyncSession, user: User) -> User:
 
     The memberships are read under the users row lock: a join into a
     company holds that row FOR SHARE until it commits, so this read sees
-    its member row (schools/service.py, LOCK ORDER)."""
+    its member row (schools/service.py header)."""
     locked = await _locked(session, user, for_key=True)
     if locked.email is None:
         raise NotFoundError("The account has no address.", code="no_email")

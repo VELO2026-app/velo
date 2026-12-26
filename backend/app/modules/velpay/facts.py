@@ -20,8 +20,7 @@
 # one key, with two ids, are applied one after the other, and the second
 # finds the invoice paid and is held (key_already_paid).
 #
-# LOCK ORDER: the fact's row (the claim) -> the invoice's row -> the user's
-# row (record_user_ledger, FOR NO KEY UPDATE). velpay/models.py says so too.
+# LOCK ORDER: app/core/lock_order.py, 6. The fact's row is its claim.
 #
 # WHAT IS APPLIED, by type (5.2):
 #   invoice.paid -- the invoice not yet paid, in whatever other state

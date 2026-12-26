@@ -12,9 +12,9 @@
 # Both take lock_company_finance FIRST, before any read: a transaction-level
 # advisory lock on the pair (FINANCE_COMPANY_LOCK_CLASS, hashtext(company)).
 # Not the school's row: a deleted school has none, and its last invoice is
-# still marked (owner ruling I-11); and the school row is the LAST position
-# of the schools' lock order (schools/service.py, LOCK ORDER) -- taking it
-# first would set a new order beside it. The advisory lock shares no row
+# still marked (owner ruling I-11); and the school row comes last
+# (app/core/lock_order.py, 5) -- taking it first would set a new order beside
+# that one. The advisory lock shares no row
 # with anybody and is released at commit. Two companies whose ids hash the
 # same only wait for each other -- an extra wait, never a wrong answer.
 #

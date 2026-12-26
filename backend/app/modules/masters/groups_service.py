@@ -15,61 +15,35 @@
 #
 # SESSION RULES: no session.commit() here (P-01) -- the router flushes.
 #
-# LOCK ORDER (the module's one record of it; every writer here follows it):
+# LOCK ORDER: app/core/lock_order.py. Below is why this module takes its rows
+# the way it does.
 #
-#   master_student_invite (the master's link row, BE-370; block_student
-#   only of the writers below)
-#     -> master_student (the (master, student) row)
-#     -> Practice (by id) -> Booking -> users (the student's row)
-#     -> master_profiles; a Waitlist row only under its Practice (BE-111)
-#
-#   master_student is taken by an upsert (_take_master_student), never by
-#   read-then-insert: two writers of the same pair meet on the unique index
-#   uq_master_student_master_student, the second waits for the first and
-#   then takes the same row (BE-83 comment, found by BE-96). No path that
-#   holds a Practice or Booking lock touches master_student -- booking and
-#   audience code only read it, unlocked -- so taking it early cannot close
-#   a cycle. block_student takes the link row before it (BE-368, below):
-#   no writer takes master_student and then the link row.
+#   master_student (the pair's row) is taken by an upsert
+#   (_take_master_student), never by read-then-insert: two writers of the
+#   same pair meet on the unique index uq_master_student_master_student, the
+#   second waits for the first and then takes the same row (BE-83 comment,
+#   found by BE-96). Booking and audience code only read it, unlocked.
 #
 #   master_student_invite (BE-370) is the meeting point of everyone who
 #   writes or removes a join by the master's link (master_student_join):
 #   join_student_invite holds it FOR SHARE from its token lookup to its
-#   INSERT, block_student takes it FOR UPDATE right after master_student
-#   and only then deletes the joins, reset_student_invite UPDATEs its token.
-#   So a join and a block meet on one row in either order -- the block
-#   waits and then deletes the committed join (its DELETE is a new
-#   statement), or the join waits and then reads the committed block (403)
-#   -- and a join that waited for a reset re-checks the row's new token and
-#   finds none (404). Here because a join takes nothing before it and
-#   nothing after it but its own INSERT (whose FK takes KEY SHARE on two
-#   users rows -- no conflict with the NO KEY UPDATE a block takes later),
-#   and no path holding a Practice, Booking, users or master_profiles lock
-#   takes it. ITS REACH: it serializes the block with the writers that
-#   take it -- the join through the link, and (BE-368, practices/
-#   one_on_one_service.py) the request to the master's «Личная» and its
-#   acceptance, which writes the join another way: both hold the row FOR
-#   SHARE (hold_student_invite_share) FIRST, before the member row, the
-#   practice and the rest of a booking's order -- so they and a block of
-#   the same person meet here as a join and a block do; the row is made if
-#   the master has none yet (as the block makes it). The block takes it
-#   FIRST of all (BE-368): before the pair's row, whose upsert holds KEY
-#   SHARE on the student's users row -- an acceptance this waited for wanted
-#   that row FOR UPDATE (its purchase, until BE-419) and closed a cycle. A writer of
+#   INSERT, block_student takes it FOR UPDATE and only then deletes the
+#   joins, reset_student_invite UPDATEs its token. So a join and a block meet
+#   on one row in either order -- the block waits and then deletes the
+#   committed join (its DELETE is a new statement), or the join waits and
+#   then reads the committed block (403) -- and a join that waited for a
+#   reset re-checks the row's new token and finds none (404). ITS REACH: it
+#   serializes the block with the writers that take it -- the join through
+#   the link, and (BE-368, practices/one_on_one_service.py) the request to
+#   the master's «Личная» and its acceptance, which writes the join another
+#   way: both hold the row FOR SHARE (hold_student_invite_share); the row is
+#   made if the master has none yet (as the block makes it). A writer of
 #   master_student_join by another way finds its own meeting point with
 #   block_student; this row does not cover it.
 #
-#   "Practice (by id)" is the order recorded once for every writer of
-#   several practices in practices/service.py (PRACTICE ROW ORDER).
-#
-#   Practice -> Booking -> master_profiles is BE-99's order, the one
-#   cancel_booking (T-13) and the master's practice cancel already use;
-#   block_student explains, at its booking step, why bookings-first was a
-#   deadlock. The student's users row (FOR NO KEY UPDATE) comes before the
-#   profiles, as a purchase takes its buyer before them: the refunds write
-#   the student's row, and the profiles first closed a cycle with a
-#   purchase by the student of another practice of this master (BE-353,
-#   payments/service.py lock_people; taken by lock_refund_owners).
+#   IT COMES BEFORE THE PAIR'S ROW (BE-368): that row's upsert holds KEY SHARE
+#   on the student's users row, and an acceptance this waited for wanted
+#   that row FOR UPDATE (its purchase, until BE-419): a cycle, 40P01.
 # =============================================================================
 
 import enum
@@ -95,7 +69,6 @@ from app.core.exceptions import (
     VeloError,
 )
 from app.modules.bookings.models import Booking, BookingStatus
-from app.modules.bookings.service import recalculate_participants
 from app.modules.chats.models import ChatThread
 from app.modules.masters.groups_models import (
     GroupInvite,
@@ -106,18 +79,16 @@ from app.modules.masters.groups_models import (
     MasterStudentJoin,
 )
 from app.modules.masters.service import is_master_verified
-from app.modules.payments.refund import lock_refund_owners, refund_booking
-from app.modules.payments.service import lock_people
+from app.modules.practices.close_service import close_practices_to
 from app.modules.practices.models import Practice, PracticeAudienceGroup, PracticeStatus
 from app.modules.schools.models import (
     School,
     SchoolMember,
     SchoolMemberKind,
 )
-from app.modules.stream.people import person_leaves
 from app.modules.users.helpers import display_name
 from app.modules.users.models import User
-from app.modules.waitlist.models import ACTIVE_STATUSES, Waitlist, WaitlistStatus
+from app.modules.waitlist.models import Waitlist
 
 logger = structlog.get_logger()
 
@@ -1221,34 +1192,15 @@ async def block_student(
     ACTIVE waitlist entries for this master's practices (owner Q13, PROMPT
     №613).
 
-    Money movement REUSES refund_booking() (payments/refund.py) exactly as
-    refund_all_bookings_for_practice() already does for a master-initiated
-    cancel -- cancelled_by_master=True, unconditional 100% refund. No new
-    ledger-writing code.
-
-    The meeting (BE-71, BE-96): each cancelled booking's registration with
-    the service, where it registers people, is over from here on, by the same
-    person_leaves cancel_booking calls; the service is told after the commit,
-    and its failure never fails the block.
-
-    Waitlist (owner Q13): WITHOUT this, process_waitlist (waitlist/
-    service.py:439) would still notify a blocked student when their turn
-    comes up -- they'd get a "spot available" push from the master who
-    just blocked them, directly contradicting the block dialog's own
-    promise ("перестанет получать ваши уведомления"), and hold the freed
-    spot for the full confirm window before anyone downstream in the queue
-    gets a turn. confirm_waitlist's own P5 guard (assert_viewer_can_access_
-    practice) already stops them from converting that hold into a real
-    booking -- the leak was never a booking, it was the notification +
-    the held spot.
+    The last two are the common half of a block: practices/close_service.py
+    close_practices_to.
 
     BE-46: only for a person linked to this master (has_master_link,
     INTERNAL). A block row on a stranger's id used to open that person's
     dossier and «Удалённые» entry -- name and avatar of any id; both now
     ask the same question (BE-46 FIX), so a pre-BE-46 row opens nothing
     either. Without a link: the same 404 a missing user gets, and nothing
-    is written. The check is a read, taken
-    before the first lock, so LOCK ORDER (module header) is unchanged.
+    is written. The check is a read, taken before the first lock.
     """
     if not await has_master_link(
         master_id, student_user_id, session, action=MasterLinkAction.INTERNAL,
@@ -1258,16 +1210,12 @@ async def block_student(
     now = datetime.now(UTC)
 
     # The master's link row FIRST -- the meeting point with a join in
-    # flight and with a «Личная»'s request or acceptance (LOCK ORDER, module
+    # flight and with a «Личная»'s request or acceptance (module
     # header): one that holds it commits before this block goes on, and the
     # block then sees it (the join below, the request's practice in the
     # lock set); one that comes after waits here and then reads the block.
-    # Before the pair's row (BE-368): that row's upsert takes KEY SHARE on
-    # the student's users row, which a waiting acceptance's purchase took
-    # FOR UPDATE until BE-419 -- held while this waited, it closed a cycle
-    # (40P01).
     await _lock_student_invite_of(master_id, session)
-    # The pair's row -- see LOCK ORDER in the module header.
+    # The pair's row, by an upsert (module header).
     # A repeat block overwrites blocked_at, as it always has.
     # blocked_with_link (BE-46 FIX): the link was just checked above, and
     # this block is about to delete the custom-group memberships that may
@@ -1295,51 +1243,18 @@ async def block_student(
         )
     )
 
-    # Cancel + refund FUTURE CONFIRMED bookings on this master's practices.
-    #
-    # BE-99 lock order (LOCK ORDER, module header): Practice (by id) ->
-    # Booking -> master_profiles -- the order cancel_booking (T-13) and the
-    # master's practice cancel already use. Locking the bookings first was
-    # a deadlock, measured into 40P01 with two independent sessions: this
-    # path reaches the practice row twice AFTER its bookings --
-    # refund_booking's INSERT into master_ledger takes FOR KEY SHARE on it
-    # (master_ledger.practice_id is a FK), and recalculate_participants
-    # takes FOR UPDATE on it. Crossed
-    # with the student's own cancel_booking of the same booking (Practice,
-    # then Booking), and with a second block of another student on a shared
-    # practice (KEY SHARE held by both, FOR UPDATE wanted by both). Id
-    # order keeps two blocks over several shared practices from crossing.
-    #
-    # Peek-then-lock-the-parent-first, as in cancel_booking: practice ids
-    # are read unlocked, those practices locked, and the bookings selected
-    # again under the lock with the same filters, restricted to the locked
-    # practices -- one that stopped qualifying in between just drops out.
-    filters = (
-        Practice.master_id == master_id,
-        Booking.user_id == student_user_id,
-        Booking.status == BookingStatus.CONFIRMED.value,
-        Practice.scheduled_at > now,
-    )
-    # BE-111: the practices of the student's places in the queue join it too,
-    # and the entries are taken only under them (below) -- as every other
-    # writer of a waitlist row does. Taken without its practice, an entry
-    # closed a cycle with its own confirmation, which holds the practice and
-    # the entry and comes to the student's row this block holds by then:
-    # 40P01. The bookings are read after that wait, so a place confirmed
-    # first is a booking this block cancels.
-    #
-    # KNOWN CEILING -- a practice the peek did not see:
-    #   1. Mechanics: the practices are read without a lock and then taken in
-    #      one statement. A booking or a place in the queue the student gets
-    #      on ANOTHER practice of this master between the two -- his request
-    #      passed the block check before this block committed -- is on a
-    #      practice outside the set, and outlives the block.
+    # KNOWN CEILING -- a practice the student gets on to while he is blocked:
+    #   1. Mechanics: close_practices_to reads the practices without a lock
+    #      and then takes them in one statement. A booking or a place in the
+    #      queue the student gets on ANOTHER practice of this master between
+    #      the two -- his request passed the block check before this block
+    #      committed -- is on a practice outside the set, and outlives the
+    #      block.
     #   2. Status: acknowledged by design.
-    #   3. Task: none. BE-443 merges this procedure with
-    #      schools/service.py _close_school_practices_to, and the window is
-    #      not in the copy: the school's block has none, for a booking in a
-    #      school takes the member row the block deletes; a booking with a
-    #      master takes no row of the pair.
+    #   3. Task: none. One procedure for both blocks (BE-443, done) leaves
+    #      the window here: it is not in the procedure but in what its caller
+    #      holds. A booking in a school takes the member row the school's
+    #      block deletes; a booking with a master takes no row of the pair.
     #   4. Trigger: a blocked student with a live future booking or an active
     #      queue entry on this master's practice, created before blocked_at.
     #   5. Agreed fix form: one row of the pair (master, student) that a
@@ -1348,189 +1263,28 @@ async def block_student(
     #      lock_school_member_key_share).
     #   6. Rejected: that lock now -- one more row on every booking for this
     #      window; and taking the missed practice after the statement --
-    #      PRACTICE ROW ORDER (practices/service.py) forbids it, 40P01.
-    queue_filters = (
-        Practice.master_id == master_id,
-        Waitlist.user_id == student_user_id,
-        Waitlist.status.in_(ACTIVE_STATUSES),
-    )
-    # BE-368: the practices of the student's open requests to this master's
-    # «Личная» join the same id-ordered lock -- a request is declined under
-    # its practice, as a booking is cancelled under it.
-    from app.modules.practices.one_on_one_service import (
-        decline_requests_of,
-        open_request_practice_ids,
-    )
-    request_practice_ids = await open_request_practice_ids(
-        student_user_id, session, master_id=master_id,
-    )
-    practice_ids = sorted(
-        set(
-            (
-                await session.execute(
-                    select(Booking.practice_id)
-                    .join(Practice, Booking.practice_id == Practice.id)
-                    .where(*filters)
-                    .distinct()
-                )
-            ).scalars().all()
-        )
-        | set(
-            (
-                await session.execute(
-                    select(Waitlist.practice_id)
-                    .join(Practice, Waitlist.practice_id == Practice.id)
-                    .where(*queue_filters)
-                )
-            ).scalars().all()
-        )
-        | request_practice_ids
-    )
-    future_rows = []
-    if practice_ids:
-        await session.execute(
-            select(Practice.id)
-            .where(Practice.id.in_(practice_ids))
-            .order_by(Practice.id)
-            .with_for_update()
-        )
-        future_rows = (
-            await session.execute(
-                select(Booking, Practice)
-                .join(Practice, Booking.practice_id == Practice.id)
-                .where(Practice.id.in_(practice_ids), *filters)
-                .order_by(Practice.id, Booking.id)
-                .with_for_update(of=Booking)
-            )
-        ).all()
-
-    cancelled_count = 0
-    touched_practice_ids: set[UUID] = set()
-    # Comms (T1): blocking cancels + refunds future bookings, so their
-    # pending reminder series must be expired too -- otherwise a
-    # refunded, blocked user still gets "Practice tomorrow". Cancelled by
-    # the booking's "booking:<id>" envelope correlation (same per-booking
-    # cancel as bookings/service.py::cancel_booking); rides this
-    # transaction (ID-2). Lazy import keeps
-    # masters -> core.events one-way at call time.
-    from app.core.events.reminders import (
-        cancel_booking_reminders,
-        revoke_booking_state,
-    )
-
-    # BE-368: the student's users row before any owner's -- the hold of his
-    # declined requests goes back to his wallet (one_on_one_service
-    # decline_requests_of), and lock_refund_owners takes nothing when no
-    # booking is refunded.
-    if request_practice_ids:
-        await lock_people(user_ids={student_user_id}, session=session)
-    # BE-302, BE-353: the student's users row, then the ledgers' owners of
-    # every refund below -- this master and the curators of the purchases
-    # -- in one order, before the first (payments/purchase.py LOCKS).
-    await lock_refund_owners(
-        bookings=[b for b, _p in future_rows],
-        practices=[p for _b, p in future_rows],
-        session=session,
-    )
-
-    for booking, practice in future_rows:
-        booking.status = BookingStatus.CANCELLED.value
-        booking.cancelled_at = now
-        booking.cancellation_reason = "Blocked by master"
-        # BE-245: the booking's fate is final -- not billable.
-        from app.modules.bookings.outcome_models import SessionOutcome
-        from app.modules.bookings.outcome_service import record_session_outcome
-
-        await record_session_outcome(
-            session, booking, practice, SessionOutcome.NOT_BILLABLE,
-        )
-        await refund_booking(
-            booking=booking,
-            practice=practice,
-            session=session,
-            cancelled_by_master=True,
-        )
-        await cancel_booking_reminders(
-            session,
-            booking_id=str(booking.id),
-            user_id=str(student_user_id),
-        )
-        # BE-171: the booking has ended -- its undelivered "you're booked"
-        # and "checked in" go with it.
-        await revoke_booking_state(session, booking_id=str(booking.id))
-        await person_leaves(booking, session)
-        touched_practice_ids.add(practice.id)
-        cancelled_count += 1
-
-    # BE-368 (gate В4): his open requests end declined -- the hold back, he
-    # is told. Re-read under the practices' locks taken above.
-    await decline_requests_of(
+    #      several practices are taken in one, by id (app/core/lock_order.py),
+    #      40P01.
+    closed = await close_practices_to(
         student_user_id,
-        request_practice_ids & set(practice_ids),
         session,
+        scope=Practice.master_id == master_id,
+        now=now,
+        reason="Blocked by master",
     )
-
-    # Id order, as the practices were locked above. The rows are already
-    # held, so this takes nothing new -- it keeps the order honest.
-    for practice_id in sorted(touched_practice_ids):
-        await recalculate_participants(practice_id, session)
-
-    # Remove ACTIVE waitlist entries for THIS master's practices only --
-    # scoped by the same Practice.master_id join as the booking cancel
-    # above, never touching this student's waitlist standing with any
-    # OTHER master. Terminal status (REMOVED), never a hard delete and
-    # never a renumbering of `position`: process_waitlist already selects
-    # the next entry via ORDER BY position + a status filter (ACTIVE_
-    # STATUSES), so a gap left by a removed entry is the exact same,
-    # already-established shape leave_waitlist's own LEFT/DECLINED
-    # transitions leave behind -- position is never reassigned there
-    # either. REMOVED is REJOINABLE (waitlist/models.py) so this student
-    # can join this same practice's queue again, fresh, if later unblocked
-    # -- see unblock_student's own docstring for why that queue spot is
-    # NOT restored automatically. Only on the practices held (BE-111).
-    waitlist_rows = (
-        await session.execute(
-            select(Waitlist)
-            .join(Practice, Waitlist.practice_id == Practice.id)
-            .where(Waitlist.practice_id.in_(practice_ids), *queue_filters)
-            .order_by(Waitlist.id)
-            .with_for_update(of=Waitlist)
-        )
-    ).scalars().all()
-
-    notified_practice_ids = {
-        row.practice_id
-        for row in waitlist_rows
-        if row.status == WaitlistStatus.NOTIFIED.value
-    }
-    removed_waitlist_count = len(waitlist_rows)
-    for row in waitlist_rows:
-        row.status = WaitlistStatus.REMOVED.value
-
-    await session.flush()
-
-    # A removed NOTIFIED entry was holding a spot for THIS student -- promote
-    # the next real person immediately instead of leaving it held until the
-    # confirm window times out on its own (same trigger leave_waitlist
-    # already uses for its own NOTIFIED -> DECLINED transition, waitlist/
-    # service.py:277-278). Lazy import: mirrors bookings/service.py's own
-    # process_waitlist import (cancel_booking) -- avoids a module-level
-    # import cycle between groups_service and waitlist/service.
-    if notified_practice_ids:
-        from app.modules.waitlist.service import process_waitlist
-
-        for practice_id in notified_practice_ids:
-            await process_waitlist(practice_id, session)
 
     logger.info(
         "master_student_blocked",
         master_id=str(master_id),
         student_user_id=str(student_user_id),
-        cancelled_bookings_count=cancelled_count,
-        removed_waitlist_count=removed_waitlist_count,
+        cancelled_bookings_count=closed.cancelled_bookings,
+        removed_waitlist_count=closed.removed_places,
     )
 
-    return {"blocked_at": now, "cancelled_bookings_count": cancelled_count}
+    return {
+        "blocked_at": now,
+        "cancelled_bookings_count": closed.cancelled_bookings,
+    }
 
 
 async def unblock_student(
@@ -1797,7 +1551,7 @@ async def reset_student_invite(master_id: UUID, session: AsyncSession) -> str:
     Returns the new full url.
 
     One upsert of the master's row: the token is changed IN PLACE, so the
-    row stays the meeting point a join and a block lock (LOCK ORDER, module
+    row stays the meeting point a join and a block lock (module
     header); a join holding it FOR SHARE makes this wait, and a join that
     waited for this finds the new token and not its own. No commit (P-01).
     """
@@ -1816,7 +1570,7 @@ async def reset_student_invite(master_id: UUID, session: AsyncSession) -> str:
 
 async def _take_student_invite_row(master_id: UUID, session: AsyncSession) -> None:
     """Make sure the master's link row exists (BE-368): the meeting point of
-    LOCK ORDER (module header) must be there for EVERY writer of
+    the module header must be there for EVERY writer of
     master_student_join and for the block -- the acceptance of a «Личная»
     request (practices/one_on_one_service.py) writes a join without any
     link. A master without a row gets one with a fresh token, as his first
@@ -1833,7 +1587,7 @@ async def _take_student_invite_row(master_id: UUID, session: AsyncSession) -> No
 async def hold_student_invite_share(
     master_id: UUID, session: AsyncSession,
 ) -> None:
-    """The step of LOCK ORDER for a writer of master_student_join by
+    """The meeting point for a writer of master_student_join by
     another way than the link (BE-368, the acceptance of a «Личная»
     request): the master's link row, made if missing, FOR SHARE -- as
     join_student_invite holds it. A block takes it FOR UPDATE: the two
@@ -1847,8 +1601,8 @@ async def hold_student_invite_share(
 
 
 async def _lock_student_invite_of(master_id: UUID, session: AsyncSession) -> None:
-    """block_student's step of LOCK ORDER (module header): the master's
-    link row FOR UPDATE. BE-368: made first when the master has none --
+    """block_student's side of the meeting point (module header): the
+    master's link row FOR UPDATE. BE-368: made first when the master has none --
     a join can now be in flight without a link (the acceptance of a
     «Личная» request, hold_student_invite_share), and a row inserted by
     such a writer and not yet committed is invisible to a plain SELECT:
@@ -1862,7 +1616,7 @@ async def _lock_student_invite_of(master_id: UUID, session: AsyncSession) -> Non
 
 
 async def _lock_student_invite(token: str, session: AsyncSession) -> UUID | None:
-    """join_student_invite's step of LOCK ORDER: the link row of `token`
+    """join_student_invite's side of it: the link row of `token`
     FOR SHARE, held to the join's INSERT; its master, or None for a token
     no link has (never had, or a reset replaced). A reset committed while
     this waited leaves the row with another token: the locking read

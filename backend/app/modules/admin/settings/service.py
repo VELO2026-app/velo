@@ -10,7 +10,7 @@
 #   1. nothing named -> 422 (an empty PATCH is the client's mistake);
 #   2. the row FOR UPDATE -- every writer of a value queues here, and the
 #      writer of a school's share holds it FOR SHARE (admin/schools/service.py
-#      set_school_share): lock order settings -> school, on both sides;
+#      set_school_share) before the school (app/core/lock_order.py, 6);
 #   3. the discounts: no value twice; the support language: one of the
 #      product's (core/i18n.py SUPPORTED_LANGUAGES, ruling 37);
 #   4. the pairs (schemas.py PAIRS) over the values as they would be -- the

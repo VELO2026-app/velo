@@ -1367,7 +1367,7 @@ async def test_an_accept_against_a_block(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The acceptance holds the master's link row FOR SHARE, where a block
-    and a join meet (masters/groups_service.py LOCK ORDER): the block waits
+    and a join meet (masters/groups_service.py header): the block waits
     for it, then cancels the booking it made and refunds it."""
     pid = await _published(client, w)
     request = UUID((await _requested(client, w, pid))["id"])

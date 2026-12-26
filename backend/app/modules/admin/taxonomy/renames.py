@@ -20,12 +20,9 @@
 # that stays under the old label is KEPT and the new one is added: he was
 # confirmed for both and loses neither. An entry by value does not change.
 #
-# LOCKS: every row of practice_directions FOR UPDATE by id -> the master
-# profiles FOR UPDATE by user_id -> the writes. All the directions, not the
+# LOCK ORDER: app/core/lock_order.py, 6. All the directions are taken, not the
 # one renamed: a rename decides by the labels of its neighbours, and two at
-# once could both take one free label. The profiles are in the order of
-# payments/service.py lock_ledger_owners; nothing else is waited for after
-# them.
+# once could both take one free label.
 # =============================================================================
 
 import copy

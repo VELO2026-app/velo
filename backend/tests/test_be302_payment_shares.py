@@ -34,9 +34,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from structlog.testing import capture_logs
 
-import app.modules.masters.groups_service as groups_module
 import app.modules.payments.purchase as purchase_module
 import app.modules.payments.refund as refund_module
+import app.modules.practices.close_service as close_module
 from app.core.audit import AuditLog
 from app.core.database import get_session_factory
 from app.core.exceptions import BadRequestError
@@ -1456,7 +1456,7 @@ async def test_a_blocks_refunds_of_two_curators_against_a_purchase(
     result = await race(
         monkeypatch,
         holder=block,
-        pause_in=(groups_module, "refund_booking"),
+        pause_in=(close_module, "refund_booking"),
         pause="after",
         rival=_buy(v, rivals_practice),
     )

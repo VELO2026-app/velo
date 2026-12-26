@@ -61,13 +61,13 @@
 # THE LAST ADMIN (BE-202): -> user clears the switched-away marker and
 # leaves a non-admin role, so on an admin-capability holder it is the drop.
 # The last holder is refused -- message, exit 1, nothing committed.
-# _find_user takes the admin roster lock before the row (LOCK ORDER in
-# app/modules/users/service.py).
+# _find_user takes the admin roster lock before the row (THE ADMIN
+# ROSTER in app/modules/users/service.py).
 #
 # THE REFUSAL READS A COMMITTED PROFILE: _find_user holds the roster lock
 # and the users row before to_user loads the profile, the profile's first
 # load in the session. Every path that makes a profile verified takes one
-# of the two first (LOCK ORDER in app/modules/users/service.py), so it has
+# of the two first (app/core/lock_order.py), so it has
 # either committed already or waits for this command's end.
 #
 # EXIT CODES (BE-219) -- the operator, and the machine's `setrole` verb,
@@ -219,7 +219,8 @@ async def _find_user(
     row's first load in the session, so the lock reads its committed values.
 
     BE-202: the admin roster lock comes first, before the row -- to_user can
-    drop an admin capability (LOCK ORDER in app/modules/users/service.py).
+    drop an admin capability (THE ADMIN ROSTER in
+    app/modules/users/service.py).
     """
     await take_admin_roster_lock(session)
     kind, value = account

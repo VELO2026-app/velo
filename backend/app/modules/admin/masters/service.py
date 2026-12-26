@@ -22,10 +22,8 @@
 #   6. Notify the applicant: master.rejected with the reason (BE-104)
 #   7. Return updated profile
 #
-# REVOKE FLOW (lock order, BE-85, BE-202):
-#   the admin roster lock, users FOR NO KEY UPDATE, then MasterProfile
-#   FOR UPDATE (_load_verified_master) -- the order is written once, in
-#   users/service.py (LOCK ORDER).
+# REVOKE FLOW (BE-85, BE-202): the admin roster lock, the users row, then the
+#   MasterProfile FOR UPDATE (_load_verified_master); app/core/lock_order.py.
 #
 # JSONB SAFETY:
 #   All mutations use copy.deepcopy() + set_jsonb() (P-03).
@@ -183,8 +181,8 @@ async def verify_master(
     """
     # BE-324: the verification writes the person's users row (the comms
     # roles, core/events/sync.py sync_membership_delta), so the row is taken
-    # BEFORE the profile -- LOCK ORDER users -> master_profiles
-    # (users/service.py). Taken after it, a verification and a path that
+    # BEFORE the profile (app/core/lock_order.py, 4). Taken after it, a
+    # verification and a path that
     # holds the row and waits for the profile (dev --reset-master, revoke)
     # deadlock.
     await lock_user_row(session, user_id)
@@ -267,16 +265,15 @@ async def _load_verified_master(
     """Load a VERIFIED master's (User, MasterProfile) for revoke/preview (A1).
 
     for_update is the mutating path (P-07): the users row is taken FOR NO
-    KEY UPDATE FIRST, the profile FOR UPDATE after it -- the users ->
-    master_profiles order written in users/service.py (ROW LOCK ON users,
-    BE-85). It used to be the other way round, against make_master, which
-    takes the user and then writes the profile. Raises NotFoundError if
-    profile/user missing, ConflictError if not verified (revoke only makes
-    sense on a live capability — status=="verified").
+    KEY UPDATE FIRST, the profile FOR UPDATE after it (BE-85;
+    app/core/lock_order.py, 4). It used to be the other way round, against
+    make_master, which takes the user and then writes the profile. Raises
+    NotFoundError if profile/user missing, ConflictError if not verified
+    (revoke only makes sense on a live capability — status=="verified").
 
     BE-202: the mutating path drops the admin capability of a master
     holding the switched-away marker, so it takes the admin roster lock
-    before the users row (LOCK ORDER, users/service.py).
+    first (users/service.py, THE ADMIN ROSTER).
     """
     user: User | None = None
     if for_update:
@@ -405,7 +402,7 @@ async def revoke_master(
     if user.role == UserRole.MASTER.value:
         # BE-202: role is master, so had_admin IS the marker, and clearing
         # it below is the drop -- the last holder is refused before any
-        # write (LOCK ORDER, users/service.py).
+        # write (users/service.py, THE ADMIN ROSTER).
         if had_admin:
             await refuse_last_admin_drop(session, user)
         user.role = UserRole.USER.value
@@ -948,13 +945,12 @@ async def edit_master_profile(
     sent = body.model_dump(exclude_unset=True)
 
     # BE-353: a name writes the person's users row, so the row is taken
-    # BEFORE the profile -- LOCK ORDER users -> master_profiles
-    # (users/service.py), as verify_master and make_master take it. Taken
-    # after it (the UPDATE at the next flush), the edit held the profile
-    # and waited for the row while a purchase or a refund by this master --
-    # a curator buying or cancelling a place in his own school -- held the
-    # row and waited for his profile among the ledgers' owners: 40P01.
-    # Without a name the row is not written and not taken.
+    # BEFORE the profile (app/core/lock_order.py, 4), as verify_master and
+    # make_master take it. Taken after it (the UPDATE at the next flush), the
+    # edit held the profile and waited for the row while a purchase or a refund
+    # by this master -- a curator buying or cancelling a place in his own
+    # school -- held the row and waited for his profile among the ledgers'
+    # owners: 40P01. Without a name the row is not written and not taken.
     user = None
     if "first_name" in sent or "last_name" in sent:
         user = await lock_user_row(session, user_id)

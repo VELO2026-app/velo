@@ -279,8 +279,7 @@ async def create_style(
     return style
 
 
-# LOCKS of a rename: every direction FOR UPDATE by id -> the master profiles
-# FOR UPDATE by user_id -> the writes. Why: renames.py, header.
+# LOCKS of a rename: renames.py, header.
 #
 # KNOWN CEILING -- a request sent with the label of before the rename:
 #   1. Mechanics: the methods page holds the catalog it read. A master who

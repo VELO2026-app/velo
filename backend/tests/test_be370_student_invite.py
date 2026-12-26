@@ -10,7 +10,7 @@
 # screen «Мои ученики» with 0 practices (owner's ruling 54). A reset kills
 # the old link and keeps who came; a block deletes the join, an unblock does
 # not bring it back. The master's link row is the meeting point of a join,
-# a block and a reset (LOCK ORDER, masters/groups_service.py).
+# a block and a reset (masters/groups_service.py header).
 #
 # Every answer is read from the database in a new session or from the
 # routes' answers.

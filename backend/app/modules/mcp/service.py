@@ -32,16 +32,16 @@
 # BE-360, read under the lock below; tokens over a lowered limit stay). Counting
 # and inserting is check-then-act, so two creates racing at limit-1 would
 # both pass. create_mcp_token serialises a student's creates on the student's
-# users row: lock_user_row (FOR NO KEY UPDATE; strength, refresh and the
-# users -> master_profiles ORDER are written in the header of
-# app/modules/users/service.py) is its first statement, and the count is
-# read under it. The insert of the child row then takes KEY SHARE on the same
-# users row in the same transaction, which does not conflict with the lock
-# this transaction already holds. The waiting is short and against the other
-# writers of that row (profile edit, login upsert, balance writers), none of
-# which touches mcp_tokens.
+# users row: lock_user_row (FOR NO KEY UPDATE; strength and refresh are
+# written in the header of app/modules/users/service.py) is its first
+# statement, and the count is read under it. The insert of the child row then
+# takes KEY SHARE on the same users row in the same transaction, which does not
+# conflict with the lock this transaction already holds. The waiting is short
+# and against the other writers of that row (profile edit, login upsert,
+# balance writers), none of which touches mcp_tokens.
 #
-# ROW ORDER: mcp_tokens -> users, for the EXISTING token rows of a student.
+# LOCK ORDER (app/core/lock_order.py, 6), for the EXISTING token rows of a
+# student.
 #   verify_mcp_token updates the token row (last_used_at) as the first write
 #   of an /mcp request, and the action that follows in the same transaction
 #   (phase 2: booking, diary) may then lock that student's users row. A
@@ -345,8 +345,8 @@ async def revoke_all_mcp_tokens(user: User, session: AsyncSession) -> list[McpTo
     access. Same path as a manual revocation, one audit row per token; an
     already revoked token is untouched and gets no second row.
 
-    ROW ORDER (module header): a caller that also locks the users row calls
-    this FIRST -- mcp_tokens before users.
+    A caller that also locks the users row calls this FIRST (LOCK ORDER,
+    module header).
     """
     return await _revoke(user, session)
 

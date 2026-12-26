@@ -59,8 +59,7 @@
 # A purchase PENDING never meets an outcome: every writer of an outcome
 # writes it with the purchase's completion or refund, in one transaction.
 #
-# LOCKS: the outcome's row, the purchase, then the refund's (the buyer's
-# row, the ledgers' owners -- refund.py D) -- a second correction of the
+# LOCK ORDER of a correction: app/core/lock_order.py, 2 -- a second correction of the
 # booking waits on the outcome's row and finds what the first left.
 #
 # No back-fill: outcomes begin with the rollout (owner, BE-245) -- a late

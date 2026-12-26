@@ -750,10 +750,10 @@ async def lock_school_member_key_share(
       - this went first: the block's DELETE waits until the booking
         commits, and the block then finds that booking in its own re-read
         under the practice lock and cancels it.
-    Order: member -> practice, the order of schools/service.py's
-    header. A viewer with no member row (not in the school, or the
-    curator) takes nothing -- a person who is not a member cannot be
-    blocked by a concurrent call, the block of a non-member is a 404.
+    Taken before the practice (app/core/lock_order.py). A viewer with no member
+    row (not in the school, or the curator) takes nothing -- a person who is
+    not a member cannot be blocked by a concurrent call, the block of a
+    non-member is a 404.
 
     The school is read off the practice WITHOUT a lock: the lock on the
     practice comes after this, by the order. school_id has one

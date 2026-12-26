@@ -240,11 +240,10 @@ async def create_reflection(
         ConflictError (reflection_already_submitted): a reflection for this
             (practice, user) already exists.
     """
-    # Lock order: the practice row first, FOR KEY SHARE, before the INSERT
-    # whose foreign keys take the booking row too -- the practice-then-booking
-    # order of cancel_booking (bookings/service.py), which locks a no_show
-    # booking FOR UPDATE before refusing it, and of PRACTICE ROW ORDER in
-    # practices/service.py's header. A practice that does not exist locks
+    # The practice row first (app/core/lock_order.py, 2), FOR KEY SHARE, before
+    # the INSERT whose foreign keys take the booking row too: cancel_booking
+    # (bookings/service.py) holds the practice and locks a no_show booking FOR
+    # UPDATE before refusing it. A practice that does not exist locks
     # nothing and has no booking: the lookup below answers it with the same
     # 404.
     await session.execute(

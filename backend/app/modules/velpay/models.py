@@ -26,10 +26,8 @@
 # FK POLICY (CRITICAL-02): topup_invoices.user_id is RESTRICT, as every
 # financial table's (payments/models.py).
 #
-# LOCK ORDER of a fact (facts.py): the fact's row in velpay_facts (the
-# claim) -> the invoice's row (FOR NO KEY UPDATE) -> the user's row
-# (record_user_ledger). Only the reader writes facts, and it takes them in
-# that order alone.
+# LOCK ORDER of a fact: app/core/lock_order.py, 6. Only the reader writes
+# facts.
 # =============================================================================
 
 import enum

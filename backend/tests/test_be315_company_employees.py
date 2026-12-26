@@ -1091,7 +1091,7 @@ async def test_a_join_racing_an_exclusion_answers_from_what_was_committed(
     result = await race(
         monkeypatch,
         holder=_as_admin_exclude(world, world["u"]),
-        pause_in=(schools_module, "_close_school_practices_to"),
+        pause_in=(schools_module, "close_practices_to"),
         pause="before",
         rival=_join(token, world["u"]),
     )
@@ -1166,7 +1166,7 @@ async def test_an_exclusion_racing_a_booking_refuses_it(
     result = await race(
         monkeypatch,
         holder=_as_admin_exclude(world, world["u"]),
-        pause_in=(schools_module, "_close_school_practices_to"),
+        pause_in=(schools_module, "close_practices_to"),
         pause="before",
         rival=_book_call(world["u"], practice),
     )

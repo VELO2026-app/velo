@@ -24,7 +24,7 @@
 #   - audit and log: the event is there, no form of the token is;
 #   - account reset (DELETE /users/me) revokes every live token, once; its
 #     race against an /mcp-shaped request (built to deadlock in the wrong
-#     ROW ORDER) and against a second reset;
+#     order of rows) and against a second reset;
 #   - verify_mcp_token: the input -> outcome grid of the gate, the
 #     once-per-interval refresh, its race, revocation on the next call.
 #
@@ -967,7 +967,7 @@ async def test_a_reset_meeting_an_mcp_request_does_not_deadlock(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ROW ORDER mcp_tokens -> users (mcp/service.py header), measured.
+    """mcp_tokens before users (app/core/lock_order.py, 6), measured.
 
     The holder has the shape of a phase-2 /mcp request: verification stamps
     the token row (and holds it), then the action locks the users row. It is

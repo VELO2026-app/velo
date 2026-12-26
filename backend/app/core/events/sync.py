@@ -50,7 +50,7 @@
 # admin velo projects declares `support`; from then on the support queue
 # lives only while at least one admin capability does. So velo never lets
 # the last one go: every path that drops the capability refuses its last
-# holder with 409 last_admin (LOCK ORDER in app/modules/users/service.py).
+# holder with 409 last_admin (THE ADMIN ROSTER, users/service.py).
 #
 # Call sites pass capability BEFORE/AFTER around their status/role
 # write and this module emits ONLY on the delta -- so a no-op write
@@ -270,8 +270,8 @@ async def _write_role(
 ) -> None:
     """Add `role` to users.comms_roles or take it away, in one statement.
 
-    IT WRITES THE PERSON'S users ROW. LOCK ORDER is users -> master_profiles
-    (users/service.py): a caller that locks the master profile takes the
+    IT WRITES THE PERSON'S users ROW, and that comes before his profile
+    (app/core/lock_order.py, 4): a caller that locks the master profile takes the
     users row first (lock_user_row), or this UPDATE inverts the order and
     deadlocks against a path that holds the row and waits for the profile.
 

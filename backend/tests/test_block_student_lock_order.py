@@ -19,7 +19,7 @@
 #     S2. a second block, of another student, on a shared practice -- each
 #         holds KEY SHARE on the practice, each goes for FOR UPDATE.
 #
-#   Now the order is Practice (by id) -> Booking -> master_profiles.
+#   Now the practices come first, by id (app/core/lock_order.py).
 #
 # HOW THE CROSSING IS BUILT. Two independent sessions on two real
 # connections, never asyncio.gather over one session. The block is paused
@@ -57,6 +57,7 @@ from app.modules.masters import groups_service
 from app.modules.masters.groups_models import MasterStudent
 from app.modules.masters.models import MasterProfile
 from app.modules.payments.models import MasterLedger, Purchase, PurchaseStatus
+from app.modules.practices import close_service
 from app.modules.practices.models import Practice, PracticeStatus, PracticeType
 from app.modules.stream.models import MeetingParticipant, PracticeMeeting
 from app.modules.users.models import User, UserRole
@@ -325,7 +326,7 @@ async def test_block_and_students_own_cancel_do_not_deadlock(
     await db_session.commit()
     booking_id, practice_id = booking.id, practice.id
 
-    reached, release = _pause_first_call(monkeypatch, groups_service, "refund_booking")
+    reached, release = _pause_first_call(monkeypatch, close_service, "refund_booking")
     block, cancel = _Outcome(), _Outcome()
     block_task = asyncio.create_task(_in_own_session(
         lambda s: groups_service.block_student(master.id, student.id, s), block,
@@ -381,7 +382,7 @@ async def test_two_blocks_on_a_shared_practice_do_not_deadlock(
     pairs = ((first.id, first_booking.id), (second.id, second_booking.id))
 
     reached, release = _pause_first_call(
-        monkeypatch, groups_service, "person_leaves",
+        monkeypatch, close_service, "person_leaves",
     )
     block_one, block_two = _Outcome(), _Outcome()
     one_task = asyncio.create_task(_in_own_session(
@@ -472,7 +473,7 @@ async def test_same_student_blocked_twice_at_once(
     booking_id, practice_id = booking.id, practice.id
     assert await _master_student_rows(db_session, master_id, student_id) == []
 
-    reached, release = _pause_first_call(monkeypatch, groups_service, "refund_booking")
+    reached, release = _pause_first_call(monkeypatch, close_service, "refund_booking")
     first, second = _Outcome(), _Outcome()
     first_task = asyncio.create_task(_in_own_session(
         lambda s: groups_service.block_student(master_id, student_id, s), first,

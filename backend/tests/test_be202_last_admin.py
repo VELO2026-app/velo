@@ -7,8 +7,8 @@
 # only, and by nobody once they are all removed. velo declares `support`
 # with the admin capability (role == admin OR the switched-away marker),
 # so every path that takes the capability away refuses its last holder
-# with 409 last_admin, before the role is written (LOCK ORDER in
-# app/modules/users/service.py).
+# with 409 last_admin, before the role is written (THE ADMIN
+# ROSTER in app/modules/users/service.py).
 #
 # THE WORLD IS MADE SOLE. refuse_last_admin_drop counts holders across the
 # whole users table, and the suite's cleanup resets `role` but not the

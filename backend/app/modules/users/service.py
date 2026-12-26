@@ -22,8 +22,8 @@
 #   which flag_modified()s the column so SQLAlchemy emits the UPDATE.
 #   Plain setattr would target a non-existent column and silently no-op.
 #
-# ROW LOCK ON users (BE-85). THE ONE PLACE IT IS WRITTEN; every writer of
-# the users row that points here follows it.
+# ROW LOCK ON users (BE-85): who takes the row, and how. When, among the other
+# rows: app/core/lock_order.py.
 #
 #   Every function that writes User.credentials -- or User.role, which is
 #   decided from credentials (the switched-away-admin marker) -- takes the
@@ -31,8 +31,8 @@
 #   whole credentials dict from the copy in memory, so under READ COMMITTED
 #   a writer that read the row before another one committed would put the
 #   old blob back: a lost update of any key, the switched-away-admin
-#   marker among them -- the key the admin capability is read from (LOCK
-#   ORDER below). The writers: update_user,
+#   marker among them -- the key the admin capability is read from (THE
+#   ADMIN ROSTER below). The writers: update_user,
 #   switch_user_role, reset_user_to_onboarding (here), make_master
 #   (admin/users), revoke_master (admin/masters), scripts/set_role,
 #   scripts/seed and scripts/dev_admin_simulator (--reset-master, BE-219:
@@ -72,25 +72,8 @@
 #   stale copy. Hence lock first, mutate after: populate_existing would
 #   also overwrite a change made before it.
 #
-#   ORDER: users -> master_profiles, for the rows of one person. A
-#   function that locks both takes users first. Payments already takes
-#   them so for a master's sale (the master_ledger insert takes KEY SHARE
-#   on users before record_master_ledger locks master_profiles FOR UPDATE);
-#   make_master takes users and then writes the profile; revoke_master was
-#   the one taking master_profiles first, and it is turned. An insert
-#   referencing a person after his profile is a position in this order too
-#   (BE-357 -- a withdrawal, the completion's diary rows): its KEY SHARE
-#   closed a cycle with the purchase while that took its buyer FOR UPDATE
-#   (until BE-419), and would again with any FOR UPDATE of the row that
-#   goes on to a profile. Across
-#   two people the money keeps it as well: a refund takes the buyer's users
-#   row before the master's profile, as the purchase does, and the
-#   completion its participants' (payments/service.py lock_people, BE-353,
-#   BE-357).
-#
-# LOCK ORDER (BE-202): ADMIN ROSTER -> users -> master_profiles. THE ONE
-# PLACE IT IS WRITTEN; every path that can take the admin capability away
-# points here.
+# THE ADMIN ROSTER (BE-202): every path that can take the admin capability
+# away points here.
 #
 #   THE ADMIN CAPABILITY is role == admin OR the switched-away-admin marker
 #   (credentials.role_switch.home_role == "admin") -- the set velo declares
@@ -109,14 +92,13 @@
 #   check-then-act: two drops of the last two holders would each count the
 #   other and both pass. take_admin_roster_lock is a transaction-scoped
 #   advisory lock on one constant; every drop path takes it as its FIRST
-#   lock -- before the target's users row -- unconditionally (whether the
+#   lock, unconditionally (whether the
 #   target holds the capability is known only once its row is taken), and
 #   counts under it. The lock is released at commit, so the second drop
-#   counts after the first committed. Nothing else takes it: it is a
-#   position in no other order, and a drop path waiting for it holds
-#   nothing. Taken AFTER the target's row on one path and before it on
-#   another, it would deadlock two drops of the same person; hence first,
-#   everywhere.
+#   counts after the first committed. Nothing else takes it, and a drop path
+#   waiting for it holds nothing. Taken AFTER the target's row on one path and
+#   before it on another, it would deadlock two drops of the same person; hence
+#   first, everywhere.
 #
 #   WHY NOT ROW LOCKS ON THE HOLDERS. Locking every holder's users row
 #   (FOR NO KEY UPDATE, by id, before the target) would put OTHER people's
@@ -133,8 +115,8 @@
 #   GAINING the capability takes no lock: a concurrent gain can only raise
 #   the count the drop reads.
 #
-#   THE PROFILE AFTER THE USERS ROW, ON --reset-master TOO (BE-219), and not
-#   measured there: taken the other way round (profile, then users) it would
+#   --reset-master (BE-219) TAKES THE PROFILE AFTER THE USERS ROW TOO, and it
+#   is not measured there: taken the other way round (profile, then users) it would
 #   close no cycle today. Every writer that takes a person's users row and
 #   then that person's profile (make_master, revoke_master, seed)
 #   is a drop path behind the roster lock, which --reset-master takes first;
@@ -147,8 +129,8 @@
 #   writers that take the profile first (reject / apply / the withdrawal of
 #   an application / the method edits / the profile edit without a name)
 #   never take that person's users row after it -- measured by a probe in
-#   BE-357: each, stopped after its last write, leaves the row free. The order is kept for the next
-#   writer, not because a test can turn it red.
+#   BE-357: each, stopped after its last write, leaves the row free. It is
+#   kept for the next writer, not because a test can turn it red.
 # =============================================================================
 
 from uuid import UUID
@@ -180,12 +162,12 @@ async def lock_user_row(
     for_key -- FOR UPDATE, for a transaction that writes telegram_id or
     email (module header, THE KEY COLUMNS).
 
-    The lock, its strength, the refresh and the order are in the module
-    header (ROW LOCK ON users). populate_existing makes an instance this
-    session already holds take the values the row has once the lock is
-    granted -- the committed state after any writer this one waited for.
-    The instance is the one in the identity map, so a caller holding the
-    user object sees it refreshed in place.
+    The lock, its strength and the refresh are in the module header (ROW
+    LOCK ON users); its place among the rows, in app/core/lock_order.py.
+    populate_existing makes an instance this session already holds take the
+    values the row has once the lock is granted -- the committed state after
+    any writer this one waited for. The instance is the one in the identity
+    map, so a caller holding the user object sees it refreshed in place.
 
     Returns None when there is no such row.
     """
@@ -199,7 +181,7 @@ async def lock_user_row(
     ).scalar_one_or_none()
 
 
-# The one key of the admin roster lock (LOCK ORDER, module header). A NAMED
+# The one key of the admin roster lock (module header). A NAMED
 # constant, like the relay's and the push listener's
 # (core/events/relay.py _RELAY_ADVISORY_LOCK_KEY 4_701_047_000_047,
 # core/comms_listener.py _LISTENER_ADVISORY_LOCK_KEY 4_701_134_000_134,
@@ -219,8 +201,8 @@ ADMIN_ROSTER_LOCK_KEY = 4_701_202_000_202
 async def take_admin_roster_lock(session: AsyncSession) -> None:
     """Take the admin roster lock for the rest of the transaction.
 
-    The FIRST lock of every path that can drop an admin capability (LOCK
-    ORDER, module header). Transaction-scoped: released at commit or
+    The FIRST lock of every path that can drop an admin capability (THE
+    ADMIN ROSTER, module header). Transaction-scoped: released at commit or
     rollback, never explicitly. Re-entrant within one transaction, so a
     seed that ensures several masters takes it once in effect.
     """
@@ -248,7 +230,7 @@ async def refuse_last_admin_drop(session: AsyncSession, user: User) -> None:
     Called by a drop path on the branch where `user` is about to lose the
     capability, BEFORE the role or the marker is written. Counts the other
     holders under the admin roster lock, which the caller took as its first
-    lock (LOCK ORDER, module header); without it the count is a picture,
+    lock (THE ADMIN ROSTER, module header); without it the count is a picture,
     not a decision. The caller's transaction is rolled back on the raise
     (get_db_session for the routes; the scripts do not commit).
     """

@@ -695,7 +695,7 @@ async def test_a_master_without_an_address_is_demoted_and_the_rule_follows_the_a
 
 
 # ---------------------------------------------------------------------------
-# The race of a removal and a join (LOCK ORDER, schools/service.py)
+# The race of a removal and a join (schools/service.py header)
 # ---------------------------------------------------------------------------
 
 

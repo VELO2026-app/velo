@@ -353,8 +353,8 @@ async def ensure_master(
     )
     await session.flush()
     # BE-85: take the users row FOR NO KEY UPDATE (and refresh it) before
-    # the profile and before _set_role_master rewrites credentials -- the
-    # users -> master_profiles order of users/service.py (ROW LOCK ON users).
+    # the profile and before _set_role_master rewrites credentials
+    # (app/core/lock_order.py, 4; users/service.py, ROW LOCK ON users).
     await lock_user_row(session, user.id)
 
     profile = await session.get(MasterProfile, user.id)

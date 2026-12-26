@@ -7,7 +7,7 @@
 # transaction of the act that calls it -- a publication, a series' birth, an
 # edit, a cancel, the master's "try again" -- which holds the practice FOR
 # UPDATE; it leaves a mark on the row and wakes the worker for after the
-# commit (lifecycle.py). LOCK ORDER: the practice, then the row.
+# commit (lifecycle.py). LOCK ORDER: app/core/lock_order.py, 2.
 # =============================================================================
 
 from uuid import UUID

@@ -811,7 +811,7 @@ async def test_k2_a_booking_landing_inside_a_block_is_refused(
     result = await race(
         monkeypatch,
         holder=_block_call(w, w["student"]),
-        pause_in=(school_service, "_close_school_practices_to"),
+        pause_in=(school_service, "close_practices_to"),
         pause="before",
         rival=_as_user(bookings_service.create_booking, _uid(w["student"]), practice),
     )
@@ -963,7 +963,7 @@ async def test_k3_an_edit_landing_inside_a_block_is_refused(
     result = await race(
         monkeypatch,
         holder=_block_call(w, x),
-        pause_in=(school_service, "_close_school_practices_to"),
+        pause_in=(school_service, "close_practices_to"),
         pause="after",
         rival=_patch_call(practice, _uid(x), {"title": "Стало"}),
     )
@@ -1007,7 +1007,7 @@ async def test_master_profile_after_the_practice_closes_no_cycle(
         result = await race(
             monkeypatch,
             holder=_block_call(w, w["student"]),
-            pause_in=(school_service, "_close_school_practices_to"),
+            pause_in=(school_service, "close_practices_to"),
             pause="after",
             rival=publish,
         )
@@ -1095,7 +1095,7 @@ async def test_a_blocked_masters_own_cancellation_meets_the_block_without_a_dead
     result = await race(
         monkeypatch,
         holder=_block_call(w, x),
-        pause_in=(school_service, "_close_school_practices_to"),
+        pause_in=(school_service, "close_practices_to"),
         pause="after",
         rival=_cancel,
     )
