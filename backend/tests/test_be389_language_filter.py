@@ -4,12 +4,14 @@
 practices of psychologists who list at least one of the values in
 data.profile.languages; the other facets AND with it; `total` counts what
 the page shows (practices/listing_service.py). A psychologist with no
-languages -- no `profile`, no `languages` key, null, [] -- never matches.
-"No MasterProfile at all" is not a state of the catalog: practices.master_id
-references master_profiles(user_id), so it is not built here. The values
-are compared as stored (one dictionary of the frontend writes them), and
-their shape is the psychologist's: each 1..200 chars, at most ten -- else
-a 422 (practices/router.py).
+languages -- no `languages` key, null, [] -- never matches. Two states are
+not the catalog's and are not built here: no MasterProfile at all
+(practices.master_id references master_profiles(user_id)), and data without
+`profile` -- it holds the master's name, and none is without one (BE-127;
+this file used to build it, as one more psychologist with no languages).
+The values are compared as stored (one dictionary of the frontend writes
+them), and their shape is the psychologist's: each 1..200 chars, at most
+ten -- else a 422 (practices/router.py).
 
 Isolation: the suite shares one base, so every language here carries this
 run's tag (a value nobody else stores) and every practice stands in a
@@ -67,25 +69,23 @@ _ABSENT = object()
 
 
 async def _psychologist(
-    client: AsyncClient,
-    n: int,
-    *,
-    profile: object = _ABSENT,
-    languages: object = _ABSENT,
+    client: AsyncClient, n: int, *, languages: object = _ABSENT
 ) -> UUID:
-    """A master whose MasterProfile.data is built as asked: `profile={}` --
-    data without `profile`; `languages` -- the key's value, left out when
+    """A master; `languages` -- the key's value in his profile, left out when
     not given."""
     auth = await login_user(client, telegram_id=_TID_MIN + n, first_name=f"M{n}")
     uid = UUID(auth["user"]["id"])
     async with get_session_factory()() as s:
         (await s.get(User, uid)).role = UserRole.MASTER.value
-        data: dict = {"account": {"status": "verified"}}
-        if profile is _ABSENT:
-            data["profile"] = {"bio": "m"}
-            if languages is not _ABSENT:
-                data["profile"]["languages"] = languages
-        s.add(MasterProfile(user_id=uid, data=data))
+        profile: dict = {"display_name": f"M{n} Profile", "bio": "m"}
+        if languages is not _ABSENT:
+            profile["languages"] = languages
+        s.add(
+            MasterProfile(
+                user_id=uid,
+                data={"account": {"status": "verified"}, "profile": profile},
+            )
+        )
         await s.commit()
     return uid
 
@@ -134,7 +134,6 @@ async def world(client: AsyncClient) -> dict:
     empty = await _psychologist(client, 4, languages=[])
     no_key = await _psychologist(client, 5)
     null = await _psychologist(client, 6, languages=None)
-    no_profile_key = await _psychologist(client, 7, profile={})
     other_case = await _psychologist(client, 9, languages=[EN.lower(), f" {EN}"])
     practices = {
         "en": [await _practice(en), await _practice(en, hours=2)],
@@ -142,9 +141,7 @@ async def world(client: AsyncClient) -> dict:
         "both": [await _practice(both, hours=6)],
         "nobody": [
             await _practice(master, hours=8 + i)
-            for i, master in enumerate(
-                (empty, no_key, null, no_profile_key, other_case)
-            )
+            for i, master in enumerate((empty, no_key, null, other_case))
         ],
     }
     return {
@@ -169,7 +166,7 @@ async def test_without_the_parameter_nothing_is_filtered(
     ids, total = await _ask(client, world["h"], **WINDOW)
     every = {p for group in world["p"].values() for p in group}
     assert set(ids) == every
-    assert total == len(every) == 9
+    assert total == len(every) == 8
 
 
 async def test_one_language_keeps_the_practices_of_its_psychologists(
@@ -217,8 +214,8 @@ async def test_a_psychologist_without_languages_never_matches(
     client: AsyncClient,
     world: dict,
 ) -> None:
-    """[], no key, null, no `profile`: none of their practices for any
-    language asked. Pair: they are in the window
+    """[], no key, null: none of their practices for any language
+    asked. Pair: they are in the window
     (test_without_the_parameter_nothing_is_filtered)."""
     ids, _total = await _ask(client, world["h"], language=[EN, UK, PL, NOBODY])
     assert not set(ids) & set(world["p"]["nobody"])
@@ -232,7 +229,7 @@ async def test_the_comparison_is_exact(client: AsyncClient, world: dict) -> None
     ids, _total = await _ask(client, world["h"], language=[EN])
     assert not set(ids) & set(world["p"]["nobody"])
     ids, total = await _ask(client, world["h"], language=[EN.lower()])
-    assert (ids, total) == ([world["p"]["nobody"][4]], 1)
+    assert (ids, total) == ([world["p"]["nobody"][3]], 1)
 
 
 async def test_the_language_ands_with_another_facet(
