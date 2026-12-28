@@ -91,9 +91,10 @@ export function useMeetMusic(options: {
   const quietMs = ref(0)
   let mixer: MeetMixer | null = null
   let meter: ReturnType<typeof setInterval> | null = null
-  /** Grows with every stop and close; what an older start brings is thrown away. */
-  let life = 0
-  let closings = 0
+  /** The number of the start; a stop raises it too, and what an older one brings is thrown away. */
+  let startNo = 0
+  /** The number of the call; what was picked in an older one is let go of. */
+  let callNo = 0
 
   /** One change of a track at a time: the conference loses count of two at once. */
   let last: Promise<unknown> = Promise.resolve()
@@ -119,7 +120,7 @@ export function useMeetMusic(options: {
 
   /** Everything of the music but its place in the call. */
   function silence(): MeetMixer | null {
-    life += 1
+    startNo += 1
     const old = mixer
     mixer = null
     if (meter !== null) clearInterval(meter)
@@ -158,18 +159,17 @@ export function useMeetMusic(options: {
 
   async function pick(open: () => Promise<MeetMusicSource> | MeetMusicSource): Promise<void> {
     if (busy.value) return
-    const mine = closings
+    const mine = callNo
     busy.value = true
     problem.value = null
     try {
       const picked = await open()
-      if (mine !== closings) {
+      if (mine !== callNo) {
         if (picked.kind === 'tab') releaseTab(picked.stream)
         return
       }
-      // What was on is replaced, and the new one waits for its own press.
+      // What was on is replaced, a tab let go of; the new one waits for its own press.
       await stop()
-      forgetSource()
       source.value = picked
       if (picked.kind === 'tab') {
         for (const track of picked.stream.getAudioTracks()) {
@@ -177,7 +177,7 @@ export function useMeetMusic(options: {
         }
       }
     } catch (e) {
-      if (mine === closings) problem.value = e instanceof MeetMusicError ? e.problem : 'failed'
+      if (mine === callNo) problem.value = e instanceof MeetMusicError ? e.problem : 'failed'
     } finally {
       busy.value = false
     }
@@ -186,8 +186,8 @@ export function useMeetMusic(options: {
   async function start(): Promise<void> {
     const from = source.value
     if (busy.value || mixer || !from) return
-    life += 1
-    const mine = life
+    startNo += 1
+    const mine = startNo
     busy.value = true
     problem.value = null
     try {
@@ -202,17 +202,17 @@ export function useMeetMusic(options: {
         },
         {
           playing: (now) => {
-            if (mine === life) playing.value = now
+            if (mine === startNo) playing.value = now
           },
           finished: () => {
-            if (mine === life) void stop()
+            if (mine === startNo) void stop()
           },
           lost: (why) => {
-            if (mine === life) lose(why)
+            if (mine === startNo) lose(why)
           },
         },
       )
-      if (mine !== life) {
+      if (mine !== startNo) {
         opened.close()
         return
       }
@@ -224,11 +224,11 @@ export function useMeetMusic(options: {
       opened.setRepeat(repeat.value)
       playing.value = true
       await inTurn(now, opened.track)
-      if (mine !== life) return
+      if (mine !== startNo) return
       on.value = true
       meter = setInterval(look, METER_MS)
     } catch (e) {
-      if (mine === life) lose(e instanceof MeetMusicError ? e.problem : 'failed')
+      if (mine === startNo) lose(e instanceof MeetMusicError ? e.problem : 'failed')
     } finally {
       busy.value = false
     }
@@ -249,7 +249,7 @@ export function useMeetMusic(options: {
   }
 
   function close(): void {
-    closings += 1
+    callNo += 1
     silence()?.close()
     forgetSource()
     problem.value = null

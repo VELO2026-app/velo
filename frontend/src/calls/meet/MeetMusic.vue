@@ -140,6 +140,7 @@ import { VBottomSheet, VButton, VSwitch } from '@/components/ui'
 import { IconMusic } from '@/components/icons'
 import type { MeetMusic } from '@/composables/useMeetMusic'
 import { canShareTabSound } from '@/platform/meet-music'
+import { musicTrouble } from './musicTrouble'
 
 const props = defineProps<{ music: MeetMusic }>()
 const open = defineModel<boolean>('open', { default: false })
@@ -157,11 +158,7 @@ const label = computed(() =>
     ? t('user.screens.meetCall.music.forAll')
     : t('user.screens.meetCall.music.title'),
 )
-const trouble = computed(() => {
-  const { problem, silent } = props.music
-  if (problem.value) return t(`user.screens.meetCall.music.problem.${problem.value}`)
-  return silent.value ? t('user.screens.meetCall.music.silent') : null
-})
+const trouble = computed(() => musicTrouble(props.music))
 
 function shut(): void {
   open.value = false

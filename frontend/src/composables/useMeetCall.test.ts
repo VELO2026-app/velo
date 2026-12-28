@@ -31,7 +31,7 @@ interface FakeSession {
   endForAll: ReturnType<typeof vi.fn>
   swapTrack: ReturnType<typeof vi.fn>
   setPicture: ReturnType<typeof vi.fn>
-  setVoiceOff: ReturnType<typeof vi.fn>
+  setVoice: ReturnType<typeof vi.fn>
   canEndForAll: () => boolean
 }
 const sessions: FakeSession[] = []
@@ -80,6 +80,7 @@ const person = (id: string, over: Partial<MeetPerson> = {}): MeetPerson => ({
   audio: { attach: vi.fn(), detach: vi.fn() },
   video: { attach: vi.fn(), detach: vi.fn() },
   micOn: true,
+  mixed: false,
   ...over,
 })
 
@@ -107,7 +108,7 @@ beforeEach(() => {
           endForAll: vi.fn(),
           swapTrack: vi.fn().mockResolvedValue(undefined),
           setPicture: vi.fn(),
-          setVoiceOff: vi.fn(),
+          setVoice: vi.fn(),
           canEndForAll: () => true,
         }
         sessions.push(session)
@@ -535,6 +536,17 @@ describe('music in the track of the voice (FE-547)', () => {
     expect([...call.speaking.value]).toEqual(['a'])
   })
 
+  it('with the microphone on too: a silent host does not look speaking', async () => {
+    await entered()
+    last().events.people([person('h', { mixed: true })])
+    last().events.level('h', 0.3)
+    expect(call.speaking.value.size).toBe(0)
+    // The music is over: loud means the voice again.
+    last().events.people([person('h')])
+    last().events.level('h', 0.3)
+    expect([...call.speaking.value]).toEqual(['h'])
+  })
+
   it('this person speaks by their microphone, not by what the conference hears', async () => {
     await entered()
     ownLevel = 0
@@ -546,14 +558,14 @@ describe('music in the track of the voice (FE-547)', () => {
     ownLevel = null
   })
 
-  it('the microphone off is told again after a reconnection', async () => {
+  it('what the sound carries is told again after a reconnection', async () => {
     await entered()
-    call.setVoiceOff(true)
-    expect(last().setVoiceOff).toHaveBeenCalledWith(true)
+    call.setVoice('mixed')
+    expect(last().setVoice).toHaveBeenCalledWith('mixed')
     last().events.lost()
     await wait(0)
     expect(sessions).toHaveLength(2)
-    expect(last().setVoiceOff).toHaveBeenCalledWith(true)
+    expect(last().setVoice).toHaveBeenCalledWith('mixed')
   })
 })
 

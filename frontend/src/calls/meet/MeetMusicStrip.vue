@@ -42,6 +42,7 @@ import { t } from '@/locales'
 import { VButton } from '@/components/ui'
 import { IconWarning } from '@/components/icons'
 import type { MeetMusic } from '@/composables/useMeetMusic'
+import { musicTrouble } from './musicTrouble'
 
 const props = defineProps<{ music: MeetMusic; heard: boolean }>()
 const emit = defineEmits<{ more: [] }>()
@@ -52,12 +53,10 @@ const loudness = computed(() =>
 )
 
 const words = computed(() => {
-  const { problem, on, playing, silent } = props.music
-  if (!on.value) {
-    return problem.value ? t(`user.screens.meetCall.music.problem.${problem.value}`) : ''
-  }
-  if (!props.heard) return t('user.screens.meetCall.music.notHeard')
-  if (silent.value) return t('user.screens.meetCall.music.silent')
+  const { on, playing } = props.music
+  if (on.value && !props.heard) return t('user.screens.meetCall.music.notHeard')
+  const trouble = musicTrouble(props.music)
+  if (trouble) return trouble
   if (!playing.value) return t('user.screens.meetCall.music.paused')
   return t('user.screens.meetCall.music.forAll')
 })

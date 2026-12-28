@@ -8,10 +8,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EntryResolveResponse } from '@/api/types'
-import type { MeetPhase } from '@/composables/useMeetCall'
+import type { MeetPhase, useMeetCall } from '@/composables/useMeetCall'
+import type { useMeetMedia } from '@/composables/useMeetMedia'
+import type { useMeetMusic } from '@/composables/useMeetMusic'
 import { createTestI18n } from '@/locales/testing'
 import { useCallOutageStore } from '@/stores/callOutage'
 import MeetCall from '@/calls/meet/CallScreen.vue'
+import { FakeTrack } from '@/platform/meet-lib.testing'
 
 const moveMeeting = vi.fn<(id: string, generation: number) => Promise<EntryResolveResponse>>()
 vi.mock('@/api/practices', () => ({
@@ -35,10 +38,22 @@ const call = {
   canEndForAll: () => false,
   setPicture: vi.fn(),
   swapTrack: vi.fn(),
-  setVoiceOff: vi.fn(),
+  setVoice: vi.fn(),
 }
-vi.mock('@/composables/useMeetCall', () => ({ useMeetCall: () => call }))
+/** What the screen gave to each of the three: how they are joined is its business. */
+const given = {} as {
+  call: Parameters<typeof useMeetCall>[0]
+  media: Parameters<typeof useMeetMedia>[0]
+  music: Parameters<typeof useMeetMusic>[0]
+}
+vi.mock('@/composables/useMeetCall', () => ({
+  useMeetCall: (options: typeof given.call) => {
+    given.call = options
+    return call
+  },
+}))
 
+let own: FakeTrack[] = []
 const kind = () => ({ on: ref(true), problem: ref(null) })
 const media = {
   mic: kind(),
@@ -46,13 +61,19 @@ const media = {
   picture: ref(null),
   devices: ref({ mic: [], camera: [], speaker: [] }),
   speakerId: ref('default'),
-  tracks: () => [],
+  level: ref(0),
+  tracks: (): FakeTrack[] => own,
   open: () => Promise.resolve(),
   reopen: () => Promise.resolve(),
   rest: vi.fn(),
   close: vi.fn(),
 }
-vi.mock('@/composables/useMeetMedia', () => ({ useMeetMedia: () => media }))
+vi.mock('@/composables/useMeetMedia', () => ({
+  useMeetMedia: (swap: typeof given.media) => {
+    given.media = swap
+    return media
+  },
+}))
 const music = {
   source: ref(null),
   on: ref(false),
@@ -66,9 +87,16 @@ const music = {
   stop: vi.fn(),
   dismiss: vi.fn(),
   route: vi.fn(),
+  swap: vi.fn(),
+  tracks: vi.fn(),
   close: vi.fn(),
 }
-vi.mock('@/composables/useMeetMusic', () => ({ useMeetMusic: () => music }))
+vi.mock('@/composables/useMeetMusic', () => ({
+  useMeetMusic: (options: typeof given.music) => {
+    given.music = options
+    return music
+  },
+}))
 vi.mock('@/platform/meet-media', () => ({ keepScreenAwake: () => () => undefined }))
 vi.mock('./MeetLobby.vue', () => ({ default: { render: () => null } }))
 vi.mock('./MeetStage.vue', () => ({ default: { render: () => null } }))
@@ -152,6 +180,9 @@ beforeEach(() => {
   call.lostLong.value = false
   call.wasInCall.value = true
   music.on.value = false
+  music.playing.value = false
+  own = []
+  media.speakerId.value = 'default'
   music.problem.value = null
   media.mic.on.value = true
 })
@@ -403,20 +434,69 @@ describe('MeetCall: the host has background music (FE-547)', () => {
     expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.notHeard')
   })
 
-  it('the microphone off is told to the others only under the music', async () => {
+  it('what the sound carries is told to the others only under the music', async () => {
     await mount(true)
     media.mic.on.value = false
     await settle()
-    expect(call.setVoiceOff).not.toHaveBeenCalled()
+    expect(call.setVoice).not.toHaveBeenCalled()
     music.on.value = true
+    music.playing.value = true
     await settle()
-    expect(call.setVoiceOff).toHaveBeenLastCalledWith(true)
+    expect(call.setVoice).toHaveBeenLastCalledWith('off')
     media.mic.on.value = true
     await settle()
-    expect(call.setVoiceOff).toHaveBeenLastCalledWith(false)
+    expect(call.setVoice).toHaveBeenLastCalledWith('mixed')
+    // On a pause only the voice is left to be loud.
+    music.playing.value = false
+    await settle()
+    expect(call.setVoice).toHaveBeenLastCalledWith('on')
   })
 
-  it('why it stopped is on screen until the sheet is read and closed', async () => {
+  it('a changed microphone goes through the music, and the music changes the call', async () => {
+    await mount(true)
+    const [old, next] = [new FakeTrack('audio'), new FakeTrack('audio')]
+    void given.media(old as never, next as never)
+    expect(music.swap).toHaveBeenCalledExactlyOnceWith(old, next)
+    expect(call.swapTrack).not.toHaveBeenCalled()
+    void given.music.swap(old as never, next as never)
+    expect(call.swapTrack).toHaveBeenCalledExactlyOnceWith(old, next)
+  })
+
+  it('the music mixes the open microphone, not the camera', async () => {
+    await mount(true)
+    expect(given.music.voice()).toBeNull()
+    const mic = new FakeTrack('audio')
+    own = [new FakeTrack('video'), mic]
+    expect(given.music.voice()).toBe(mic)
+  })
+
+  it('every entry, a reconnection too, brings the tracks as the music has them', async () => {
+    await mount(true)
+    own = [new FakeTrack('audio')]
+    const mixed = [new FakeTrack('audio', null, 'mix')]
+    music.tracks.mockReturnValue(mixed)
+    expect(given.call.tracks()).toBe(mixed)
+    expect(music.tracks).toHaveBeenCalledExactlyOnceWith(own)
+  })
+
+  it("the host's own ring is about the microphone while the music is on", async () => {
+    await mount(true)
+    media.level.value = 0.4
+    expect(given.call.ownLevel?.()).toBeNull()
+    music.on.value = true
+    expect(given.call.ownLevel?.()).toBe(0.4)
+  })
+
+  it('the music plays where the call does', async () => {
+    media.speakerId.value = 'out-1'
+    await mount(true)
+    expect(given.music.speakerId()).toBe('out-1')
+    media.speakerId.value = 'out-2'
+    await settle()
+    expect(music.route).toHaveBeenCalledExactlyOnceWith('out-2')
+  })
+
+  it('why it stopped is on screen, and leads to the sheet that tells it', async () => {
     await mount(true)
     music.problem.value = 'ended'
     await settle()

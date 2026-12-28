@@ -36,6 +36,7 @@ import {
   type MeetPerson,
   type MeetPicture,
   type MeetSession,
+  type MeetVoice,
   type MeetSessionEvents,
 } from '@/platform/meet-call'
 import { MeetUnavailableError } from '@/platform/meet-lib'
@@ -120,8 +121,8 @@ export interface MeetCall {
   endForAll: () => Promise<boolean>
   swapTrack: (old: MeetLocalTrack | null, next: MeetLocalTrack | null) => Promise<void>
   setPicture: (picture: MeetPicture) => void
-  /** The microphone is off while this person's track goes on with music (FE-547). */
-  setVoiceOff: (off: boolean) => void
+  /** What this person's sound carries, for the others to know (FE-547). */
+  setVoice: (voice: MeetVoice) => void
 }
 
 const SELF = ''
@@ -156,7 +157,7 @@ export function useMeetCall(options: {
   let run = 0
   let session: MeetSession | null = null
   let picture: MeetPicture | null = null
-  let voiceOff = false
+  let voice: MeetVoice = 'on'
   /** The person got as far as the door: from here on a loss is repaired without a press. */
   let admitted = false
   let attempts = 0
@@ -257,8 +258,8 @@ export function useMeetCall(options: {
   function hear(id: string | null, heard: number): void {
     const level = id === null ? (options.ownLevel?.() ?? heard) : heard
     if (level < SPEECH_LEVEL) return
-    // Music over a microphone that is off is not speech.
-    if (id !== null && people.value.some((p) => p.id === id && !p.micOn)) return
+    // Music is not speech, whether the microphone under it is on or off.
+    if (id !== null && people.value.some((p) => p.id === id && (p.mixed || !p.micOn))) return
     const now = Date.now()
     if (id !== null && id !== mainSpeaker.value) {
       const held = lastLoud.get(mainSpeaker.value ?? SELF) ?? 0
@@ -490,7 +491,7 @@ export function useMeetCall(options: {
       return
     }
     session = opened
-    if (voiceOff) opened.setVoiceOff(true)
+    if (voice !== 'on') opened.setVoice(voice)
     // A device opened or given back while the session was being made.
     const now = options.tracks()
     const swaps = [
@@ -616,9 +617,9 @@ export function useMeetCall(options: {
       picture = next
       session?.setPicture(next)
     },
-    setVoiceOff: (off) => {
-      voiceOff = off
-      session?.setVoiceOff(off)
+    setVoice: (next) => {
+      voice = next
+      session?.setVoice(next)
     },
   }
 }

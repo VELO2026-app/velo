@@ -55,7 +55,16 @@ export interface MeetPerson {
   /** The picture, only while there is one to see (camera on, frames coming). */
   video: MeetTrack | null
   micOn: boolean
+  /** Their sound carries music too: how loud it is says nothing about speech. */
+  mixed: boolean
 }
+
+/**
+ * What a person's sound carries. 'on': the voice alone (the track's own mute
+ * tells the rest). 'mixed': the voice and music. 'off': music over a microphone
+ * that is off.
+ */
+export type MeetVoice = 'on' | 'mixed' | 'off'
 
 /** What happens to a session, in the call's own words. */
 export interface MeetSessionEvents {
@@ -108,8 +117,8 @@ export interface MeetSession {
   /** Put another camera or microphone in place of the old one. */
   swapTrack: (old: MeetLocalTrack | null, next: MeetLocalTrack | null) => Promise<void>
   setPicture: (picture: MeetPicture) => void
-  /** Tell the others the microphone is off though the sound goes on (music, FE-547). */
-  setVoiceOff: (off: boolean) => void
+  /** Tell the others what this person's sound carries (music, FE-547). */
+  setVoice: (voice: MeetVoice) => void
 }
 
 /** This person, as the others see them. */
@@ -118,8 +127,8 @@ export interface MeetSelf {
   tracks: MeetLocalTrack[]
 }
 
-/** The mark of setVoiceOff in the room. With music in the same track, its mute
- *  says nothing about the microphone. */
+/** The mark of setVoice in the room. With music in the same track, neither its
+ *  mute nor its loudness says anything about the microphone. */
 const VOICE = 'velo_voice'
 
 /** A picture that is announced but not arriving (the bridge paused it, the
@@ -137,13 +146,15 @@ function personOf(p: LibParticipant, tracks: Iterable<LibRemoteTrack>): MeetPers
     else video = track
   }
   const seen = video && !video.isMuted() && !NO_FRAMES.has(video.getTrackStreamingStatus() ?? '')
+  const voice = p.getProperty(VOICE)
   return {
     id: p.getId(),
     name: p.getIdentity()?.user?.name || p.getDisplayName() || null,
     isHost: p.getRole() === 'moderator',
     audio,
     video: seen ? video : null,
-    micOn: !!audio && !audio.isMuted() && p.getProperty(VOICE) !== 'off',
+    micOn: !!audio && !audio.isMuted() && voice !== 'off',
+    mixed: voice === 'mixed',
   }
 }
 
@@ -166,7 +177,7 @@ export async function joinMeet(
   let over = false
   let conference: LibConference | null = null
   let picture: MeetPicture | null = null
-  let voiceOff = false
+  let voice: MeetVoice = 'on'
   const tracks = new Set<LibRemoteTrack>()
   let mine = self.tracks
 
@@ -298,7 +309,7 @@ export async function joinMeet(
     })
 
     room.setDisplayName(self.name)
-    if (voiceOff) room.setLocalParticipantProperty(VOICE, 'off')
+    if (voice !== 'on') room.setLocalParticipantProperty(VOICE, voice)
     for (const track of mine) void room.addTrack(track).catch(() => undefined)
     room.join()
   }
@@ -331,10 +342,10 @@ export async function joinMeet(
       picture = next
       applyPicture()
     },
-    setVoiceOff: (off) => {
-      if (off === voiceOff) return
-      voiceOff = off
-      if (!over) conference?.setLocalParticipantProperty(VOICE, off ? 'off' : 'on')
+    setVoice: (next) => {
+      if (next === voice) return
+      voice = next
+      if (!over) conference?.setLocalParticipantProperty(VOICE, voice)
     },
   }
 }

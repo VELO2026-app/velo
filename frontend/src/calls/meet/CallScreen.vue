@@ -215,7 +215,7 @@ import { useMoveMeeting } from '@/composables/useMoveMeeting'
 import { useSafeArea } from '@/composables/useSafeArea'
 import { platform } from '@/platform'
 import { setAppHidden } from '@/platform/dom'
-import type { MeetTrack } from '@/platform/meet-call'
+import type { MeetTrack, MeetVoice } from '@/platform/meet-call'
 import { MeetUnavailableError } from '@/platform/meet-lib'
 import { keepScreenAwake } from '@/platform/meet-media'
 import { useCallOutageStore } from '@/stores/callOutage'
@@ -256,11 +256,14 @@ const call = useMeetCall({
 })
 const phase = call.phase
 
-watch(
-  () => music.on.value && !media.mic.on.value,
-  (off) => call.setVoiceOff(off),
-)
-watch(media.speakerId, music.route)
+/** Paused, the music leaves the track to the voice. */
+const voice = computed((): MeetVoice => {
+  if (!music.on.value) return 'on'
+  if (!media.mic.on.value) return 'off'
+  return music.playing.value ? 'mixed' : 'on'
+})
+watch(voice, (now) => call.setVoice(now))
+watch(media.speakerId, (id) => music.route(id))
 
 const me = computed(() => ({
   name: props.selfName,

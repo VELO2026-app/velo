@@ -130,11 +130,12 @@ test('a file: silent until the press, goes on with the microphone off, one press
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('meet-music-sheet')).toHaveCount(0)
 
-  await page.getByTestId('meet-mic').click()
-  await expect.poll(() => sent(page)).toBeGreaterThan(0.1)
-  // The others are told the microphone is off: the track itself goes on.
+  // The others are told what the track carries: its mute and loudness do not say it.
   const said = () =>
     page.evaluate(() => (window as unknown as { __meet: { said?: string[] } }).__meet.said?.at(-1))
+  await expect.poll(said).toBe('velo_voice=mixed')
+  await page.getByTestId('meet-mic').click()
+  await expect.poll(() => sent(page)).toBeGreaterThan(0.1)
   await expect.poll(said).toBe('velo_voice=off')
 
   await page.getByTestId('meet-music-strip-stop').click()

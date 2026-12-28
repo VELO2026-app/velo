@@ -236,6 +236,46 @@ describe('the mix', () => {
     expect(events.lost).toHaveBeenCalledTimes(1)
   })
 
+  it('the file breaks in the middle: told, and after a close it is not', async () => {
+    const mixer = await openMeetMixer(file, START, events)
+    player.emit('error')
+    expect(events.lost).toHaveBeenCalledExactlyOnceWith('unreadable')
+    mixer.close()
+    player.emit('error')
+    expect(events.lost).toHaveBeenCalledTimes(1)
+  })
+
+  it('the file is paused, goes on and repeats in the player', async () => {
+    const mixer = await openMeetMixer(file, { ...START, repeat: true }, events)
+    expect(player.loop).toBe(true)
+    mixer.setRepeat(false)
+    expect(player.loop).toBe(false)
+    mixer.pause()
+    expect(player.pause).toHaveBeenCalledTimes(1)
+    player.play.mockClear()
+    mixer.play()
+    expect(player.play).toHaveBeenCalledTimes(1)
+    player.emit('play')
+    expect(events.playing).toHaveBeenLastCalledWith(true)
+  })
+
+  it('the default speaker is the empty name for the browser', async () => {
+    const mixer = await openMeetMixer(file, START, events)
+    mixer.route('default')
+    expect(context.setSinkId).toHaveBeenLastCalledWith('')
+  })
+
+  it('closed: the track, the player and the file are let go of', async () => {
+    const mixer = await openMeetMixer(file, START, events)
+    mixer.close()
+    expect(mixer.track.dispose).toHaveBeenCalledTimes(1)
+    expect(player.pause).toHaveBeenCalled()
+    expect(player.removeAttribute).toHaveBeenCalledWith('src')
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:1')
+    expect(context.close).toHaveBeenCalledTimes(1)
+    expect(mixer.level()).toBe(0)
+  })
+
   it('the end of the file is not a pause; a pause of the system is', async () => {
     await openMeetMixer(file, START, events)
     player.emit('pause')

@@ -152,6 +152,34 @@ describe('starting', () => {
     expect(swap).toHaveBeenLastCalledWith(mic, mix)
   })
 
+  it('the volume and the repeat changed while it was opening: both reach the mix', async () => {
+    let open: (value: unknown) => void = () => undefined
+    openMeetMixer.mockReturnValue(new Promise((resolve) => (open = resolve)))
+    await music.pickFile(FILE)
+    const starting = music.start()
+    music.setVolume(0.1)
+    music.setRepeat(true)
+    open(mixer)
+    await starting
+    expect(mixer.setVolume).toHaveBeenLastCalledWith(0.1)
+    expect(mixer.setRepeat).toHaveBeenLastCalledWith(true)
+  })
+
+  it('lost while the mix was taking its place in the call: not said to be on', async () => {
+    let done: () => void = () => undefined
+    swap.mockReturnValueOnce(new Promise<void>((resolve) => (done = resolve)))
+    await music.pickFile(FILE)
+    const starting = music.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(swap).toHaveBeenCalledWith(mic, mix)
+    events.lost('failed')
+    done()
+    await starting
+    expect(music.on.value).toBe(false)
+    expect(music.problem.value).toBe('failed')
+    await vi.waitFor(() => expect(inCall).toBe(mic))
+  })
+
   it('the call closed while it was opening: the late mix is closed, not sent', async () => {
     let open: (value: unknown) => void = () => undefined
     openMeetMixer.mockReturnValue(new Promise((resolve) => (open = resolve)))
@@ -260,6 +288,41 @@ describe('stopping', () => {
 })
 
 describe('a tab', () => {
+  it('asked for once: a second press while the browser asks opens nothing', async () => {
+    let give: (value: unknown) => void = () => undefined
+    openTabSound.mockReturnValue(new Promise((resolve) => (give = resolve)))
+    const picking = music.pickTab()
+    await music.pickTab()
+    await music.pickFile(FILE)
+    expect(openTabSound).toHaveBeenCalledTimes(1)
+    expect(music.source.value).toBeNull()
+    give(tab())
+    await picking
+    expect(music.source.value?.kind).toBe('tab')
+  })
+
+  it('not started yet, and a file is picked instead: the tab is let go of', async () => {
+    const stream = tab()
+    openTabSound.mockResolvedValue(stream)
+    await music.pickTab()
+    await music.pickFile(FILE)
+    expect(releaseTab).toHaveBeenCalledExactlyOnceWith(stream)
+    expect(music.source.value?.kind).toBe('file')
+  })
+
+  it('silent, and a file is picked instead: the tab leaves the call', async () => {
+    const stream = tab()
+    openTabSound.mockResolvedValue(stream)
+    await music.pickTab()
+    await music.start()
+    await music.pickFile(FILE)
+    expect(inCall).toBe(mic)
+    expect(mixer.close).toHaveBeenCalled()
+    expect(releaseTab).toHaveBeenCalledWith(stream)
+    expect(music.on.value).toBe(false)
+    expect(music.source.value?.kind).toBe('file')
+  })
+
   it('not given: said so, and a file can be picked', async () => {
     openTabSound.mockRejectedValue(new MeetMusicError('denied'))
     await music.pickTab()
@@ -331,6 +394,28 @@ describe('a tab', () => {
   })
 })
 
+it('paused, played on and routed in the mix; what the player does is shown', async () => {
+  await playFile()
+  expect(music.playing.value).toBe(true)
+  music.pause()
+  expect(mixer.pause).toHaveBeenCalledTimes(1)
+  events.playing(false)
+  expect(music.playing.value).toBe(false)
+  music.resume()
+  expect(mixer.play).toHaveBeenCalledTimes(1)
+  events.playing(true)
+  expect(music.playing.value).toBe(true)
+  music.route('out-3')
+  expect(mixer.route).toHaveBeenCalledWith('out-3')
+})
+
+it('a problem that was read is gone', async () => {
+  openMeetMixer.mockRejectedValue(new MeetMusicError('unreadable'))
+  await playFile()
+  music.dismiss()
+  expect(music.problem.value).toBeNull()
+})
+
 it('the volume and the repeat hold for a music that starts later, and reach one that plays', async () => {
   music.setVolume(0.2)
   music.setRepeat(true)
@@ -338,4 +423,6 @@ it('the volume and the repeat hold for a music that starts later, and reach one 
   expect(openMeetMixer.mock.calls[0]?.[1]).toMatchObject({ volume: 0.2, repeat: true })
   music.setVolume(0.9)
   expect(mixer.setVolume).toHaveBeenLastCalledWith(0.9)
+  music.setRepeat(false)
+  expect(mixer.setRepeat).toHaveBeenLastCalledWith(false)
 })
