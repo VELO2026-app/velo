@@ -957,6 +957,32 @@ describe('PracticeDetailView', () => {
 
       expect(button('Check-in перед практикой')).toBeUndefined()
       expect(text()).toContain('Вы записаны')
+      // The words live in the brand packages: with no package the key shows.
+      expect(text()).toContain('user.screens.checkin.sentNote')
+    })
+
+    it('a sent check-in of a started practice leaves no note (FE-546)', async () => {
+      practicesState.selected = practice({
+        scheduled_at: new Date(NOW_MS - 60_000).toISOString(),
+      })
+      bookingsState.bookings = [booking({ status: 'confirmed', has_checkin: true })]
+      mount()
+      await flush()
+
+      expect(text()).toContain('Вы записаны')
+      expect(text()).not.toContain('user.screens.checkin.sentNote')
+    })
+
+    it('a cancelled booking with a check-in leaves no note (FE-546)', async () => {
+      practicesState.selected = practice({
+        scheduled_at: new Date(NOW_MS + HOUR).toISOString(),
+      })
+      bookingsState.bookings = [booking({ status: 'cancelled', has_checkin: true })]
+      mount()
+      await flush()
+
+      expect(text()).toContain('Отменена')
+      expect(text()).not.toContain('user.screens.checkin.sentNote')
     })
 
     it('does NOT offer check-in far outside the window', async () => {
@@ -968,6 +994,24 @@ describe('PracticeDetailView', () => {
       await flush()
 
       expect(button('Check-in перед практикой')).toBeUndefined()
+      expect(text()).not.toContain('user.screens.checkin.sentNote')
+    })
+
+    it('offers check-in on the open screen once the window opens (FE-546)', async () => {
+      vi.useFakeTimers()
+      vi.setSystemTime(NOW)
+      onTestFinished(() => void vi.useRealTimers())
+      practicesState.selected = practice({
+        scheduled_at: new Date(NOW_MS + 24 * HOUR + 30_000).toISOString(),
+      })
+      bookingsState.bookings = [booking({ status: 'confirmed' })]
+      mount()
+      await flush()
+      expect(button('Check-in перед практикой')).toBeUndefined()
+
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(button('Check-in перед практикой')).toBeDefined()
     })
 
     it('offers feedback for an attended booking inside the window', async () => {
