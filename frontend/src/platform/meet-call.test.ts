@@ -232,6 +232,17 @@ describe('people', () => {
     expect(direct.listeners('track.TRACK_STREAMING_STATUS_CHANGED')).toBe(0)
   })
 
+  it('a sound that goes on over a microphone that is off: shown as off (FE-547)', async () => {
+    await open()
+    const says = { velo_voice: 'off' }
+    fake.conference.participants = [fakeParticipant('h', { says })]
+    fire('TRACK_ADDED', new FakeTrack('audio', 'h'))
+    expect(people()[0].micOn).toBe(false)
+    says.velo_voice = 'on'
+    fire('PARTICIPANT_PROPERTY_CHANGED')
+    expect(people()[0].micOn).toBe(true)
+  })
+
   it('their own tracks are not another person', async () => {
     await open()
     fire('TRACK_ADDED', mic)
@@ -275,6 +286,18 @@ describe('what is received', () => {
     expect(fake.conference.addTrack.mock.calls).toEqual([[other]])
     expect(fake.conference.replaceTrack).not.toHaveBeenCalled()
   })
+})
+
+it('the microphone off under the music is told to the room, once, before the entry too', async () => {
+  const session = await joinMeet(ENTRY, { name: 'Vera', tracks: [] }, events)
+  session.setVoiceOff(true)
+  fake.connection.emit('connection.CONNECTION_ESTABLISHED')
+  session.setVoiceOff(true)
+  session.setVoiceOff(false)
+  expect(fake.conference.setLocalParticipantProperty.mock.calls).toEqual([
+    ['velo_voice', 'off'],
+    ['velo_voice', 'on'],
+  ])
 })
 
 it('ending for everybody is offered only when the server supports it', async () => {

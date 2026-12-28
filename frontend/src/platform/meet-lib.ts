@@ -40,6 +40,8 @@ export interface LibLocalTrack extends LibTrack {
   unmute(): Promise<void>
   dispose(): Promise<void>
   getDeviceId(): string
+  /** What the device gives, before anything the conference does to it. */
+  getOriginalStream(): MediaStream
   /** The device itself is gone (unplugged, permission withdrawn); false for a muted camera. */
   isEnded(): boolean
 }
@@ -59,6 +61,8 @@ export interface LibParticipant {
   getIdentity(): { user?: { name?: string } } | undefined
   getRole(): string
   isHidden(): boolean
+  /** What the person's page said about itself (setLocalParticipantProperty). */
+  getProperty(name: string): string | undefined
 }
 
 /** What the bridge is asked to send. */
@@ -80,6 +84,7 @@ type ConferenceEvent =
   | 'USER_LEFT'
   | 'USER_ROLE_CHANGED'
   | 'DISPLAY_NAME_CHANGED'
+  | 'PARTICIPANT_PROPERTY_CHANGED'
   | 'TRACK_MUTE_CHANGED'
   | 'TRACK_ADDED'
   | 'TRACK_REMOVED'
@@ -93,6 +98,8 @@ export interface LibConference {
   end(): void
   isEndConferenceSupported(): boolean
   setDisplayName(name: string): void
+  /** Tell everybody in the room, those who come later included. */
+  setLocalParticipantProperty(name: string, value: string): void
   addTrack(track: LibLocalTrack): Promise<unknown>
   replaceTrack(old: LibLocalTrack | null, next: LibLocalTrack | null): Promise<unknown>
   getParticipants(): LibParticipant[]
@@ -120,6 +127,10 @@ export interface MeetLibrary {
     cameraDeviceId?: string
     resolution?: number
   }): Promise<LibLocalTrack[]>
+  /** A track of the app's own making; it opens no device. */
+  createLocalTracksFromMediaStreams(
+    tracks: Array<{ stream: MediaStream; mediaType: 'audio' | 'video' }>,
+  ): LibLocalTrack[]
   mediaDevices: {
     enumerateDevices(callback: (devices: MediaDeviceInfo[]) => void): void
     isDeviceChangeAvailable(kind: 'output'): boolean

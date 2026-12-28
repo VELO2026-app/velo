@@ -31,6 +31,7 @@ interface FakeSession {
   endForAll: ReturnType<typeof vi.fn>
   swapTrack: ReturnType<typeof vi.fn>
   setPicture: ReturnType<typeof vi.fn>
+  setVoiceOff: ReturnType<typeof vi.fn>
   canEndForAll: () => boolean
 }
 const sessions: FakeSession[] = []
@@ -50,6 +51,7 @@ const {
 
 let scope: EffectScope
 let call: MeetCall
+let ownLevel: number | null = null
 const last = (): FakeSession => {
   const session = sessions.at(-1)
   if (!session) throw new Error('no session was opened')
@@ -105,6 +107,7 @@ beforeEach(() => {
           endForAll: vi.fn(),
           swapTrack: vi.fn().mockResolvedValue(undefined),
           setPicture: vi.fn(),
+          setVoiceOff: vi.fn(),
           canEndForAll: () => true,
         }
         sessions.push(session)
@@ -119,6 +122,7 @@ beforeEach(() => {
       isHost: false,
       name: () => 'Vera',
       tracks: () => ['mic' as never],
+      ownLevel: () => ownLevel,
     })
   })
 })
@@ -520,6 +524,37 @@ it('calls cannot be made here: said so without spending an entry', () => {
   call.giveUp('unsupported')
   expect(call.phase.value).toBe('unsupported')
   expect(enterMeeting).not.toHaveBeenCalled()
+})
+
+describe('music in the track of the voice (FE-547)', () => {
+  it('over a microphone that is off is not speech', async () => {
+    await entered()
+    last().events.people([person('h', { micOn: false }), person('a')])
+    last().events.level('h', 0.5)
+    last().events.level('a', 0.5)
+    expect([...call.speaking.value]).toEqual(['a'])
+  })
+
+  it('this person speaks by their microphone, not by what the conference hears', async () => {
+    await entered()
+    ownLevel = 0
+    last().events.level(null, 0.5)
+    expect(call.selfSpeaking.value).toBe(false)
+    ownLevel = 0.5
+    last().events.level(null, 0)
+    expect(call.selfSpeaking.value).toBe(true)
+    ownLevel = null
+  })
+
+  it('the microphone off is told again after a reconnection', async () => {
+    await entered()
+    call.setVoiceOff(true)
+    expect(last().setVoiceOff).toHaveBeenCalledWith(true)
+    last().events.lost()
+    await wait(0)
+    expect(sessions).toHaveLength(2)
+    expect(last().setVoiceOff).toHaveBeenCalledWith(true)
+  })
 })
 
 describe('too early', () => {

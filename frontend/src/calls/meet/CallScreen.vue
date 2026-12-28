@@ -22,7 +22,9 @@
   end screen turn into the way there.
 
   The host also has a timer in the header (MeetTimer, FE-517): it is theirs
-  alone, nothing of it goes to the others.
+  alone, nothing of it goes to the others. Beside it is the background music
+  (MeetMusic, FE-547), which everybody hears: useMeetMusic stands between the
+  devices and the call and puts the music into the microphone's track.
 
   Emits `close`: `attended` says whether the person was in the call, the
   practice screen decides where they go next. Emits `moved` when they go on to
@@ -61,6 +63,7 @@
           v-model:open="timerOpen"
           :speaker-id="media.speakerId.value"
         />
+        <MeetMusic v-if="isHost && place === 'stage'" v-model:open="musicOpen" :music="music" />
       </header>
 
       <Transition name="meet-note">
@@ -73,6 +76,14 @@
           }}</VButton>
         </div>
       </Transition>
+
+      <MeetMusicStrip
+        v-if="isHost && place === 'stage'"
+        class="meet__strip"
+        :music="music"
+        :heard="phase === 'inCall' && !call.stalled.value"
+        @more="musicOpen = true"
+      />
 
       <main v-if="!gone" class="meet__place">
         <Transition name="meet-place" mode="out-in">
@@ -199,6 +210,7 @@ import MoveMeetingDialog from '@/components/shared/MoveMeetingDialog.vue'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMeetCall } from '@/composables/useMeetCall'
 import { useMeetMedia } from '@/composables/useMeetMedia'
+import { useMeetMusic } from '@/composables/useMeetMusic'
 import { useMoveMeeting } from '@/composables/useMoveMeeting'
 import { useSafeArea } from '@/composables/useSafeArea'
 import { platform } from '@/platform'
@@ -213,6 +225,8 @@ import MeetBar from './MeetBar.vue'
 import MeetDevices from './MeetDevices.vue'
 import MeetEnd from './MeetEnd.vue'
 import MeetLobby from './MeetLobby.vue'
+import MeetMusic from './MeetMusic.vue'
+import MeetMusicStrip from './MeetMusicStrip.vue'
 import MeetSink from './MeetSink.vue'
 import MeetStage from './MeetStage.vue'
 import MeetTimer from './MeetTimer.vue'
@@ -225,15 +239,28 @@ const { contentSafeTopCss } = useSafeArea()
 /** The same width the lobby turns into two columns at. */
 const wide = useMediaQuery('(min-width: 900px)')
 
-const media = useMeetMedia((old, next) => call.swapTrack(old, next))
+const media = useMeetMedia((old, next) => music.swap(old, next))
+const music = useMeetMusic({
+  voice: () => media.tracks().find((track) => track.getType() === 'audio') ?? null,
+  swap: (old, next) => call.swapTrack(old, next),
+  speakerId: () => media.speakerId.value,
+})
 const call = useMeetCall({
   practiceId: props.practiceId,
   generation: props.generation,
   isHost: props.isHost,
   name: () => props.selfName,
-  tracks: media.tracks,
+  tracks: () => music.tracks(media.tracks()),
+  // The conference hears the music too; the ring is about the voice.
+  ownLevel: () => (music.on.value ? media.level.value : null),
 })
 const phase = call.phase
+
+watch(
+  () => music.on.value && !media.mic.on.value,
+  (off) => call.setVoiceOff(off),
+)
+watch(media.speakerId, music.route)
 
 const me = computed(() => ({
   name: props.selfName,
@@ -386,6 +413,8 @@ const hasChoice = computed(() => {
 const leaveOpen = ref(false)
 /** The timer's sheet. It would lie over a question asked under it. */
 const timerOpen = ref(false)
+/** The music's sheet, the same. */
+const musicOpen = ref(false)
 const canEnd = ref(false)
 const ending = ref(false)
 const endFailed = ref(false)
@@ -423,6 +452,7 @@ async function endForAll(): Promise<void> {
 function letGo(): void {
   gone.value = true
   call.leave()
+  music.close()
   media.close()
 }
 
@@ -466,6 +496,7 @@ watch(call.lostLong, (long) => {
   leaveOpen.value = false
   settingsOpen.value = false
   timerOpen.value = false
+  musicOpen.value = false
   move.ask({ practiceId: props.practiceId, generation: props.generation }, 'lost')
 })
 
@@ -489,6 +520,8 @@ watch(place, (now, before) => {
   leaveOpen.value = false
   settingsOpen.value = false
   timerOpen.value = false
+  musicOpen.value = false
+  music.close()
   // No controls here, so no camera light either; the next entry opens them.
   media.close()
 })
@@ -520,6 +553,7 @@ onBeforeUnmount(() => {
   gone.value = true
   // The conference first: it lets go of the tracks before they are closed.
   call.leave()
+  music.close()
   media.close()
   letSleep?.()
   setAppHidden(false)
@@ -656,7 +690,7 @@ onBeforeUnmount(() => {
 @media (max-height: 480px) and (orientation: landscape) {
   .meet {
     display: grid;
-    grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+    grid-template: auto auto auto minmax(0, 1fr) / minmax(0, 1fr) auto;
     gap: var(--space-2) var(--space-3);
   }
 
@@ -683,14 +717,26 @@ onBeforeUnmount(() => {
     justify-self: center;
   }
 
-  .meet__place {
+  .meet__strip {
     grid-row: 3;
+    justify-self: center;
+  }
+
+  .meet__place {
+    grid-row: 4;
   }
 
   .meet__footer {
     grid-row: 1 / -1;
     grid-column: 2;
     align-self: center;
+  }
+}
+
+/* The narrowest phone: the host's tools take the logo's place, the name stays. */
+@media (max-width: 359px) {
+  .meet__header:has(.meet-music) .meet__logo {
+    display: none;
   }
 }
 

@@ -108,6 +108,8 @@ export interface MeetSession {
   /** Put another camera or microphone in place of the old one. */
   swapTrack: (old: MeetLocalTrack | null, next: MeetLocalTrack | null) => Promise<void>
   setPicture: (picture: MeetPicture) => void
+  /** Tell the others the microphone is off though the sound goes on (music, FE-547). */
+  setVoiceOff: (off: boolean) => void
 }
 
 /** This person, as the others see them. */
@@ -115,6 +117,10 @@ export interface MeetSelf {
   name: string
   tracks: MeetLocalTrack[]
 }
+
+/** The mark of setVoiceOff in the room. With music in the same track, its mute
+ *  says nothing about the microphone. */
+const VOICE = 'velo_voice'
 
 /** A picture that is announced but not arriving (the bridge paused it, the
  *  sender's network broke) freezes on its last frame: show the avatar. */
@@ -137,7 +143,7 @@ function personOf(p: LibParticipant, tracks: Iterable<LibRemoteTrack>): MeetPers
     isHost: p.getRole() === 'moderator',
     audio,
     video: seen ? video : null,
-    micOn: !!audio && !audio.isMuted(),
+    micOn: !!audio && !audio.isMuted() && p.getProperty(VOICE) !== 'off',
   }
 }
 
@@ -160,6 +166,7 @@ export async function joinMeet(
   let over = false
   let conference: LibConference | null = null
   let picture: MeetPicture | null = null
+  let voiceOff = false
   const tracks = new Set<LibRemoteTrack>()
   let mine = self.tracks
 
@@ -268,6 +275,7 @@ export async function joinMeet(
       on.USER_LEFT,
       on.USER_ROLE_CHANGED,
       on.DISPLAY_NAME_CHANGED,
+      on.PARTICIPANT_PROPERTY_CHANGED,
       on.TRACK_MUTE_CHANGED,
     ]) {
       listen(event, tellPeople)
@@ -290,6 +298,7 @@ export async function joinMeet(
     })
 
     room.setDisplayName(self.name)
+    if (voiceOff) room.setLocalParticipantProperty(VOICE, 'off')
     for (const track of mine) void room.addTrack(track).catch(() => undefined)
     room.join()
   }
@@ -321,6 +330,11 @@ export async function joinMeet(
     setPicture: (next) => {
       picture = next
       applyPicture()
+    },
+    setVoiceOff: (off) => {
+      if (off === voiceOff) return
+      voiceOff = off
+      if (!over) conference?.setLocalParticipantProperty(VOICE, off ? 'off' : 'on')
     },
   }
 }

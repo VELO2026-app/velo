@@ -120,6 +120,8 @@ export interface MeetCall {
   endForAll: () => Promise<boolean>
   swapTrack: (old: MeetLocalTrack | null, next: MeetLocalTrack | null) => Promise<void>
   setPicture: (picture: MeetPicture) => void
+  /** The microphone is off while this person's track goes on with music (FE-547). */
+  setVoiceOff: (off: boolean) => void
 }
 
 const SELF = ''
@@ -137,6 +139,9 @@ export function useMeetCall(options: {
   name: () => string
   /** The open camera and microphone, read at every entry. */
   tracks: () => MeetLocalTrack[]
+  /** How loud the person themself is, where the track carries more than their
+   *  voice; null = as the conference hears it. */
+  ownLevel?: () => number | null
 }): MeetCall {
   const phase = ref<MeetPhase>('idle')
   const people = shallowRef<MeetPerson[]>([])
@@ -151,6 +156,7 @@ export function useMeetCall(options: {
   let run = 0
   let session: MeetSession | null = null
   let picture: MeetPicture | null = null
+  let voiceOff = false
   /** The person got as far as the door: from here on a loss is repaired without a press. */
   let admitted = false
   let attempts = 0
@@ -248,8 +254,11 @@ export function useMeetCall(options: {
     }
   }
 
-  function hear(id: string | null, level: number): void {
+  function hear(id: string | null, heard: number): void {
+    const level = id === null ? (options.ownLevel?.() ?? heard) : heard
     if (level < SPEECH_LEVEL) return
+    // Music over a microphone that is off is not speech.
+    if (id !== null && people.value.some((p) => p.id === id && !p.micOn)) return
     const now = Date.now()
     if (id !== null && id !== mainSpeaker.value) {
       const held = lastLoud.get(mainSpeaker.value ?? SELF) ?? 0
@@ -481,6 +490,7 @@ export function useMeetCall(options: {
       return
     }
     session = opened
+    if (voiceOff) opened.setVoiceOff(true)
     // A device opened or given back while the session was being made.
     const now = options.tracks()
     const swaps = [
@@ -605,6 +615,10 @@ export function useMeetCall(options: {
     setPicture: (next) => {
       picture = next
       session?.setPicture(next)
+    },
+    setVoiceOff: (off) => {
+      voiceOff = off
+      session?.setVoiceOff(off)
     },
   }
 }

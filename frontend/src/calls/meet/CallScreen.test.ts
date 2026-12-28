@@ -35,6 +35,7 @@ const call = {
   canEndForAll: () => false,
   setPicture: vi.fn(),
   swapTrack: vi.fn(),
+  setVoiceOff: vi.fn(),
 }
 vi.mock('@/composables/useMeetCall', () => ({ useMeetCall: () => call }))
 
@@ -52,6 +53,22 @@ const media = {
   close: vi.fn(),
 }
 vi.mock('@/composables/useMeetMedia', () => ({ useMeetMedia: () => media }))
+const music = {
+  source: ref(null),
+  on: ref(false),
+  busy: ref(false),
+  playing: ref(false),
+  silent: ref(false),
+  problem: ref<string | null>(null),
+  level: ref(0),
+  volume: ref(0.5),
+  repeat: ref(false),
+  stop: vi.fn(),
+  dismiss: vi.fn(),
+  route: vi.fn(),
+  close: vi.fn(),
+}
+vi.mock('@/composables/useMeetMusic', () => ({ useMeetMusic: () => music }))
 vi.mock('@/platform/meet-media', () => ({ keepScreenAwake: () => () => undefined }))
 vi.mock('./MeetLobby.vue', () => ({ default: { render: () => null } }))
 vi.mock('./MeetStage.vue', () => ({ default: { render: () => null } }))
@@ -134,6 +151,9 @@ beforeEach(() => {
   call.phase.value = 'idle'
   call.lostLong.value = false
   call.wasInCall.value = true
+  music.on.value = false
+  music.problem.value = null
+  media.mic.on.value = true
 })
 afterEach(() => {
   app?.unmount()
@@ -351,5 +371,78 @@ describe('MeetCall: the host has a timer (FE-517)', () => {
   it('a participant has none', async () => {
     await mount(false)
     expect(byId('meet-timer')).toBeNull()
+  })
+})
+
+describe('MeetCall: the host has background music (FE-547)', () => {
+  it('on the stage only, and a participant has none', async () => {
+    await mount(true)
+    expect(byId('meet-music')).not.toBeNull()
+    await go('idle')
+    expect(byId('meet-music')).toBeNull()
+    app?.unmount()
+    await mount(false)
+    expect(byId('meet-music')).toBeNull()
+  })
+
+  it('while it is on, the line above the stage stops it in one press', async () => {
+    await mount(true)
+    expect(byId('meet-music-strip')).toBeNull()
+    music.on.value = true
+    music.playing.value = true
+    await settle()
+    expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.forAll')
+    await press(byId('meet-music-strip-stop'))
+    expect(music.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('a broken call: not said to be heard', async () => {
+    await mount(true)
+    music.on.value = true
+    await go('reconnecting')
+    expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.notHeard')
+  })
+
+  it('the microphone off is told to the others only under the music', async () => {
+    await mount(true)
+    media.mic.on.value = false
+    await settle()
+    expect(call.setVoiceOff).not.toHaveBeenCalled()
+    music.on.value = true
+    await settle()
+    expect(call.setVoiceOff).toHaveBeenLastCalledWith(true)
+    media.mic.on.value = true
+    await settle()
+    expect(call.setVoiceOff).toHaveBeenLastCalledWith(false)
+  })
+
+  it('why it stopped is on screen until the sheet is read and closed', async () => {
+    await mount(true)
+    music.problem.value = 'ended'
+    await settle()
+    expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.problem.ended')
+    await press(byId('meet-music-strip-more'))
+    expect(byId('meet-music-trouble')?.textContent).toContain('meetCall.music.problem.ended')
+  })
+
+  it('the call is over: the music with it, and its sheet', async () => {
+    await mount(true)
+    await press(byId('meet-music'))
+    expect(byId('meet-music-sheet')).not.toBeNull()
+    await go('ended')
+    expect(music.close).toHaveBeenCalled()
+    await vi.waitFor(() => expect(byId('meet-music-sheet')).toBeNull())
+    // Nor does the sheet come back by itself with the next call.
+    await go('inCall')
+    expect(byId('meet-music')).not.toBeNull()
+    expect(byId('meet-music-sheet')).toBeNull()
+  })
+
+  it('its sheet makes way for the question about the move', async () => {
+    await mount(true)
+    await press(byId('meet-music'))
+    await go('reconnecting', true)
+    expect(asked()).toBe(true)
+    await vi.waitFor(() => expect(byId('meet-music-sheet')).toBeNull())
   })
 })
