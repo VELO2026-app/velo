@@ -26,6 +26,8 @@
     "user.screens.meetCall.guest",
     "user.screens.meetCall.you",
     "user.screens.meetCall.micIsOff",
+    "user.screens.meetCall.deviceOn",
+    "user.screens.meetCall.deviceOff",
     "user.screens.meetCall.camera",
     "user.screens.meetCall.mic",
     "user.screens.meetCall.speaker",
