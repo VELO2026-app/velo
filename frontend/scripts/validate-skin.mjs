@@ -47,6 +47,7 @@ import {
   readGoldenTokens,
   goldenTokenMap,
   shipsLogo,
+  shipsDirectionIcon,
   shipsMoodIcons,
 } from './lib/skin-package.mjs'
 
@@ -383,6 +384,9 @@ export function validateSkin(skinDir, frontendDir, veloHashes = VELO_ASSET_HASHE
   // (loadSkinPackage -> parseMoodSvg); without the set the core faces draw.
   if (shipsMoodIcons(pkg.files)) ok(out, 'mood icon set present (bad, low, neutral, good, fire)')
   else ok(out, 'no mood icon set: the app draws the core faces')
+  if (shipsDirectionIcon(pkg.files))
+    ok(out, `direction icon present (${pkg.directionIcon?.small ? 'two drawings' : 'one drawing'})`)
+  else ok(out, 'no direction icon: the app draws the core artwork')
   const svgs = ['favicon.svg', ...(logo ? ['velo-word-filled.svg', 'velo-word-blue.svg'] : [])]
   for (const asset of svgs) {
     const head = readFileSync(join(assets, asset), 'utf8').slice(0, 200)

@@ -3,7 +3,10 @@
 
   A round button with an icon. `off` is a device that is turned off, `alert`
   one that did not open; `danger` leaves the call. The name is always there
-  for a screen reader and shown under the button where there is room for it.
+  for a screen reader and shown under the button on a computer and on a phone
+  held upright; a phone on its side has no room for it. `stateText` says
+  whether a device is on: a screen reader hears it everywhere, the eye reads it
+  on the upright phone (FE-548, DSGN-80).
 -->
 
 <template>
@@ -14,6 +17,7 @@
     :aria-label="label"
     :title="label"
     :aria-pressed="pressed"
+    :aria-describedby="stateText ? stateId : undefined"
     :aria-busy="busy || undefined"
     @click="busy || emit('click')"
   >
@@ -22,25 +26,33 @@
       <span v-if="alert" class="meet-round__alert" aria-hidden="true">!</span>
     </span>
     <span class="meet-round__caption" aria-hidden="true">{{ caption }}</span>
+    <span v-if="stateText" :id="stateId" class="meet-round__state" aria-hidden="true">{{
+      stateText
+    }}</span>
   </button>
 </template>
 
 <script setup lang="ts">
+import { useId } from 'vue'
+
 withDefaults(
   defineProps<{
     /** What a press does, for a screen reader. */
     label: string
-    /** The word under the button on a wide screen. */
+    /** The word under the button. */
     caption: string
+    /** The second word under it: whether the device is on. */
+    stateText?: string
     pressed?: boolean | undefined
     off?: boolean
     danger?: boolean
     alert?: boolean
     busy?: boolean
   }>(),
-  { pressed: undefined, off: false, danger: false, alert: false, busy: false },
+  { stateText: '', pressed: undefined, off: false, danger: false, alert: false, busy: false },
 )
 const emit = defineEmits<{ click: [] }>()
+const stateId = useId()
 </script>
 
 <style scoped>
@@ -115,16 +127,46 @@ const emit = defineEmits<{ click: [] }>()
   line-height: 1;
 }
 
-.meet-round__caption {
+.meet-round__caption,
+.meet-round__state {
   display: none;
   font-size: var(--velo-fs-12);
   line-height: 1.3;
+}
+
+.meet-round__caption {
   white-space: nowrap;
 }
 
 @media (min-width: 720px) and (min-height: 481px) {
   .meet-round__caption {
     display: block;
+  }
+}
+
+/* A phone held upright: a smaller disc, the name under it and, for a device,
+   whether it is on. */
+@media (max-width: 719px) and (orientation: portrait) {
+  .meet-round__disc {
+    width: var(--velo-size-44);
+    height: var(--velo-size-44);
+  }
+
+  .meet-round__caption,
+  .meet-round__state {
+    display: block;
+    max-width: 100%;
+    font-size: var(--velo-fs-10);
+    font-weight: var(--velo-fw-body);
+    line-height: var(--velo-lh-tight);
+    text-align: center;
+  }
+
+  /* A long name takes a second line, at its soft hyphen where the words have
+     one, and is never cut. */
+  .meet-round__caption {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 </style>
