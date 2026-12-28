@@ -315,7 +315,7 @@ import Banner from '@/components/shared/Banner.vue'
 import CheckinSentNote from '@/components/shared/CheckinSentNote.vue'
 import { formatCardDateTime, formatDuration } from '@/utils/format'
 import { usePracticeWindows } from '@/composables/usePracticeWindows'
-import { isLiveNow, isFree } from '@/utils/bookingStatus'
+import { isLiveNow, isFree, practiceStartMs } from '@/utils/bookingStatus'
 import { selectNearestBookings, selectActionableBookings } from '@/utils/nearestBookings'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { bookingEntryState, meetingMoved } from '@/utils/entryState'
@@ -323,7 +323,7 @@ import type { BookingWithPracticeResponse } from '@/api/types'
 
 const router = useRouter()
 // The check-in window the banner and the cards are judged by.
-const { isInCheckinWindow } = usePracticeWindows()
+const { isInCheckinWindow, checkinSlot: checkinSlotAt } = usePracticeWindows()
 
 const bookingsStore = useBookingsStore()
 const toast = useToast()
@@ -468,17 +468,10 @@ function isLive(b: BookingWithPracticeResponse): boolean {
   return isLiveNow(b, now.value)
 }
 
-/**
- * What stands in a card's Check-in place (FE-546): the button inside the
- * check-in window, the sent note once the booking has its check-in, nothing
- * before the window or while the session is live. A disabled button is never
- * drawn (FE-47).
- */
+/** What stands in a card's Check-in place (usePracticeWindows.checkinSlot). A
+ *  disabled button is never drawn (FE-47). */
 function checkinSlot(b: BookingWithPracticeResponse): 'button' | 'sent' | null {
-  if (isLive(b)) return null
-  if (b.has_checkin) return 'sent'
-  const startMs = new Date(b.practice.scheduled_at).getTime()
-  return isInCheckinWindow(startMs, now.value) ? 'button' : null
+  return checkinSlotAt(practiceStartMs(b), b.has_checkin, now.value)
 }
 
 /**

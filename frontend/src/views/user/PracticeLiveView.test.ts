@@ -29,12 +29,12 @@
 // practice, and only from the practice the route names.
 //
 // VEmptyState is used for three T-35 states (host / cancelled / resolve-404),
-// not as a general loading/error ladder. FE-49 (product decision
-// 2026-11-02): Check-in is HIDDEN once the booking has one or the practice
-// has started (the locked "checked-in" plate is gone with the button), and
-// the leave button is deleted entirely -- no state renders it; the student
-// action still never shows for the practice's own master or in the master
-// zone.
+// not as a general loading/error ladder. FE-546: the Check-in button is drawn
+// inside the check-in window only; once the booking has its check-in, the sent
+// note stands in its place; neither once the practice has started (FE-49,
+// product decision 2026-11-02, which also deleted the leave button -- no state
+// renders it). The student action never shows for the practice's own master or
+// in the master zone.
 //
 // Because both stores are mocked getters (not reactive refs), state must be
 // set BEFORE mount() -- mutating bookingsState/practicesState mid-test does
@@ -328,6 +328,16 @@ function booking(
     },
     ...overrides,
   }
+}
+
+/** A booking whose practice starts `ms` from now. */
+function bookingStartingIn(
+  ms: number,
+  overrides: Partial<BookingWithPracticeResponse> = {},
+): BookingWithPracticeResponse {
+  const b = booking(overrides)
+  const scheduled_at = new Date(Date.now() + ms).toISOString()
+  return { ...b, practice: { ...b.practice, scheduled_at } }
 }
 
 let app: App | null = null
@@ -637,11 +647,14 @@ describe('PracticeLiveView', () => {
     ])(
       'cancelled, the card is %s: it says so and offers no Check-in (FE-447)',
       async (_, refused) => {
+        // Inside the check-in window: only the cancellation keeps Check-in away.
+        const own = bookingStartingIn(3_600_000)
+        bookingsState.bookings = [own]
         if (refused) refuseCard()
         else
           practicesState.selected = practice({
             status: 'cancelled',
-            scheduled_at: '2099-01-01T10:00:00Z',
+            scheduled_at: own.practice.scheduled_at,
           })
         resolveEntry.mockResolvedValue({ kind: 'cancelled' })
         mount()
@@ -1300,6 +1313,26 @@ describe('PracticeLiveView', () => {
 
         expect(buttonByText('Check-in')).toBeUndefined()
         expect(text()).not.toContain(SENT)
+      },
+    )
+
+    // The card did not load (5xx, network): the booking's copy of the start.
+    it.each([
+      { when: 'inside the window', ms: HOUR, done: false, button: true, note: false },
+      { when: 'inside the window, sent', ms: HOUR, done: true, button: false, note: true },
+      { when: 'before the window', ms: 25 * HOUR, done: false, button: false, note: false },
+      { when: 'started', ms: -60_000, done: true, button: false, note: false },
+    ])(
+      'the card failed, $when: judged by the start the booking has',
+      async ({ ms, done, button, note }) => {
+        practicesState.selectedError = 'boom'
+        bookingsState.bookings = [bookingStartingIn(ms, { has_checkin: done })]
+        mount()
+        await flush()
+
+        expect(buttonByText('Войти')).toBeDefined()
+        expect(!!buttonByText('Check-in')).toBe(button)
+        expect(text().includes(SENT)).toBe(note)
       },
     )
 

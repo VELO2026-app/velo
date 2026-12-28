@@ -33,7 +33,8 @@
       + Check-in -- the student action, user zone only; drawn inside the
         check-in window (FE-546), a sent note
         (i18n:user.screens.checkin.sentNote) in its place once done, nothing
-        once the practice has started (FE-49, product decision 2026-11-02 --
+        once the practice has started (the start is the card's, or the
+        booking's when the card did not load; FE-49, product decision 2026-11-02 --
         the same decision removed the leave control: it only ever left the
         screen, which the back control above already does)
       + the camera hint where the host app blocks the camera (Telegram iOS)
@@ -356,16 +357,6 @@ const myBooking = computed(() =>
 const alreadyCheckedIn = computed(() => !!myBooking.value?.has_checkin)
 
 /**
- * FE-49 (product decision 2026-11-02): true once the practice's start time has passed -- the
- * check-in button hides with it, the same boundary CheckinView's submit
- * fail-closes on (№444). Same predicate as PracticeDetailView.practiceStarted.
- */
-const practiceStarted = computed((): boolean => {
-  if (!practice.value) return false
-  return new Date(practice.value.scheduled_at).getTime() <= now.value
-})
-
-/**
  * FE-403: whether the practice is running now. The way here is open long
  * before the start (the dashboard's button, check-in, meeting__ links), so
  * being on this screen says nothing about the time. The window is the
@@ -376,7 +367,7 @@ const practiceStarted = computed((): boolean => {
 const isLive = computed((): boolean => {
   const p = practice.value
   if (!p || (p.status !== 'scheduled' && p.status !== 'live')) return false
-  return practiceStarted.value && !practiceHasEnded(p, now.value)
+  return new Date(p.scheduled_at).getTime() <= now.value && !practiceHasEnded(p, now.value)
 })
 
 /**
@@ -447,17 +438,15 @@ const studentActions = computed(
     entry.value?.kind !== 'host',
 )
 
-// The window the check-in button is judged by (FE-546).
-const { isInCheckinWindow } = usePracticeWindows()
+const { checkinSlot: checkinSlotAt } = usePracticeWindows()
 
-/** What stands in the check-in place: the button inside the window, the sent
- *  note once done, nothing before the window or from the start on. Without the
- *  practice's start there is nothing to judge by. */
+/** What stands in the check-in place (usePracticeWindows.checkinSlot). The
+ *  start is the card's; a card that did not load leaves the booking's copy.
+ *  With neither there is nothing to judge by. */
 const checkinSlot = computed((): 'button' | 'sent' | null => {
-  const p = practice.value
-  if (!p || !studentActions.value || practiceStarted.value) return null
-  if (alreadyCheckedIn.value) return 'sent'
-  return isInCheckinWindow(new Date(p.scheduled_at).getTime(), now.value) ? 'button' : null
+  const start = practice.value?.scheduled_at ?? myBooking.value?.practice.scheduled_at
+  if (!start || !studentActions.value) return null
+  return checkinSlotAt(new Date(start).getTime(), alreadyCheckedIn.value, now.value)
 })
 
 /** The meeting is one this build has no screen for. */
