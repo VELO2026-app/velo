@@ -4,8 +4,8 @@
 //
 // What GET /admin/taxonomy tells beside the names: how many practices and
 // masters use a direction or a style, and a direction's description, which the
-// panel edits. The data layer is mocked (@/api/taxonomy). The rest of the
-// screen is ConsoleCatalogView.test.ts.
+// panel edits as the admins' internal note (FE-541). The data layer is mocked
+// (@/api/taxonomy). The rest of the screen is ConsoleCatalogView.test.ts.
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
@@ -122,7 +122,7 @@ function control<T extends HTMLElement>(label: string): T {
   return found as T
 }
 const description = (): HTMLTextAreaElement =>
-  control<HTMLTextAreaElement>('Описание для участников')
+  control<HTMLTextAreaElement>('Внутренняя заметка для админов')
 
 async function fill(el: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
   el.value = value
