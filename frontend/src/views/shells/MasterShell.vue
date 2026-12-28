@@ -36,7 +36,7 @@ import AdminCabinetNotice from '@/components/shared/AdminCabinetNotice.vue'
 import { MASTER_TABS, type TabItem } from '@/router/tabs'
 import { useKeyboardOpen } from '@/composables/useKeyboardOpen'
 import { useMasterSchoolsEntry } from '@/composables/useMasterSchoolsEntry'
-import { useAdminInCabinet } from '@/composables/useRoleSwitch'
+import { useAdminInCabinet } from '@/composables/useAdminInCabinet'
 import { isMasterWebMenuPath } from '@/views/shells/masterWebMenu'
 
 const props = defineProps<{

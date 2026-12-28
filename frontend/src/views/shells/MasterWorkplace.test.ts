@@ -22,6 +22,7 @@ import MasterShell from '@/views/shells/MasterShell.vue'
 import { masterRoutes } from '@/router/routes/master'
 import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
+import { t } from '@/locales'
 import { masterWebWide } from '@/utils/masterWeb'
 import type { UserResponse } from '@/api/types'
 
@@ -317,6 +318,8 @@ describe('MasterWorkplace for an account in the admin role', () => {
     await mount('/master/dashboard', 'admin', ADMIN)
 
     expectNoCabinet()
+    expect(byTestId('admin-cabinet')?.textContent).toContain(t('auth.web.cabinet'))
+    expect(byTestId('admin-cabinet')?.textContent).toContain(t('roleSwitch.admin'))
     expect(byTestId('admin-cabinet-master')).not.toBeNull()
     expect(byTestId('admin-cabinet-console')).not.toBeNull()
   })
@@ -359,11 +362,92 @@ describe('MasterWorkplace for an account in the admin role', () => {
     expect(router.currentRoute.value.name).toBe('console-dashboard')
   })
 
-  it('takes an open cabinet away when the role changes elsewhere', async () => {
-    await mount('/master/dashboard', 'master', ADMIN)
+  /** A role switch whose answer the test gives when it wants to. */
+  function slowSwitch(): { answer: () => void; refuse: () => void } {
+    const reply = { answer: () => {}, refuse: () => {} }
+    vi.spyOn(useAuthStore(pinia), 'switchRole').mockImplementation(
+      () =>
+        new Promise<UserResponse>((resolve, reject) => {
+          reply.answer = () => {
+            setRole('master')
+            resolve({} as UserResponse)
+          }
+          reply.refuse = () => reject(new Error('offline'))
+        }),
+    )
+    return reply
+  }
+
+  function button(id: string): HTMLButtonElement {
+    const el = byTestId(id)
+    expect(el).toBeInstanceOf(HTMLButtonElement)
+    return el as HTMLButtonElement
+  }
+
+  // A cabinet drawn before the answer would send its requests as an admin.
+  it('holds the cabinet back until the server has changed the role', async () => {
+    await mount('/master/dashboard', 'admin', ADMIN)
+    const reply = slowSwitch()
+
+    button('admin-cabinet-master').click()
+    await flush()
+
+    expectNoCabinet()
+    expect(button('admin-cabinet-master').getAttribute('data-velo-loading')).toBe('true')
+    expect(button('admin-cabinet-console').disabled).toBe(true)
+
+    reply.answer()
+    await flush()
+
+    expect(byTestId('admin-cabinet')).toBeNull()
     expect(byTestId('master-web-sidebar')).not.toBeNull()
+  })
+
+  it('stays on the notice when the switch fails', async () => {
+    await mount('/master/dashboard', 'admin', ADMIN)
+    const reply = slowSwitch()
+
+    button('admin-cabinet-master').click()
+    await flush()
+    reply.refuse()
+    await flush()
+
+    expectNoCabinet()
+    expect(button('admin-cabinet-console').disabled).toBe(false)
+  })
+
+  it('drops the notice as soon as the role is master again', async () => {
+    await mount('/master/dashboard', 'admin', ADMIN)
+
+    setRole('master')
+    await flush()
+
+    expect(byTestId('admin-cabinet')).toBeNull()
+    expect(byTestId('master-web-sidebar')).not.toBeNull()
+  })
+
+  // A role poll must not tear down a live call or a half-filled form: the
+  // notice comes with the next screen.
+  it.each([
+    { open: '/master/practice-live/p1', next: '/master/dashboard' },
+    { open: '/master/groups/g1', next: '/master/dashboard' },
+  ])('keeps $open when the role changes elsewhere', async ({ open, next }) => {
+    await mount(open, 'master', ADMIN)
+    const input = root?.querySelector<HTMLInputElement>('.stub-child input')
+    if (!input) throw new Error('no field on the screen')
+    input.value = 'not saved yet'
 
     setRole('admin')
+    await flush()
+    // The same screen with another query, as a tab of it, is not a new one.
+    await router.push({ path: open, query: { tab: 'other' } })
+    await flush()
+
+    expect(byTestId('admin-cabinet')).toBeNull()
+    expect(root?.querySelector('.stub-child input')).toBe(input)
+    expect(input.value).toBe('not saved yet')
+
+    await router.push(next)
     await flush()
 
     expectNoCabinet()

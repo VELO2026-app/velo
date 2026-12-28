@@ -6,16 +6,19 @@
   screens could show nothing but refusals. Two ways on, each a press, never by
   itself (the role is the account's, Telegram included): the master role, for an
   account with a verified master profile of its own, and the console.
+
+  Why it stands here: named after the place, with the account's mode under it
+  (existing copy, no sentence of its own).
 -->
 
 <template>
   <div class="admin-cabinet velo-kbd-scroll" data-testid="admin-cabinet">
-    <VEmptyState :title="t('roleSwitch.admin')">
+    <VEmptyState :title="t('auth.web.cabinet')" :description="t('roleSwitch.admin')">
       <template #icon><IconUserMode :size="48" /></template>
       <template #action>
         <div class="admin-cabinet__actions">
           <VButton
-            v-if="hasMasterProfile"
+            v-if="hasMasterRole"
             variant="primary"
             :loading="switching"
             data-testid="admin-cabinet-master"
@@ -38,18 +41,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import { IconUserMode } from '@/components/icons'
 import { VButton, VEmptyState } from '@/components/ui'
+import { useHasMasterRole } from '@/composables/useHasMasterRole'
 import { useRoleSwitch } from '@/composables/useRoleSwitch'
 import { t } from '@/locales'
-import { useAuthStore } from '@/stores/auth'
 
-const authStore = useAuthStore()
-// The same test as the admin on a phone (PhoneActions.vue), not `allowedRoles`:
-// for an admin that lists «master» with or without a profile. A sign-in answers
-// without master_application; the button shows once GET /users/me lands.
-const hasMasterProfile = computed(() => authStore.masterApplication?.status === 'verified')
+const hasMasterRole = useHasMasterRole()
 const { switching, switchTo } = useRoleSwitch()
 </script>
 
