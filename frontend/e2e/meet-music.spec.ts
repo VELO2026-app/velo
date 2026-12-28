@@ -6,6 +6,7 @@
  */
 import type { Page } from '@playwright/test'
 import { expect, test } from './support/test'
+import type { CrashAllowance } from './support/allowance'
 import { mockApi } from './support/api'
 import { makePractice, makeUser, mockSignedIn, seedSession } from './support/fixtures'
 import { fakeMeetLibrary } from './support/meet-library'
@@ -101,9 +102,19 @@ async function openStage(page: Page, kind: 'host' | 'personal') {
   await expect(page.locator('[data-testid="meet-call"][data-phase="inCall"]')).toBeVisible()
 }
 
+/** A CI runner has no sound card: Chromium says so in the console and plays on
+ *  into nothing. The scenarios listen to the track, not to the speakers. */
+const NO_SOUND_CARD: CrashAllowance = {
+  reason: 'the machine of the run may have no audio device',
+  browsers: ['chromium'],
+  console: [/The AudioContext encountered an error from the audio device/],
+}
+
 test('a file: silent until the press, goes on with the microphone off, one press stops it', async ({
   page,
+  crashes,
 }) => {
+  crashes.allow(NO_SOUND_CARD)
   await openStage(page, 'host')
   await page.getByTestId('meet-music').click()
   await page.locator('input[type="file"]').setInputFiles(song(20))
@@ -133,7 +144,11 @@ test('a file: silent until the press, goes on with the microphone off, one press
   await expect.poll(said).toBe('velo_voice=on')
 })
 
-test('the file is over: the music ends by itself; a broken file is told of', async ({ page }) => {
+test('the file is over: the music ends by itself; a broken file is told of', async ({
+  page,
+  crashes,
+}) => {
+  crashes.allow(NO_SOUND_CARD)
   await openStage(page, 'host')
   await page.getByTestId('meet-music').click()
   await page.locator('input[type="file"]').setInputFiles(song(1))
