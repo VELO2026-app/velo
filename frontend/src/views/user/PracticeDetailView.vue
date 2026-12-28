@@ -26,6 +26,8 @@
                                  (i18n:user.screens.practiceDetail.cta.bookFree)
     - Booked + in check-in window  -> check-in
                                  (i18n:user.screens.practiceDetail.checkinCta)
+    - Booked + check-in sent, not started -> the sent note in its place
+                                 (i18n:user.screens.checkin.sentNote)
     - Booked + in feedback window  -> leave feedback
                                  (i18n:user.screens.practiceDetail.feedbackCta)
     - Booked + outside any window  -> the booked status
@@ -267,6 +269,10 @@
         </VBadge>
       </template>
 
+      <!-- FE-546: once sent, the check-in button's place says so. Above the
+           ladder below, not between its rungs: a v-if there would cut it. -->
+      <CheckinSentNote v-if="checkinSent" />
+
       <!-- F9.1: Check-in button (confirmed booking in check-in window) -->
       <VButton
         v-if="booked && inCheckinWindow"
@@ -466,6 +472,7 @@ import MasterCard from '@/components/shared/MasterCard.vue'
 import WriteToMasterButton from '@/components/shared/WriteToMasterButton.vue'
 import PracticePackages from '@/views/user/packages/PracticePackages.vue'
 import Banner from '@/components/shared/Banner.vue'
+import CheckinSentNote from '@/components/shared/CheckinSentNote.vue'
 import { formatDate, formatDuration, formatMoney, formatParticipants, isFull } from '@/utils/format'
 import { IconCheck, IconClose, IconWarning, IconPen } from '@/components/icons'
 import { DIFFICULTY_DOTS, DIFFICULTY_LABEL } from '@/utils/displayHelpers'
@@ -791,6 +798,12 @@ const inCheckinWindow = computed((): boolean => {
   if (myBooking.value.has_checkin) return false
   const scheduledMs = new Date(practice.value.scheduled_at).getTime()
   return isInCheckinWindow(scheduledMs, now.value)
+})
+
+/** The booking has its check-in and the practice has not started (FE-546). */
+const checkinSent = computed((): boolean => {
+  const b = myAnyBooking.value
+  return !!b && b.status === 'confirmed' && b.has_checkin && !practiceStarted.value
 })
 
 /**

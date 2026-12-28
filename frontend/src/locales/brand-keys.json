@@ -234,6 +234,7 @@
     "errors.practice_slot_taken",
     "errors.series_slot_taken",
     "errors.taxonomy_label_taken",
-    "errors.taxonomy_label_separator"
+    "errors.taxonomy_label_separator",
+    "user.screens.checkin.sentNote"
   ]
 }

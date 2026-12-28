@@ -29,18 +29,16 @@
 // practice, and only from the practice the route names.
 //
 // VEmptyState is used for three T-35 states (host / cancelled / resolve-404),
-// not as a general loading/error ladder. FE-49 (product decision
-// 2026-11-02): Check-in is HIDDEN once the booking has one or the practice
-// has started (the locked "checked-in" plate is gone with the button), and
-// the leave button is deleted entirely -- no state renders it; the student
-// action still never shows for the practice's own master or in the master
-// zone.
+// not as a general loading/error ladder. FE-546: the Check-in button is drawn
+// inside the check-in window only; once the booking has its check-in, the sent
+// note stands in its place; neither once the practice has started (FE-49,
+// product decision 2026-11-02, which also deleted the leave button -- no state
+// renders it). The student action never shows for the practice's own master or
+// in the master zone.
 //
-// Because both stores are mocked getters (not reactive refs), state must be
-// set BEFORE mount() -- mutating bookingsState/practicesState mid-test does
-// NOT trigger a recompute (same caveat as PracticeDetailView.test.ts:60-97;
-// the getters read a plain closure variable, so Vue's reactivity system has
-// nothing to track). Every test sets its fixture, then mounts once.
+// Both doubles read reactive state (bookingsState, practicesState), so a test
+// may change it on a mounted screen, the way a retry does. Most tests set the
+// fixture first and mount once.
 //
 // T-35 SUPERSEDES TWO THINGS THIS FILE USED TO COVER, and the report says so
 // rather than letting the coverage look silently dropped:
@@ -82,6 +80,9 @@ import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, reactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
+import { PiniaColada } from '@pinia/colada'
+import { coladaOptions } from '@/composables/queries/setup'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import PracticeLiveView from '@/views/user/PracticeLiveView.vue'
 import type { ClosedPractice } from '@/utils/closedPractice'
 import type {
@@ -94,6 +95,13 @@ import { ApiResponseError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useCallOutageStore } from '@/stores/callOutage'
 import { SKIN_BRAND } from 'virtual:skin-brand'
+
+// FE-436: the instance's settings never answer unless a test makes them, so
+// the start values hold.
+const settingsAnswer = vi.hoisted(() => ({
+  get: (): Promise<unknown> => new Promise(() => {}),
+}))
+vi.mock('@/api/settings', () => ({ getAppSettings: () => settingsAnswer.get() }))
 
 const push = vi.fn()
 const back = vi.fn()
@@ -181,17 +189,17 @@ vi.mock('@/platform', () => ({
 }))
 
 // -- practices store (dependency) --
-const practicesState: {
+const practicesState = reactive<{
   selected: PracticeResponse | null
   selectedError: string | null
   selectedGone: boolean
   selectedClosed: ClosedPractice | null
-} = {
+}>({
   selected: null,
   selectedError: null,
   selectedGone: false,
   selectedClosed: null,
-}
+})
 /** The card is refused, as the store keeps it; `closed` -- the server says whose it is. */
 function refuseCard(closed: ClosedPractice | null = null): void {
   practicesState.selectedError = 'refused'
@@ -227,8 +235,9 @@ vi.mock('@/stores/practices', () => ({
 const bookingsState = reactive<{ bookings: BookingWithPracticeResponse[] }>({ bookings: [] })
 const useMyBookings = vi.fn()
 // The next page of the list: a test sets the two to put a booking beyond the first page.
-const bookingPages = reactive({ hasMore: false })
+const bookingPages = reactive({ hasMore: false, pending: false })
 const loadMoreBookings = vi.fn()
+const refetchBookings = vi.fn()
 const joinBooking = vi.fn()
 vi.mock('@/composables/queries/bookings', async () => {
   const { computed } = await import('vue')
@@ -237,9 +246,10 @@ vi.mock('@/composables/queries/bookings', async () => {
       useMyBookings()
       return {
         bookings: computed(() => bookingsState.bookings),
-        settled: computed(() => true),
+        settled: computed(() => !bookingPages.pending),
         hasMore: computed(() => bookingPages.hasMore),
         loadMore: loadMoreBookings,
+        refetch: refetchBookings,
       }
     },
     useJoinBooking: () => ({ mutateAsync: joinBooking }),
@@ -320,6 +330,16 @@ function booking(
   }
 }
 
+/** A booking whose practice starts `ms` from now. */
+function bookingStartingIn(
+  ms: number,
+  overrides: Partial<BookingWithPracticeResponse> = {},
+): BookingWithPracticeResponse {
+  const b = booking(overrides)
+  const scheduled_at = new Date(Date.now() + ms).toISOString()
+  return { ...b, practice: { ...b.practice, scheduled_at } }
+}
+
 let app: App | null = null
 let host: HTMLElement | null = null
 let pinia: Pinia
@@ -332,7 +352,7 @@ function mount(): HTMLElement {
   host = document.createElement('div')
   document.body.appendChild(host)
   app = createApp(PracticeLiveView).use(createTestI18n())
-  app.use(pinia)
+  app.use(pinia).use(PiniaColada, coladaOptions)
   app.mount(host)
   return host
 }
@@ -375,6 +395,7 @@ function buttonByText(label: string): HTMLButtonElement | undefined {
 }
 
 beforeEach(() => {
+  settingsAnswer.get = () => new Promise(() => {})
   pinia = createPinia()
   setActivePinia(pinia)
 
@@ -384,7 +405,9 @@ beforeEach(() => {
   practicesState.selectedClosed = null
   bookingsState.bookings = []
   bookingPages.hasMore = false
+  bookingPages.pending = false
   loadMoreBookings.mockReset()
+  refetchBookings.mockReset()
   fetchPractice.mockReset()
   useMyBookings.mockReset()
   joinBooking.mockReset()
@@ -626,11 +649,14 @@ describe('PracticeLiveView', () => {
     ])(
       'cancelled, the card is %s: it says so and offers no Check-in (FE-447)',
       async (_, refused) => {
+        // Inside the check-in window: only the cancellation keeps Check-in away.
+        const own = bookingStartingIn(3_600_000)
+        bookingsState.bookings = [own]
         if (refused) refuseCard()
         else
           practicesState.selected = practice({
             status: 'cancelled',
-            scheduled_at: '2099-01-01T10:00:00Z',
+            scheduled_at: own.practice.scheduled_at,
           })
         resolveEntry.mockResolvedValue({ kind: 'cancelled' })
         mount()
@@ -1191,48 +1217,331 @@ describe('PracticeLiveView', () => {
       expect(toastError).toHaveBeenCalledWith('Не удалось войти в практику')
     })
 
-    it('the master zone requests no further pages', async () => {
-      routeState.name = 'master-practice-live'
-      practicesState.selected = practice()
-      resolveEntry.mockResolvedValue(HOST)
+    // FE-546: with no card the booking alone says when the practice starts, so
+    // it is looked for under every answer a booked person gets.
+    it.each([
+      { card: 'failed', kind: 'personal' },
+      { card: 'failed', kind: 'pending' },
+      { card: 'failed', kind: 'failed' },
+      { card: 'failed', kind: 'unavailable' },
+      { card: 'failed', kind: 'none' },
+      { card: 'refused', kind: 'unavailable' },
+    ])(
+      'the card $card, $kind: the further page brings the start and Check-in',
+      async ({ card, kind }) => {
+        if (card === 'refused') refuseCard()
+        else practicesState.selectedError = 'boom'
+        bookingsState.bookings = [booking({ id: 'b_other', practice_id: 'p_other' })]
+        bookingPages.hasMore = true
+        loadMoreBookings.mockImplementation(() => {
+          bookingsState.bookings = [...bookingsState.bookings, bookingStartingIn(3_600_000)]
+          return Promise.resolve()
+        })
+        resolveEntry.mockResolvedValue({ ...PERSONAL, kind })
+        mount()
+        await flush()
+
+        expect(buttonByText('Check-in')).toBeDefined()
+      },
+    )
+
+    it.each([
+      { when: 'the card failed, a guest', card: 'failed', kind: 'guest' },
+      { when: 'the card failed, cancelled', card: 'failed', kind: 'cancelled' },
+      { when: 'the card refused, a stranger', card: 'refused', kind: 'pending' },
+      { when: 'the card loaded, not booked', card: 'loaded', kind: 'pending' },
+      { when: 'the card not answered yet', card: 'none', kind: 'unavailable' },
+    ])('$when: no further page is read for a start', async ({ card, kind }) => {
+      if (card === 'failed') practicesState.selectedError = 'boom'
+      if (card === 'refused') refuseCard()
+      if (card === 'loaded') practicesState.selected = practice()
       bookingPages.hasMore = true
+      resolveEntry.mockResolvedValue({ kind })
       mount()
       await flush()
 
       expect(loadMoreBookings).not.toHaveBeenCalled()
     })
+
+    it.each([
+      { zone: 'master-practice-live', reads: 0 },
+      { zone: 'practice-live', reads: 1 },
+    ])('a card saying «booked» reads on for the student only: $zone', async ({ zone, reads }) => {
+      routeState.name = zone
+      practicesState.selected = practice({ is_booked: true })
+      resolveEntry.mockResolvedValue({ kind: 'pending' })
+      bookingPages.hasMore = true
+      loadMoreBookings.mockImplementation(() => {
+        bookingPages.hasMore = false
+        return Promise.resolve()
+      })
+      mount()
+      await flush()
+
+      expect(loadMoreBookings).toHaveBeenCalledTimes(reads)
+    })
   })
 
-  describe('check-in (FE-49: hidden, not locked)', () => {
-    it('before the practice and not yet checked in: the button is there and navigates to the check-in route', () => {
-      practicesState.selected = practice({ scheduled_at: '2100-01-01T10:00:00Z' })
+  describe('check-in (FE-49: hidden, not locked; FE-546: inside the window only)', () => {
+    const NOW = new Date('2026-07-20T12:00:00Z')
+    const HOUR = 3_600_000
+    const SENT = 'user.screens.checkin.sentNote'
+    /** The practice starts `ms` from now. */
+    function startsIn(ms: number): void {
+      practicesState.selected = practice({
+        status: 'scheduled',
+        scheduled_at: new Date(NOW.getTime() + ms).toISOString(),
+      })
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.setSystemTime(NOW)
+    })
+
+    it('more than 24 hours ahead: neither the button nor the note', async () => {
+      startsIn(24 * HOUR + 60_000)
       bookingsState.bookings = [booking({ has_checkin: false })]
       mount()
+      await flush()
 
-      checkinBtn()?.click()
+      expect(buttonByText('Войти')).toBeDefined()
+      expect(buttonByText('Check-in')).toBeUndefined()
+      expect(text()).not.toContain(SENT)
+    })
+
+    it('24 hours ahead: the button is there, enabled, and navigates to the check-in route', async () => {
+      startsIn(24 * HOUR)
+      bookingsState.bookings = [booking({ has_checkin: false })]
+      mount()
+      await flush()
+
+      expect(buttonByText('Check-in')?.disabled).toBe(false)
+      buttonByText('Check-in')?.click()
 
       expect(push).toHaveBeenCalledWith({ name: 'user-checkin', params: { practiceId: 'p1' } })
     })
 
-    it('already checked in: NO button (the "Check-in сделан" lock went with FE-49)', () => {
-      practicesState.selected = practice({ scheduled_at: '2100-01-01T10:00:00Z' })
+    it('already checked in: the sent note stands in the button place', async () => {
+      startsIn(HOUR)
       bookingsState.bookings = [booking({ has_checkin: true })]
       mount()
+      await flush()
 
-      expect(checkinBtn()).toBeNull()
+      expect(buttonByText('Check-in')).toBeUndefined()
+      expect(text()).toContain(SENT)
     })
 
-    it('the practice has started: NO button, checked in or not', () => {
-      practicesState.selected = practice({ scheduled_at: '2020-01-01T10:00:00Z' })
+    it('the button appears on the open screen once the window opens', async () => {
+      startsIn(24 * HOUR + 30_000)
       bookingsState.bookings = [booking({ has_checkin: false })]
       mount()
-      expect(checkinBtn()).toBeNull()
+      await flush()
+      expect(buttonByText('Check-in')).toBeUndefined()
+
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(buttonByText('Check-in')).toBeDefined()
+    })
+
+    it('judges by the window the instance sets', async () => {
+      settingsAnswer.get = () => Promise.resolve({ ...APP_SETTINGS_START, checkin_window_hours: 2 })
+      startsIn(5 * HOUR)
+      bookingsState.bookings = [booking({ has_checkin: false })]
+      mount()
+
+      await vi.waitFor(() => expect(buttonByText('Check-in')).toBeUndefined())
+    })
+
+    it.each([
+      { zone: 'master-practice-live', answer: PERSONAL },
+      { zone: 'practice-live', answer: HOST },
+    ])(
+      'the check-in place is a student one: empty in $zone for a $answer.kind entry',
+      async ({ zone, answer }) => {
+        routeState.name = zone
+        startsIn(HOUR)
+        bookingsState.bookings = [booking({ has_checkin: true })]
+        resolveEntry.mockResolvedValue(answer)
+        mount()
+        await flush()
+
+        expect(buttonByText('Check-in')).toBeUndefined()
+        expect(text()).not.toContain(SENT)
+      },
+    )
+
+    // The card did not load (5xx, network): the booking's copy of the start.
+    it.each([
+      { when: 'inside the window', ms: HOUR, done: false, button: true, note: false },
+      { when: 'inside the window, sent', ms: HOUR, done: true, button: false, note: true },
+      { when: 'before the window', ms: 25 * HOUR, done: false, button: false, note: false },
+      { when: 'started', ms: -60_000, done: true, button: false, note: false },
+    ])(
+      'the card failed, $when: judged by the start the booking has',
+      async ({ ms, done, button, note }) => {
+        practicesState.selectedError = 'boom'
+        bookingsState.bookings = [bookingStartingIn(ms, { has_checkin: done })]
+        mount()
+        await flush()
+
+        expect(buttonByText('Войти')).toBeDefined()
+        expect(!!buttonByText('Check-in')).toBe(button)
+        expect(text().includes(SENT)).toBe(note)
+      },
+    )
+
+    it('the practice has started: neither, checked in or not', async () => {
+      startsIn(-60_000)
+      bookingsState.bookings = [booking({ has_checkin: false })]
+      mount()
+      await flush()
+      expect(buttonByText('Check-in')).toBeUndefined()
       app?.unmount()
       host?.remove()
 
       bookingsState.bookings = [booking({ has_checkin: true })]
       mount()
-      expect(checkinBtn()).toBeNull()
+      await flush()
+      expect(buttonByText('Check-in')).toBeUndefined()
+      expect(text()).not.toContain(SENT)
+    })
+  })
+
+  // Neither the card nor a booking gave the start: the Check-in place offers to
+  // read them again, and never the button itself.
+  describe('the start is unknown (FE-546)', () => {
+    const own = (): BookingWithPracticeResponse => bookingStartingIn(3_600_000)
+    const ownCard = (): PracticeResponse =>
+      practice({ scheduled_at: new Date(Date.now() + 3_600_000).toISOString() })
+    /** The card as the store keeps it: a new read clears the error, then fails. */
+    function cardKeepsFailing(): void {
+      practicesState.selectedError = 'boom'
+      fetchPractice.mockImplementation(async () => {
+        practicesState.selectedError = null
+        await Promise.resolve()
+        practicesState.selectedError = 'boom'
+      })
+    }
+    const reread = (): HTMLButtonElement | null =>
+      host?.querySelector<HTMLButtonElement>('[data-testid="live-reread"]') ?? null
+
+    it.each([
+      { entryFails: true, back: 'the card' },
+      { entryFails: true, back: 'the bookings' },
+      { entryFails: false, back: 'the card' },
+      { entryFails: false, back: 'the bookings' },
+    ])(
+      'the entry failed too: $entryFails; a retry brings $back and Check-in',
+      async ({ entryFails, back }) => {
+        cardKeepsFailing()
+        if (entryFails) {
+          resolveEntry.mockRejectedValueOnce(new ApiResponseError(503, 'down', 'server_error'))
+        }
+        mount()
+        await flush()
+        expect(buttonByText('Check-in')).toBeUndefined()
+        expect(reread() === null).toBe(entryFails)
+
+        if (back === 'the card') {
+          fetchPractice.mockImplementation(async () => {
+            practicesState.selectedError = null
+            practicesState.selected = ownCard()
+          })
+        } else {
+          refetchBookings.mockImplementation(async () => {
+            bookingsState.bookings = [own()]
+          })
+        }
+        buttonByText('Повторить')?.click()
+        await flush()
+
+        expect(buttonByText('Check-in')).toBeDefined()
+        expect(reread()).toBeNull()
+      },
+    )
+
+    it('a next page that failed is read again by the retry, the entry changed or not', async () => {
+      vi.useFakeTimers()
+      cardKeepsFailing()
+      bookingsState.bookings = [booking({ id: 'b_other', practice_id: 'p_other' })]
+      bookingPages.hasMore = true
+      loadMoreBookings.mockRejectedValueOnce(new TypeError('offline'))
+      loadMoreBookings.mockImplementation(() => {
+        bookingsState.bookings = [...bookingsState.bookings, own()]
+        return Promise.resolve()
+      })
+      resolveEntry.mockResolvedValueOnce({ kind: 'pending', meeting_fallback: true })
+      resolveEntry.mockResolvedValue(PERSONAL)
+      mount()
+      await flush()
+      // The registration poll brings 'personal'; the stopped search stays so.
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(buttonByText('Check-in')).toBeUndefined()
+      expect(loadMoreBookings).toHaveBeenCalledTimes(1)
+
+      reread()?.click()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(loadMoreBookings).toHaveBeenCalledTimes(2)
+      expect(buttonByText('Check-in')).toBeDefined()
+    })
+
+    it('the retry is held while it reads', async () => {
+      cardKeepsFailing()
+      mount()
+      await flush()
+      // The store clears the card's error as a new read starts.
+      fetchPractice.mockImplementation(() => {
+        practicesState.selectedError = null
+        return new Promise(() => {})
+      })
+
+      reread()?.click()
+      await flush()
+
+      expect(reread()?.disabled).toBe(true)
+      expect(reread()?.classList.contains('v-btn--loading')).toBe(true)
+    })
+
+    it('a retry that fails again is free, and the next press brings Check-in', async () => {
+      cardKeepsFailing()
+      mount()
+      await flush()
+
+      reread()?.click()
+      await flush()
+
+      await vi.waitFor(() => expect(reread()?.disabled).toBe(false))
+      expect(reread()?.classList.contains('v-btn--loading')).toBe(false)
+      expect(fetchPractice).toHaveBeenCalledTimes(2)
+
+      fetchPractice.mockImplementation(async () => {
+        practicesState.selectedError = null
+        practicesState.selected = ownCard()
+      })
+      reread()?.click()
+      await flush()
+
+      expect(buttonByText('Check-in')).toBeDefined()
+    })
+
+    it.each([
+      { when: 'the card has not answered', card: null, kind: 'personal', list: 'read' },
+      { when: 'the list has not answered', card: 'boom', kind: 'personal', list: 'pending' },
+      { when: 'a further page is on its way', card: 'boom', kind: 'personal', list: 'paging' },
+      { when: 'the viewer is a guest', card: 'boom', kind: 'guest', list: 'read' },
+    ])('$when: no retry in the Check-in place', async ({ card, kind, list }) => {
+      practicesState.selectedError = card
+      bookingPages.pending = list === 'pending'
+      bookingPages.hasMore = list === 'paging'
+      loadMoreBookings.mockReturnValue(new Promise(() => {}))
+      resolveEntry.mockResolvedValue({ ...PERSONAL, kind })
+      mount()
+      await flush()
+
+      expect(reread()).toBeNull()
+      expect(buttonByText('Check-in')).toBeUndefined()
     })
   })
 

@@ -143,7 +143,9 @@ export const usePracticesStore = defineStore('practices', () => {
         selected.value = result
       }
     } catch (e) {
-      if (_currentFetchId === id && (!known || isGoneError(e))) {
+      // Asked of `selected` now, not of `known`: another read of the same
+      // practice may have brought the card while this one was on its way.
+      if (_currentFetchId === id && (selected.value?.id !== id || isGoneError(e))) {
         selectedError.value = extractApiError(e, t('storeErrors.practices.selected'))
         selectedGone.value = isGoneError(e)
         selectedClosed.value = closedPracticeOf(e)

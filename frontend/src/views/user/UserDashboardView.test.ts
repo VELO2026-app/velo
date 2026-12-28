@@ -789,8 +789,14 @@ describe('UserDashboardView', () => {
       // (live badge, i18n:user.screens.userDashboard.liveBadge) -> NO
       // Check-in button at all -- hidden, not disabled.
       expect(actionIn(at(blocks, 0), 'Check-in')).toBeUndefined()
-      // blocks[1] is UP_SOON: has_checkin true -> NO Check-in either.
+      // blocks[1] is UP_SOON: has_checkin true -> NO Check-in either, the
+      // sent note stands in its place (FE-546; the words live in the brand
+      // packages, with no package the key shows).
       expect(actionIn(at(blocks, 1), 'Check-in')).toBeUndefined()
+      expect(
+        norm(at(blocks, 1).querySelector('.dashboard__practice-actions')?.textContent),
+      ).toContain('user.screens.checkin.sentNote')
+      expect(at(blocks, 0).textContent).not.toContain('user.screens.checkin.sentNote')
 
       // Grid rebuild: the call is now each row's ONLY child -> one button, no
       // empty twin column (the :only-child rule spans it; DOM-wise the row
@@ -836,6 +842,49 @@ describe('UserDashboardView', () => {
         name: 'user-checkin',
         params: { practiceId: 'pr_up_fresh' },
       })
+    })
+
+    it('[FE-546] Check-in: more than 24 hours ahead there is neither button nor note -- the call spans the row', async () => {
+      vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([UP_CHECKIN_OUT])
+      mount()
+      await flush()
+
+      const actions = must(
+        at(nearestBlocks(), 0).querySelector('.dashboard__practice-actions'),
+        'the actions row',
+      )
+      expect(actions.children.length).toBe(1)
+      expect(actionIn(at(nearestBlocks(), 0), 'Check-in')).toBeUndefined()
+      expect(text()).not.toContain('user.screens.checkin.sentNote')
+    })
+
+    it('[FE-546] Check-in: a live session keeps no sent note', async () => {
+      vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([
+        { ...UP_LIVE, has_checkin: true },
+      ])
+      mount()
+      await flush()
+
+      expect(at(nearestBlocks(), 0).textContent).not.toContain('user.screens.checkin.sentNote')
+      expect(actionIn(at(nearestBlocks(), 0), 'Войти')).toBeDefined()
+    })
+
+    it('[FE-546] Check-in: appears on the open screen once the window opens', async () => {
+      // 30 seconds short of the window at mount.
+      const edge = booking(
+        'up_edge',
+        { status: 'confirmed' },
+        { title: 'На пороге', scheduled_at: '2026-07-21T12:00:30Z', duration_minutes: 60 },
+      )
+      vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([edge])
+      mount()
+      await flush()
+      expect(actionIn(at(nearestBlocks(), 0), 'Check-in')).toBeUndefined()
+
+      await vi.advanceTimersByTimeAsync(60_000)
+      await flush()
+
+      expect(actionIn(at(nearestBlocks(), 0), 'Check-in')?.disabled).toBe(false)
     })
 
     it('card click: routes by BACKEND status (practice-live), not the client-time badge', async () => {

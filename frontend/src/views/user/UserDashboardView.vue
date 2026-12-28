@@ -10,8 +10,9 @@
     - Nearest practices (i18n:user.screens.userDashboard.sections.upcoming)
                               -- live-aware list: the active session (if any) pinned
                               first, then up to 2 soonest upcoming (max 3), each
-                              with the way into its call; Check-in hides while the session is
-                              live or already checked in (FE-47)
+                              with the way into its call; Check-in appears once the check-in
+                              window opens (FE-546) and hides while the session is live
+                              (FE-47); once sent, a note stands in its place
     - Your progress (i18n:user.screens.userDashboard.progress.title)
                               -- attended count + hours, from GET /bookings/me/stats
 
@@ -186,22 +187,22 @@
               <p v-else class="dashboard__online-unavailable">
                 {{ t('common.onlineUnavailable') }}
               </p>
-              <!-- [FE-47] Check-in is NOT RENDERED (not disabled) when the
-                   session is already live (the live badge,
-                   i18n:user.screens.userDashboard.liveBadge) or the booking
-                   already
-                   has a check-in -- a disabled button reads as broken here.
-                   When it drops out, the call becomes the row's only child and
-                   spans it (see :only-child in the styles) -- no empty column.
-                   The call's own rules are untouched. -->
+              <!-- [FE-47] Check-in is NOT RENDERED (not disabled) before the
+                   check-in window (FE-546) and while the session is live (the
+                   live badge, i18n:user.screens.userDashboard.liveBadge) -- a
+                   disabled button reads as broken here. When nothing stands in
+                   its place, the call becomes the row's only child and spans it
+                   (see :only-child in the styles) -- no empty column. The call's
+                   own rules are untouched. -->
               <VButton
-                v-if="!isLive(b) && !b.has_checkin"
+                v-if="checkinSlot(b) === 'button'"
                 variant="primary"
                 block
                 @click="goToCheckin(b.practice_id)"
               >
                 Check-in
               </VButton>
+              <CheckinSentNote v-else-if="checkinSlot(b) === 'sent'" />
             </div>
             <!-- A4 V2 (PROMPT №572): honest permanent-failure state, distinct
                  from "still preparing" -- see PracticeLiveView's identical
@@ -311,9 +312,10 @@ import { useRememberedCount } from '@/composables/useRememberedCount'
 import { IconClock, IconCheck, IconBellPlain, IconMeditation } from '@/components/icons'
 import PracticeListCard from '@/components/shared/PracticeListCard.vue'
 import Banner from '@/components/shared/Banner.vue'
+import CheckinSentNote from '@/components/shared/CheckinSentNote.vue'
 import { formatCardDateTime, formatDuration } from '@/utils/format'
 import { usePracticeWindows } from '@/composables/usePracticeWindows'
-import { isLiveNow, isFree } from '@/utils/bookingStatus'
+import { isLiveNow, isFree, practiceStartMs } from '@/utils/bookingStatus'
 import { selectNearestBookings, selectActionableBookings } from '@/utils/nearestBookings'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { bookingEntryState, meetingMoved } from '@/utils/entryState'
@@ -321,7 +323,7 @@ import type { BookingWithPracticeResponse } from '@/api/types'
 
 const router = useRouter()
 // The check-in window the banner and the cards are judged by.
-const { isInCheckinWindow } = usePracticeWindows()
+const { isInCheckinWindow, checkinSlot: checkinSlotAt } = usePracticeWindows()
 
 const bookingsStore = useBookingsStore()
 const toast = useToast()
@@ -460,14 +462,16 @@ const checkinAlertTime = computed((): string => {
  *
  * Per-card (TASK-2): the free badge (i18n:common.free) and the paid badge
  * (i18n:user.screens.userDashboard.paidBadge) use the shared isFree() directly in
- * the template, and -- [FE-47] -- the Check-in button is NOT rendered at all
- * while the session is live or the booking's own has_checkin is true (it used
- * to merely disable on has_checkin; a dead disabled button reads as broken,
- * and the lone way into the call now spans the action row instead of leaving an empty
- * column). The rules of the call are unchanged.
+ * the template. The rules of the call are unchanged.
  */
 function isLive(b: BookingWithPracticeResponse): boolean {
   return isLiveNow(b, now.value)
+}
+
+/** What stands in a card's Check-in place (usePracticeWindows.checkinSlot). A
+ *  disabled button is never drawn (FE-47). */
+function checkinSlot(b: BookingWithPracticeResponse): 'button' | 'sent' | null {
+  return checkinSlotAt(practiceStartMs(b), b.has_checkin, now.value)
 }
 
 /**
@@ -770,9 +774,9 @@ onUnmounted(pause)
   margin-top: var(--velo-gap-10);
 }
 
-/* [FE-47] Check-in unmounts while the session is live or already checked
-   in -- the call then becomes the only child and must take the WHOLE row, not
-   hug one column next to an empty twin. */
+/* [FE-47] Check-in unmounts before its window (FE-546) and while the session
+   is live -- the call then becomes the only child and must take the WHOLE row,
+   not hug one column next to an empty twin. */
 .dashboard__practice-actions > :only-child {
   grid-column: 1 / -1;
 }
