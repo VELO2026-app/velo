@@ -933,7 +933,7 @@
       "viewOnly": "View only",
       "practicesCount": "{n} practice | {n} practices",
       "extras": {
-        "description": "Description for participants",
+        "description": "Internal note for admins",
         "practices": "Practices",
         "masters": "Masters"
       },

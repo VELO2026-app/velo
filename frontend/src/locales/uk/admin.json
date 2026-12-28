@@ -933,7 +933,7 @@
       "viewOnly": "Лише перегляд",
       "practicesCount": "{n} практика | {n} практики | {n} практик",
       "extras": {
-        "description": "Опис для учасників",
+        "description": "Внутрішня нотатка для адмінів",
         "practices": "Практик",
         "masters": "Майстрів"
       },
