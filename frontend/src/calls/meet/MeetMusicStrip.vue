@@ -53,10 +53,11 @@ const loudness = computed(() =>
 )
 
 const words = computed(() => {
-  const { on, playing } = props.music
-  if (on.value && !props.heard) return t('user.screens.meetCall.music.notHeard')
-  const trouble = musicTrouble(props.music)
-  if (trouble) return trouble
+  const { on, playing, silent } = props.music
+  // Why it stopped; while it is on, a problem is of another source, refused in the sheet.
+  if (!on.value) return musicTrouble(props.music)
+  if (!props.heard) return t('user.screens.meetCall.music.notHeard')
+  if (silent.value) return t('user.screens.meetCall.music.silent')
   if (!playing.value) return t('user.screens.meetCall.music.paused')
   return t('user.screens.meetCall.music.forAll')
 })

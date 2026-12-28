@@ -251,16 +251,18 @@ const call = useMeetCall({
   isHost: props.isHost,
   name: () => props.selfName,
   tracks: () => music.tracks(media.tracks()),
-  // The conference hears the music too; the ring is about the voice.
-  ownLevel: () => (music.on.value ? media.level.value : null),
+  // The ring is about the voice, and the conference does not measure the mix.
+  ownLevel: () => (music.mixed.value ? media.level.value : null),
 })
 const phase = call.phase
 
-/** Paused, the music leaves the track to the voice. */
+/** Told before the mix goes in and after it is out. A pause leaves the track to
+ *  the voice; one made in the tab itself is known only by its silence. */
 const voice = computed((): MeetVoice => {
-  if (!music.on.value) return 'on'
+  if (!music.mixed.value) return 'on'
   if (!media.mic.on.value) return 'off'
-  return music.playing.value ? 'mixed' : 'on'
+  const quiet = music.on.value && (!music.playing.value || music.silent.value)
+  return quiet ? 'on' : 'mixed'
 })
 watch(voice, (now) => call.setVoice(now))
 watch(media.speakerId, (id) => music.route(id))

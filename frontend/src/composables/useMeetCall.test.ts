@@ -10,7 +10,7 @@
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope, type EffectScope } from 'vue'
+import { effectScope, ref, type EffectScope } from 'vue'
 import { ApiResponseError } from '@/api/client'
 import type { MeetPerson, MeetSessionEvents } from '@/platform/meet-call'
 import { MeetUnavailableError } from '@/platform/meet-lib'
@@ -51,7 +51,7 @@ const {
 
 let scope: EffectScope
 let call: MeetCall
-let ownLevel: number | null = null
+const ownLevel = ref<number | null>(null)
 const last = (): FakeSession => {
   const session = sessions.at(-1)
   if (!session) throw new Error('no session was opened')
@@ -115,6 +115,7 @@ beforeEach(() => {
         return session
       },
     )
+  ownLevel.value = null
   scope = effectScope()
   scope.run(() => {
     call = useMeetCall({
@@ -123,7 +124,7 @@ beforeEach(() => {
       isHost: false,
       name: () => 'Vera',
       tracks: () => ['mic' as never],
-      ownLevel: () => ownLevel,
+      ownLevel: () => ownLevel.value,
     })
   })
 })
@@ -547,15 +548,37 @@ describe('music in the track of the voice (FE-547)', () => {
     expect([...call.speaking.value]).toEqual(['h'])
   })
 
-  it('this person speaks by their microphone, not by what the conference hears', async () => {
+  it('the music heard before the word of it: taken back at once', async () => {
     await entered()
-    ownLevel = 0
-    last().events.level(null, 0.5)
+    last().events.people([person('h'), person('a')])
+    last().events.level('h', 0.3)
+    last().events.level('a', 0.3)
+    last().events.people([person('h', { mixed: true }), person('a')])
+    expect([...call.speaking.value]).toEqual(['a'])
+  })
+
+  // The library measures the tracks it opened itself: of a mix no level comes.
+  it('this person speaks by their microphone, without a word from the conference', async () => {
+    await entered()
+    ownLevel.value = 0.01
+    await settle()
     expect(call.selfSpeaking.value).toBe(false)
-    ownLevel = 0.5
-    last().events.level(null, 0)
+    ownLevel.value = 0.5
+    await settle()
     expect(call.selfSpeaking.value).toBe(true)
-    ownLevel = null
+    ownLevel.value = 0
+    await wait(SPEECH_HOLD_MS)
+    expect(call.selfSpeaking.value).toBe(false)
+  })
+
+  it('nor does this person speak to a call that is broken', async () => {
+    await entered()
+    enterMeeting.mockReturnValue(new Promise(() => undefined))
+    last().events.lost()
+    ownLevel.value = 0.5
+    await settle()
+    expect(call.phase.value).toBe('reconnecting')
+    expect(call.selfSpeaking.value).toBe(false)
   })
 
   it('what the sound carries is told again after a reconnection', async () => {

@@ -174,4 +174,19 @@ describe('the strip', () => {
     await settle()
     expect(says()).toBe(`${WORDS}.notHeard`)
   })
+
+  it('on, it does not tell of another source that was refused', async () => {
+    music.on.value = true
+    music.playing.value = true
+    music.problem.value = 'denied'
+    await mount()
+    expect(says()).toBe(`${WORDS}.forAll`)
+  })
+
+  it('stopped by itself while the call is broken: tells why, not that it is not heard', async () => {
+    music.problem.value = 'ended'
+    screen.heard = false
+    await mount()
+    expect(says()).toBe(`${WORDS}.problem.ended`)
+  })
 })

@@ -140,8 +140,9 @@ export function useMeetCall(options: {
   name: () => string
   /** The open camera and microphone, read at every entry. */
   tracks: () => MeetLocalTrack[]
-  /** How loud the person themself is, where the track carries more than their
-   *  voice; null = as the conference hears it. */
+  /** How loud the microphone is while another track stands for it in the call:
+   *  the library measures only what it opened itself, and says nothing of a
+   *  mix. Null = as the conference hears it. Followed, so it must be reactive. */
   ownLevel?: () => number | null
 }): MeetCall {
   const phase = ref<MeetPhase>('idle')
@@ -255,11 +256,12 @@ export function useMeetCall(options: {
     }
   }
 
-  function hear(id: string | null, heard: number): void {
-    const level = id === null ? (options.ownLevel?.() ?? heard) : heard
+  /** Music is not speech, whether the microphone under it is on or off. */
+  const loudWithoutSpeech = (p: MeetPerson): boolean => p.mixed || !p.micOn
+
+  function hear(id: string | null, level: number): void {
     if (level < SPEECH_LEVEL) return
-    // Music is not speech, whether the microphone under it is on or off.
-    if (id !== null && people.value.some((p) => p.id === id && (p.mixed || !p.micOn))) return
+    if (people.value.some((p) => p.id === id && loudWithoutSpeech(p))) return
     const now = Date.now()
     if (id !== null && id !== mainSpeaker.value) {
       const held = lastLoud.get(mainSpeaker.value ?? SELF) ?? 0
@@ -268,6 +270,13 @@ export function useMeetCall(options: {
     lastLoud.set(id ?? SELF, now)
     publishSpeech()
   }
+
+  watch(
+    () => options.ownLevel?.() ?? null,
+    (level) => {
+      if (level !== null && phase.value === 'inCall') hear(null, level)
+    },
+  )
 
   // -- The session --
 
@@ -460,6 +469,9 @@ export function useMeetCall(options: {
         if (mainSpeaker.value && !list.some((p) => p.id === mainSpeaker.value)) {
           mainSpeaker.value = null
         }
+        // The first sound of the music may come before the word of it.
+        for (const p of list) if (loudWithoutSpeech(p)) lastLoud.delete(p.id)
+        publishSpeech()
       }),
       level: live(hear),
     }

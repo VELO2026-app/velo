@@ -39,6 +39,9 @@ export interface MeetMusic {
   source: Readonly<Ref<MeetMusicSource | null>>
   /** In the call: the others hear it. */
   on: Readonly<Ref<boolean>>
+  /** The mix stands in the microphone's place in the call: from just before it
+   *  goes in until it is out again, so a little longer than `on`. */
+  mixed: Readonly<Ref<boolean>>
   /** Starting or stopping, or the browser is asking for a tab. */
   busy: Readonly<Ref<boolean>>
   /** On, and not paused. */
@@ -82,6 +85,7 @@ export function useMeetMusic(options: {
 }): MeetMusic {
   const source = shallowRef<MeetMusicSource | null>(null)
   const on = ref(false)
+  const mixed = ref(false)
   const busy = ref(false)
   const playing = ref(false)
   const problem = ref<MeetMusicProblem | null>(null)
@@ -134,7 +138,8 @@ export function useMeetMusic(options: {
     return old
   }
 
-  async function stop(): Promise<void> {
+  /** Give the microphone its place in the call back. The problem, if any, stays told. */
+  async function takeOut(): Promise<void> {
     const old = silence()
     if (!old) return
     try {
@@ -143,11 +148,19 @@ export function useMeetMusic(options: {
       // The conference is gone or refuses: the next entry takes the microphone.
     }
     old.close()
+    // Unless the next one is on its way in already.
+    if (!mixer) mixed.value = false
+  }
+
+  /** The end the host wants or the file has: an older problem has nothing to say about it. */
+  function stop(): Promise<void> {
+    problem.value = null
+    return takeOut()
   }
 
   function lose(why: MeetMusicProblem): void {
     problem.value = why
-    void stop()
+    void takeOut()
   }
 
   /** The tab was closed or taken back before its music was on; later the mixer tells. */
@@ -164,12 +177,13 @@ export function useMeetMusic(options: {
     problem.value = null
     try {
       const picked = await open()
+      // What was on is replaced, a tab let go of; the new one waits for its own press.
+      await takeOut()
+      // The call may have closed under the browser's question or the replacement.
       if (mine !== callNo) {
         if (picked.kind === 'tab') releaseTab(picked.stream)
         return
       }
-      // What was on is replaced, a tab let go of; the new one waits for its own press.
-      await stop()
       source.value = picked
       if (picked.kind === 'tab') {
         for (const track of picked.stream.getAudioTracks()) {
@@ -223,6 +237,7 @@ export function useMeetMusic(options: {
       opened.setVolume(volume.value)
       opened.setRepeat(repeat.value)
       playing.value = true
+      mixed.value = true
       await inTurn(now, opened.track)
       if (mine !== startNo) return
       on.value = true
@@ -244,13 +259,14 @@ export function useMeetMusic(options: {
     } catch {
       // This microphone does not mix: the voice matters more than the music.
       problem.value = 'failed'
-      await stop()
+      await takeOut()
     }
   }
 
   function close(): void {
     callNo += 1
     silence()?.close()
+    mixed.value = false
     forgetSource()
     problem.value = null
   }
@@ -260,6 +276,7 @@ export function useMeetMusic(options: {
   return {
     source,
     on,
+    mixed,
     busy,
     playing,
     silent: computed(

@@ -77,6 +77,7 @@ vi.mock('@/composables/useMeetMedia', () => ({
 const music = {
   source: ref(null),
   on: ref(false),
+  mixed: ref(false),
   busy: ref(false),
   playing: ref(false),
   silent: ref(false),
@@ -180,7 +181,9 @@ beforeEach(() => {
   call.lostLong.value = false
   call.wasInCall.value = true
   music.on.value = false
+  music.mixed.value = false
   music.playing.value = false
+  music.silent.value = false
   own = []
   media.speakerId.value = 'default'
   music.problem.value = null
@@ -439,17 +442,38 @@ describe('MeetCall: the host has background music (FE-547)', () => {
     media.mic.on.value = false
     await settle()
     expect(call.setVoice).not.toHaveBeenCalled()
-    music.on.value = true
+    // On its way into the call, not on yet: told already.
+    music.mixed.value = true
     music.playing.value = true
     await settle()
     expect(call.setVoice).toHaveBeenLastCalledWith('off')
     media.mic.on.value = true
     await settle()
     expect(call.setVoice).toHaveBeenLastCalledWith('mixed')
+    music.on.value = true
+    await settle()
     // On a pause only the voice is left to be loud.
     music.playing.value = false
     await settle()
     expect(call.setVoice).toHaveBeenLastCalledWith('on')
+    music.playing.value = true
+    await settle()
+    expect(call.setVoice).toHaveBeenLastCalledWith('mixed')
+    // The same pause made in the tab.
+    music.silent.value = true
+    await settle()
+    expect(call.setVoice).toHaveBeenLastCalledWith('on')
+    music.silent.value = false
+    await settle()
+    // Stopped, but not out of the call yet: the others still hear it.
+    call.setVoice.mockClear()
+    music.on.value = false
+    music.playing.value = false
+    await settle()
+    expect(call.setVoice).not.toHaveBeenCalled()
+    music.mixed.value = false
+    await settle()
+    expect(call.setVoice).toHaveBeenCalledExactlyOnceWith('on')
   })
 
   it('a changed microphone goes through the music, and the music changes the call', async () => {
@@ -479,11 +503,11 @@ describe('MeetCall: the host has background music (FE-547)', () => {
     expect(music.tracks).toHaveBeenCalledExactlyOnceWith(own)
   })
 
-  it("the host's own ring is about the microphone while the music is on", async () => {
+  it("the host's own ring is about the microphone while the mix is in its place", async () => {
     await mount(true)
     media.level.value = 0.4
     expect(given.call.ownLevel?.()).toBeNull()
-    music.on.value = true
+    music.mixed.value = true
     expect(given.call.ownLevel?.()).toBe(0.4)
   })
 

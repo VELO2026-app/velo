@@ -177,7 +177,7 @@ describe('starting', () => {
     await starting
     expect(music.on.value).toBe(false)
     expect(music.problem.value).toBe('failed')
-    await vi.waitFor(() => expect(inCall).toBe(mic))
+    await vi.waitFor(() => expect(swap).toHaveBeenLastCalledWith(mix, mic))
   })
 
   it('the call closed while it was opening: the late mix is closed, not sent', async () => {
@@ -248,6 +248,42 @@ describe('the microphone and the music', () => {
     done()
     await Promise.all([stopping, camera])
     expect(swap).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the mix in the place of the microphone', () => {
+  it('is told before it goes in and until it is out', async () => {
+    const seen: Array<[string, boolean, boolean]> = []
+    swap.mockImplementation(async (_old: unknown, next: FakeTrack | null) => {
+      seen.push([next === mix ? 'in' : 'out', music.mixed.value, music.on.value])
+    })
+    await playFile()
+    expect(music.mixed.value).toBe(true)
+    await music.stop()
+    expect(seen).toEqual([
+      ['in', true, false],
+      ['out', true, false],
+    ])
+    expect(music.mixed.value).toBe(false)
+  })
+
+  it('started again while the old one is on its way out: stays told', async () => {
+    await playFile()
+    let done: () => void = () => undefined
+    swap.mockReturnValueOnce(new Promise<void>((resolve) => (done = resolve)))
+    const stopping = music.stop()
+    const starting = music.start()
+    await vi.advanceTimersByTimeAsync(0)
+    done()
+    await Promise.all([stopping, starting])
+    expect(music.on.value).toBe(true)
+    expect(music.mixed.value).toBe(true)
+  })
+
+  it('goes with the call', async () => {
+    await playFile()
+    music.close()
+    expect(music.mixed.value).toBe(false)
   })
 })
 
@@ -370,6 +406,44 @@ describe('a tab', () => {
     await picking
     expect(releaseTab).toHaveBeenCalledWith(stream)
     expect(music.source.value).toBeNull()
+  })
+
+  it('refused after the call was over: nobody is told', async () => {
+    let refuse: (why: Error) => void = () => undefined
+    openTabSound.mockReturnValue(new Promise((_resolve, reject) => (refuse = reject)))
+    const picking = music.pickTab()
+    music.close()
+    refuse(new MeetMusicError('denied'))
+    await picking
+    expect(music.problem.value).toBeNull()
+  })
+
+  it('given, and the call closes while the old one is taken out: let go of too', async () => {
+    const [old, next] = [tab(), tab()]
+    openTabSound.mockResolvedValueOnce(old).mockResolvedValueOnce(next)
+    await music.pickTab()
+    await music.start()
+    let done: () => void = () => undefined
+    swap.mockReturnValueOnce(new Promise<void>((resolve) => (done = resolve)))
+    const picking = music.pickTab()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(swap).toHaveBeenLastCalledWith(mix, mic)
+    music.close()
+    done()
+    await picking
+    expect(releaseTab.mock.calls).toEqual([[old], [next]])
+    expect(music.source.value).toBeNull()
+  })
+
+  it('another one refused, then stopped: the refusal is not told as the reason', async () => {
+    openTabSound.mockResolvedValueOnce(tab()).mockRejectedValueOnce(new MeetMusicError('denied'))
+    await music.pickTab()
+    await music.start()
+    await music.pickTab()
+    expect(music.on.value).toBe(true)
+    expect(music.problem.value).toBe('denied')
+    await music.stop()
+    expect(music.problem.value).toBeNull()
   })
 
   it('silent for long is told, and forgotten with the first sound', async () => {
