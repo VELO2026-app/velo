@@ -4,11 +4,14 @@
   Layout wrapper for all /master/* routes.
   MobileLayout provides header slot + scrollable content + tab bar. In the
   computer workplace (`web`, MasterWorkplace) the menu beside it replaces the
-  tab bar.
+  tab bar. An account in the admin role gets no cabinet, only the way on
+  (AdminCabinetNotice, FE-549).
 -->
 
 <template>
+  <AdminCabinetNotice v-if="adminHere" />
   <MobileLayout
+    v-else
     :tabs="visibleTabs"
     :active-tab="activeTab"
     :fill="isFillRoute"
@@ -29,9 +32,11 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { warmRoute } from '@/router/prefetch'
 import { MobileLayout } from '@/components/layout'
+import AdminCabinetNotice from '@/components/shared/AdminCabinetNotice.vue'
 import { MASTER_TABS, type TabItem } from '@/router/tabs'
 import { useKeyboardOpen } from '@/composables/useKeyboardOpen'
 import { useMasterSchoolsEntry } from '@/composables/useMasterSchoolsEntry'
+import { useAdminInCabinet } from '@/composables/useAdminInCabinet'
 import { isMasterWebMenuPath } from '@/views/shells/masterWebMenu'
 
 const props = defineProps<{
@@ -41,6 +46,7 @@ const props = defineProps<{
 
 const route = useRoute()
 const router = useRouter()
+const adminHere = useAdminInCabinet()
 
 // At the computer the menu is the way in and out of its sections: their headers have no "back"
 // (masterWorkplace.css hides it under this mark; a phone's header is as it was).

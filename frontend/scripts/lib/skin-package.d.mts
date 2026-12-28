@@ -57,6 +57,14 @@ export type MoodKey = 'bad' | 'low' | 'neutral' | 'good' | 'fire'
 /** The mood icon set of a package: the five trees. */
 export type MoodIconSet = Record<MoodKey, MoodSvgNode>
 
+/** The default direction icon of a package (contract 2.12, FE-381): what a
+ *  direction without artwork of its own draws; `small` = its drawing for a
+ *  text-high place, null = `default` at every size. */
+export interface SkinDirectionIcon {
+  default: MoodSvgNode
+  small: MoodSvgNode | null
+}
+
 export interface LoadedSkinPackage {
   problems: string[]
   contract: string | null
@@ -66,6 +74,8 @@ export interface LoadedSkinPackage {
   files: string[]
   /** Contract 2.3: the package's mood icons; null = it ships none. */
   moodIcons: MoodIconSet | null
+  /** Contract 2.12: the package's direction icon; null = it ships none. */
+  directionIcon: SkinDirectionIcon | null
   /** The weight of headings and buttons: `--velo-fw-heading` resolved over the
    *  package's overrides (FE-278); null = it comes to no number. */
   headingWeight: number | null
@@ -87,6 +97,7 @@ export const PRECACHED_ICONS: string[]
 export function shipsLogo(files: string[]): boolean
 export const MOOD_KEYS: MoodKey[]
 export function shipsMoodIcons(files: string[]): boolean
+export function shipsDirectionIcon(files: string[]): boolean
 export function parseMoodSvg(text: string): { tree: MoodSvgNode } | { error: string }
 export const ASSET_DIRS: string[]
 export const IGNORED_FILES: Set<string>

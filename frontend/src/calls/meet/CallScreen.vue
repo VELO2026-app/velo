@@ -22,9 +22,12 @@
   end screen turn into the way there.
 
   The host also has a timer in the header (MeetTimer, FE-517): it is theirs
-  alone, nothing of it goes to the others. Beside it is the background music
-  (MeetMusic, FE-547), which everybody hears: useMeetMusic stands between the
-  devices and the call and puts the music into the microphone's track.
+  alone, nothing of it goes to the others. When the time is out a line says so
+  under the header for a few seconds, after the line about what is wrong; while
+  a dialog of the call is open, the line waits for it to go. Beside the timer is
+  the background music (MeetMusic, FE-547), which everybody hears: useMeetMusic
+  stands between the devices and the call and puts the music into the
+  microphone's track.
 
   Emits `close`: `attended` says whether the person was in the call, the
   practice screen decides where they go next. Emits `moved` when they go on to
@@ -62,20 +65,29 @@
           v-if="isHost && place === 'stage'"
           v-model:open="timerOpen"
           :speaker-id="media.speakerId.value"
+          :covered="settingsOpen || musicOpen || leaveOpen || move.reason.value !== null"
+          @telling="timeUp = $event"
         />
         <MeetMusic v-if="isHost && place === 'stage'" v-model:open="musicOpen" :music="music" />
       </header>
 
-      <Transition name="meet-note">
-        <div v-if="note" class="meet__note" role="status" data-testid="meet-note">
-          <VLoader v-if="note.spins" class="meet__note-icon" size="sm" aria-hidden="true" />
-          <IconWarning v-else class="meet__note-icon" :size="18" />
-          <span>{{ note.text }}</span>
-          <VButton v-if="note.action" size="sm" @click="note.action.run">{{
-            note.action.label
-          }}</VButton>
+      <div class="meet__lines">
+        <Transition name="meet-note">
+          <div v-if="note" class="meet__note" role="status" data-testid="meet-note">
+            <VLoader v-if="note.spins" class="meet__note-icon" size="sm" aria-hidden="true" />
+            <IconWarning v-else class="meet__note-icon" :size="18" />
+            <span>{{ note.text }}</span>
+            <VButton v-if="note.action" size="sm" @click="note.action.run">{{
+              note.action.label
+            }}</VButton>
+          </div>
+        </Transition>
+        <!-- Second, after what is wrong. MeetTimer says it to a screen reader. -->
+        <div v-if="timeUp" class="meet__note" aria-hidden="true" data-testid="meet-timer-done">
+          <IconClock class="meet__note-icon" :size="18" />
+          <span>{{ t('user.screens.meetCall.timer.done') }}</span>
         </div>
-      </Transition>
+      </div>
 
       <MeetMusicStrip
         v-if="isHost && place === 'stage'"
@@ -205,7 +217,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from '@/locales'
 import { VBackButton, VBottomSheet, VButton, VeloLogo, VLoader, VModal } from '@/components/ui'
-import { IconWarning } from '@/components/icons'
+import { IconClock, IconWarning } from '@/components/icons'
 import MoveMeetingDialog from '@/components/shared/MoveMeetingDialog.vue'
 import { useMediaQuery } from '@/composables/useMediaQuery'
 import { useMeetCall } from '@/composables/useMeetCall'
@@ -420,6 +432,8 @@ const leaveOpen = ref(false)
 const timerOpen = ref(false)
 /** The music's sheet, the same. */
 const musicOpen = ref(false)
+/** The host's time is out, and the line above the stage says so. */
+const timeUp = ref(false)
 const canEnd = ref(false)
 const ending = ref(false)
 const endFailed = ref(false)
@@ -619,11 +633,22 @@ onBeforeUnmount(() => {
   line-height: 1.3;
 }
 
-.meet__note {
+.meet__lines {
   display: flex;
   flex-shrink: 0;
+  flex-direction: column;
   align-items: center;
-  align-self: center;
+  gap: var(--space-2);
+}
+
+/* No line, no gap of the column around it. */
+.meet__lines:empty {
+  display: none;
+}
+
+.meet__note {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
   max-width: min(100%, 560px);
   padding: var(--space-2) var(--space-4);
@@ -717,7 +742,7 @@ onBeforeUnmount(() => {
     white-space: nowrap;
   }
 
-  .meet__note {
+  .meet__lines {
     grid-row: 2;
     justify-self: center;
   }
@@ -742,6 +767,16 @@ onBeforeUnmount(() => {
 @media (max-width: 359px) {
   .meet__header:has(.meet-music) .meet__logo {
     display: none;
+  }
+}
+
+/* A phone held upright: the panel of the controls goes to the edges and down
+   to the bottom of the screen. */
+@media (max-width: 719px) and (orientation: portrait) {
+  .meet__footer {
+    margin: 0 calc(-1 * (env(safe-area-inset-right, 0px) + var(--space-3)))
+      calc(-1 * (env(safe-area-inset-bottom, 0px) + var(--space-3)))
+      calc(-1 * (env(safe-area-inset-left, 0px) + var(--space-3)));
   }
 }
 

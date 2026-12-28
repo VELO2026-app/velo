@@ -2,8 +2,11 @@
   VELO Frontend -- MeetTimer: the host's timer in a meet call (FE-517)
 
   A button in the header of the call that shows the time left, and a sheet to
-  set it: start, pause, reset. When the time is out the host hears a chime and
-  the screen flashes.
+  set it: start, pause, reset. When the time is out the host hears a chime, a
+  screen reader is told once, and `telling` is true for five seconds: the call
+  screen shows the line under the header (FE-548, DSGN-80). A dialog over the
+  screen (`covered`) puts the line off, not the words for a screen reader. The
+  counter stays at 0:00 until it is reset or started again.
 
   The timer lives on the host's device alone: nothing goes to the others, and
   it is gone when the call leaves the stage (the parent unmounts it). The
@@ -43,9 +46,6 @@
         <VButton v-else block data-testid="meet-timer-resume" @click="resume">{{
           t('user.screens.meetCall.timer.resume')
         }}</VButton>
-        <VButton variant="secondary" block data-testid="meet-timer-reset" @click="countdown.stop()">
-          {{ t('user.screens.meetCall.timer.reset') }}
-        </VButton>
       </template>
 
       <template v-else>
@@ -90,17 +90,26 @@
         }}</VButton>
       </template>
 
+      <VButton
+        v-if="state !== 'idle'"
+        variant="secondary"
+        block
+        data-testid="meet-timer-reset"
+        @click="countdown.stop()"
+      >
+        {{ t('user.screens.meetCall.timer.reset') }}
+      </VButton>
+
       <p class="meet-timer__note">{{ t('user.screens.meetCall.timer.onlyYou') }}</p>
     </div>
   </VBottomSheet>
 
-  <!-- Above everything, and never in the way of a press. -->
+  <!-- A child of <body>, which an open dialog leaves to a screen reader; there
+       before the words, so that they are read out. -->
   <Teleport to="body">
-    <div v-if="telling" class="meet-timer-done" data-testid="meet-timer-done">
-      <p class="meet-timer-done__words" role="alert">
-        {{ t('user.screens.meetCall.timer.done') }}
-      </p>
-    </div>
+    <span class="velo-sr-only" role="status">{{
+      said ? t('user.screens.meetCall.timer.done') : ''
+    }}</span>
   </Teleport>
 </template>
 
@@ -117,11 +126,17 @@ import { formatStopwatch } from '@/utils/audio'
 const props = defineProps<{
   /** The output the host chose in the call's settings. */
   speakerId: string
+  /** A dialog of the call lies over the screen. */
+  covered: boolean
+}>()
+const emit = defineEmits<{
+  /** Whether the end of the time is to be shown now. */
+  telling: [on: boolean]
 }>()
 
 const PRESETS = [3, 5, 10, 15]
 const MOST_MINUTES = 90
-/** How long the end stays on screen. */
+/** How long the line about the end stays on screen. */
 const DONE_MS = 5000
 
 const minutes = ref(5)
@@ -129,7 +144,7 @@ const sheetOpen = defineModel<boolean>('open', { default: false })
 
 const chime = createChime()
 const countdown = useCountdown(() => {
-  // The sheet would cover the flash.
+  // The sheet would lie over the line that says the time is out.
   sheetOpen.value = false
   chime.ring()
 })
@@ -149,7 +164,6 @@ const label = computed(() => {
 })
 
 function openSheet(): void {
-  if (state.value === 'done') countdown.stop()
   sheetOpen.value = true
 }
 
@@ -170,21 +184,50 @@ watch(
   (id) => chime.route(id),
 )
 
-/** The end is on screen: only while there is somebody to see it. */
 const telling = ref(false)
+watch(telling, (on) => emit('telling', on))
+/** The live region holds the words of this end. */
+const said = ref(false)
+/** The end has not had its time on screen yet. */
+let owed = false
 let calm: ReturnType<typeof setTimeout> | null = null
 
+/**
+ * A screen reader is told of the end at once, under a dialog too. The line takes
+ * its five seconds only while it can be seen: a line already up stays up on a
+ * hidden page or under a dialog and gets its full time afterwards. A hidden page
+ * holds back the words as well, until the person is back.
+ */
 function tell(): void {
   if (calm !== null) clearTimeout(calm)
-  telling.value = state.value === 'done' && !isDocumentHidden()
-  calm = telling.value ? setTimeout(() => countdown.stop(), DONE_MS) : null
+  calm = null
+  if (!owed) {
+    telling.value = false
+    said.value = false
+    return
+  }
+  if (isDocumentHidden()) return
+  said.value = true
+  if (props.covered) return
+  telling.value = true
+  calm = setTimeout(() => {
+    owed = false
+    telling.value = false
+    said.value = false
+  }, DONE_MS)
 }
-watch(state, tell)
+watch(state, (now) => {
+  owed = now === 'done'
+  tell()
+})
+watch(() => props.covered, tell)
 onDocumentEvent('visibilitychange', tell)
 
 onBeforeUnmount(() => {
   offDocumentEvent('visibilitychange', tell)
   if (calm !== null) clearTimeout(calm)
+  // The watcher is gone by now: the line must not outlive the timer.
+  if (telling.value) emit('telling', false)
   chime.close()
 })
 </script>
@@ -273,54 +316,6 @@ onBeforeUnmount(() => {
   margin: 0;
   color: var(--velo-text-secondary);
   font-size: var(--velo-fs-14);
-}
-
-.meet-timer-done {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-toast);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-4);
-  pointer-events: none;
-}
-
-/* The flash itself: once a second, well under the three a second that can
-   harm (WCAG 2.3.1). */
-.meet-timer-done::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: var(--velo-primary);
-  opacity: 0;
-  animation: meet-timer-flash 1s ease-in-out 4;
-}
-
-@keyframes meet-timer-flash {
-  50% {
-    opacity: 0.7;
-  }
-}
-
-.meet-timer-done__words {
-  position: relative;
-  margin: 0;
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--velo-radius-22);
-  background: var(--velo-bg-card-solid);
-  color: var(--velo-text-primary);
-  font-family: var(--font-heading);
-  font-size: var(--velo-fs-32);
-  font-weight: var(--velo-fw-heading);
-  text-align: center;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .meet-timer-done::before {
-    animation: none;
-    opacity: 0.35;
-  }
 }
 
 /* A phone on its side: the header takes as little height as it can. */

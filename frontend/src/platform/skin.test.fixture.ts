@@ -106,6 +106,26 @@ export function moodIconFiles(): Record<string, string> {
   )
 }
 
+/** A valid direction icon (contract 2.12) whose one path is `d`. @internal */
+export function directionSvg(d: string): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12" fill="none">
+<path d="${d}" stroke="currentColor"/>
+</svg>
+`
+}
+
+/** The path data of the two fixture drawings: each its own, so a place that
+ *  draws the other one shows. @internal */
+export const DIRECTION_MARKS = { default: 'M1 1h10v10z', small: 'M2 2h8v8z' }
+
+/** The two files of a valid direction icon, for FixturePatch.extra. @internal */
+export function directionIconFiles(): Record<string, string> {
+  return {
+    'assets/direction/default.svg': directionSvg(DIRECTION_MARKS.default),
+    'assets/direction/default-small.svg': directionSvg(DIRECTION_MARKS.small),
+  }
+}
+
 /** What a fixture package may change. @internal */
 export interface FixturePatch {
   /** The `$extensions["velo-skin"]` record (default FIXTURE_BRAND). */

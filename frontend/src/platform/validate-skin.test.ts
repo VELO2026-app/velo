@@ -15,9 +15,12 @@ import { join } from 'node:path'
 // Plain ESM module, typed by scripts/validate-skin.d.mts.
 import { skinBuildGate, validateSkin } from '../../scripts/validate-skin.mjs'
 import {
+  DIRECTION_MARKS,
   FIXTURE_BRAND,
   FIXTURE_TOKENS,
   cleanupSkinFixtures,
+  directionIconFiles,
+  directionSvg,
   moodIconFiles,
   moodSvg,
   png,
@@ -56,6 +59,19 @@ describe('validate-skin (tz-whitelabel §3)', () => {
     expect(withSet.passed).toContain('mood icon set present (bad, low, neutral, good, fire)')
     const without = validateSkin(writeSkinPackage({ manifest }), FRONTEND) as Report
     expect(without.passed).toContain('no mood icon set: the app draws the core faces')
+  })
+
+  it('a package with the direction icon says how many drawings it has, and says when it has none (FE-381)', () => {
+    const manifest = 'schema: 1\ncontract: "2.12"\n'
+    const passedOf = (extra: Record<string, string>): string[] => {
+      const report = validateSkin(writeSkinPackage({ manifest, extra }), FRONTEND) as Report
+      expect(report.fails).toEqual([])
+      return report.passed
+    }
+    const oneDrawing = { 'assets/direction/default.svg': directionSvg(DIRECTION_MARKS.default) }
+    expect(passedOf(directionIconFiles())).toContain('direction icon present (two drawings)')
+    expect(passedOf(oneDrawing)).toContain('direction icon present (one drawing)')
+    expect(passedOf({})).toContain('no direction icon: the app draws the core artwork')
   })
 
   it('a package whose icon lines are a hex instead of currentColor fails, naming the file (FE-273)', () => {

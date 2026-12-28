@@ -188,7 +188,9 @@ withDefaults(
   width: 3px;
   height: 100%;
   border-radius: var(--radius-full);
-  background: var(--velo-success);
+  /* On the plate, so in the colour of its words: the ring is what carries the
+     skin's accent over the picture (DSGN-80). */
+  background: var(--velo-text-primary);
   transform: scaleY(0.4);
   animation: meet-bars 900ms var(--velo-ease-breath) infinite alternate;
 }
