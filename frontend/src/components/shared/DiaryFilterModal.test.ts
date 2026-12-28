@@ -102,11 +102,13 @@ describe('DiaryFilterModal reopened with an applied range (FE-533)', () => {
       to: '2026-10-04T12:59:59.999Z',
     },
     // Clocks fall back over midnight: the day starts at the first of its two midnights.
+    // A past night, so that every tzdata agrees on it: 2026f cancelled Cuba's fall-back of
+    // 2026-11-01, and under it that day has one midnight and 24 hours.
     {
       zone: 'America/Havana',
-      day: '2026-11-01',
-      from: '2026-11-01T04:00:00.000Z',
-      to: '2026-11-02T04:59:59.999Z',
+      day: '2025-11-02',
+      from: '2025-11-02T04:00:00.000Z',
+      to: '2025-11-03T04:59:59.999Z',
     },
   ])('shows and applies $day again as picked in $zone', async ({ zone, day, from, to }) => {
     vi.setSystemTime(new Date(`${day}T12:00:00Z`))
