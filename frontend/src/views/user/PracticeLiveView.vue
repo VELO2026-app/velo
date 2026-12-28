@@ -36,7 +36,9 @@
         once the practice has started (the start is the card's, or the
         booking's when the card did not load; FE-49, product decision 2026-11-02 --
         the same decision removed the leave control: it only ever left the
-        screen, which the back control above already does)
+        screen, which the back control above already does). When neither gave
+        the start, a retry (i18n:common.retry) stands in its place and reads
+        both again
       + the camera hint where the host app blocks the camera (Telegram iOS)
 
   Entering: `connector` of the server's answer picks the call screen
@@ -127,7 +129,7 @@
 
       <!-- Network / 5xx: not "no such practice" (FE-242) -- retryable. -->
       <VEmptyState v-else-if="resolveFailed" icon="warning" :title="t('common.loadError')">
-        <VButton size="sm" :loading="resolving" @click="loadEntry">{{ t('common.retry') }}</VButton>
+        <VButton size="sm" :loading="resolving" @click="retryLoad">{{ t('common.retry') }}</VButton>
       </VEmptyState>
 
       <!-- FE-447: who the viewer is here is not known yet -- no action that
@@ -281,6 +283,18 @@
         Check-in
       </VButton>
       <CheckinSentNote v-else-if="checkinSlot === 'sent'" />
+      <!-- FE-546: the start is unknown, so no Check-in: another read instead. -->
+      <VButton
+        v-else-if="checkinSlot === 'retry'"
+        variant="secondary"
+        size="lg"
+        block
+        data-testid="live-reread"
+        :loading="rereading"
+        @click="rereadStart"
+      >
+        {{ t('common.retry') }}
+      </VButton>
     </div>
   </div>
 </template>
@@ -431,9 +445,9 @@ const studentActions = computed(
 )
 
 // FE-472: the booking may be older than the loaded pages. Looked for when the
-// server says there is one (a personal entry, or the practice's own flag), and
-// when the card failed: the booking is then the only source of the start the
-// check-in place is judged by (FE-546), whatever the entry says short of 'guest'.
+// server says there is one (a personal entry, or the practice's own flag), and,
+// for a viewer with student actions whose entry is not 'guest', when the card
+// failed: the booking is then the only source of the start (FE-546).
 const bookingSearch = useBookingSearch(myBookings, () => {
   if (isMasterZone) return null
   const saidBooked = entry.value?.kind === 'personal' || practice.value?.is_booked
@@ -444,12 +458,29 @@ const bookingSearch = useBookingSearch(myBookings, () => {
 
 const { checkinSlot: checkinSlotAt } = usePracticeWindows()
 
+/** A retry is reading the card and the bookings again. */
+const rereading = ref(false)
+
+/** No read in flight will tell the start: the card failed and the bookings are
+ *  read as far as they went. It stays so while a retry reads. A 'guest' has no
+ *  check-in to read for. */
+const startLost = computed((): boolean => {
+  if (entry.value?.kind === 'guest') return false
+  if (rereading.value) return true
+  return (
+    practicesStore.selectedError !== null &&
+    myBookings.settled.value &&
+    !bookingSearch.searching.value
+  )
+})
+
 /** What stands in the check-in place (usePracticeWindows.checkinSlot). The
  *  start is the card's; a card that did not load leaves the booking's copy.
- *  With neither there is nothing to judge by. */
-const checkinSlot = computed((): 'button' | 'sent' | null => {
+ *  With neither there is nothing to judge by: a retry, never the button. */
+const checkinSlot = computed((): 'button' | 'sent' | 'retry' | null => {
+  if (!studentActions.value) return null
   const start = practice.value?.scheduled_at ?? myBooking.value?.practice.scheduled_at
-  if (!start || !studentActions.value) return null
+  if (!start) return startLost.value ? 'retry' : null
   return checkinSlotAt(new Date(start).getTime(), alreadyCheckedIn.value, now.value)
 })
 
@@ -645,6 +676,24 @@ async function holdEntering(work: () => Promise<void>): Promise<void> {
 async function enterCall(): Promise<void> {
   if (busy.value) return
   await holdEntering(openCall)
+}
+
+/** Read the two sources of the practice's start again (FE-546): the card, and
+ *  the bookings with the pages a failed search left unread. */
+async function rereadStart(): Promise<void> {
+  rereading.value = true
+  try {
+    await Promise.all([practicesStore.fetchPractice(practiceId), myBookings.refetch()])
+    await bookingSearch.ensure()
+  } finally {
+    rereading.value = false
+  }
+}
+
+/** The load error's retry: the entry, and both sources of the start. */
+function retryLoad(): void {
+  void rereadStart()
+  void loadEntry()
 }
 
 function onCheckin(): void {

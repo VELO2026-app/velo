@@ -36,11 +36,9 @@
 // renders it). The student action never shows for the practice's own master or
 // in the master zone.
 //
-// Because both stores are mocked getters (not reactive refs), state must be
-// set BEFORE mount() -- mutating bookingsState/practicesState mid-test does
-// NOT trigger a recompute (same caveat as PracticeDetailView.test.ts:60-97;
-// the getters read a plain closure variable, so Vue's reactivity system has
-// nothing to track). Every test sets its fixture, then mounts once.
+// Both doubles read reactive state (bookingsState, practicesState), so a test
+// may change it on a mounted screen, the way a retry does. Most tests set the
+// fixture first and mount once.
 //
 // T-35 SUPERSEDES TWO THINGS THIS FILE USED TO COVER, and the report says so
 // rather than letting the coverage look silently dropped:
@@ -191,17 +189,17 @@ vi.mock('@/platform', () => ({
 }))
 
 // -- practices store (dependency) --
-const practicesState: {
+const practicesState = reactive<{
   selected: PracticeResponse | null
   selectedError: string | null
   selectedGone: boolean
   selectedClosed: ClosedPractice | null
-} = {
+}>({
   selected: null,
   selectedError: null,
   selectedGone: false,
   selectedClosed: null,
-}
+})
 /** The card is refused, as the store keeps it; `closed` -- the server says whose it is. */
 function refuseCard(closed: ClosedPractice | null = null): void {
   practicesState.selectedError = 'refused'
@@ -237,8 +235,9 @@ vi.mock('@/stores/practices', () => ({
 const bookingsState = reactive<{ bookings: BookingWithPracticeResponse[] }>({ bookings: [] })
 const useMyBookings = vi.fn()
 // The next page of the list: a test sets the two to put a booking beyond the first page.
-const bookingPages = reactive({ hasMore: false })
+const bookingPages = reactive({ hasMore: false, pending: false })
 const loadMoreBookings = vi.fn()
+const refetchBookings = vi.fn()
 const joinBooking = vi.fn()
 vi.mock('@/composables/queries/bookings', async () => {
   const { computed } = await import('vue')
@@ -247,9 +246,10 @@ vi.mock('@/composables/queries/bookings', async () => {
       useMyBookings()
       return {
         bookings: computed(() => bookingsState.bookings),
-        settled: computed(() => true),
+        settled: computed(() => !bookingPages.pending),
         hasMore: computed(() => bookingPages.hasMore),
         loadMore: loadMoreBookings,
+        refetch: refetchBookings,
       }
     },
     useJoinBooking: () => ({ mutateAsync: joinBooking }),
@@ -405,7 +405,9 @@ beforeEach(() => {
   practicesState.selectedClosed = null
   bookingsState.bookings = []
   bookingPages.hasMore = false
+  bookingPages.pending = false
   loadMoreBookings.mockReset()
+  refetchBookings.mockReset()
   fetchPractice.mockReset()
   useMyBookings.mockReset()
   joinBooking.mockReset()
@@ -1261,15 +1263,22 @@ describe('PracticeLiveView', () => {
       expect(loadMoreBookings).not.toHaveBeenCalled()
     })
 
-    it('the master zone requests no further pages', async () => {
-      routeState.name = 'master-practice-live'
-      practicesState.selected = practice()
-      resolveEntry.mockResolvedValue(HOST)
+    it.each([
+      { zone: 'master-practice-live', reads: 0 },
+      { zone: 'practice-live', reads: 1 },
+    ])('a card saying «booked» reads on for the student only: $zone', async ({ zone, reads }) => {
+      routeState.name = zone
+      practicesState.selected = practice({ is_booked: true })
+      resolveEntry.mockResolvedValue({ kind: 'pending' })
       bookingPages.hasMore = true
+      loadMoreBookings.mockImplementation(() => {
+        bookingPages.hasMore = false
+        return Promise.resolve()
+      })
       mount()
       await flush()
 
-      expect(loadMoreBookings).not.toHaveBeenCalled()
+      expect(loadMoreBookings).toHaveBeenCalledTimes(reads)
     })
   })
 
@@ -1396,6 +1405,121 @@ describe('PracticeLiveView', () => {
       await flush()
       expect(buttonByText('Check-in')).toBeUndefined()
       expect(text()).not.toContain(SENT)
+    })
+  })
+
+  // Neither the card nor a booking gave the start: the Check-in place offers to
+  // read them again, and never the button itself.
+  describe('the start is unknown (FE-546)', () => {
+    const own = (): BookingWithPracticeResponse => bookingStartingIn(3_600_000)
+    const ownCard = (): PracticeResponse =>
+      practice({ scheduled_at: new Date(Date.now() + 3_600_000).toISOString() })
+    /** The card as the store keeps it: a new read clears the error, then fails. */
+    function cardKeepsFailing(): void {
+      practicesState.selectedError = 'boom'
+      fetchPractice.mockImplementation(async () => {
+        practicesState.selectedError = null
+        await Promise.resolve()
+        practicesState.selectedError = 'boom'
+      })
+    }
+    const reread = (): HTMLButtonElement | null =>
+      host?.querySelector<HTMLButtonElement>('[data-testid="live-reread"]') ?? null
+
+    it.each([
+      { entryFails: true, back: 'the card' },
+      { entryFails: true, back: 'the bookings' },
+      { entryFails: false, back: 'the card' },
+      { entryFails: false, back: 'the bookings' },
+    ])(
+      'the entry failed too: $entryFails; a retry brings $back and Check-in',
+      async ({ entryFails, back }) => {
+        cardKeepsFailing()
+        if (entryFails) {
+          resolveEntry.mockRejectedValueOnce(new ApiResponseError(503, 'down', 'server_error'))
+        }
+        mount()
+        await flush()
+        expect(buttonByText('Check-in')).toBeUndefined()
+        expect(reread() === null).toBe(entryFails)
+
+        if (back === 'the card') {
+          fetchPractice.mockImplementation(async () => {
+            practicesState.selectedError = null
+            practicesState.selected = ownCard()
+          })
+        } else {
+          refetchBookings.mockImplementation(async () => {
+            bookingsState.bookings = [own()]
+          })
+        }
+        buttonByText('Повторить')?.click()
+        await flush()
+
+        expect(buttonByText('Check-in')).toBeDefined()
+        expect(reread()).toBeNull()
+      },
+    )
+
+    it('a next page that failed is read again by the retry, the entry changed or not', async () => {
+      vi.useFakeTimers()
+      cardKeepsFailing()
+      bookingsState.bookings = [booking({ id: 'b_other', practice_id: 'p_other' })]
+      bookingPages.hasMore = true
+      loadMoreBookings.mockRejectedValueOnce(new TypeError('offline'))
+      loadMoreBookings.mockImplementation(() => {
+        bookingsState.bookings = [...bookingsState.bookings, own()]
+        return Promise.resolve()
+      })
+      resolveEntry.mockResolvedValueOnce({ kind: 'pending', meeting_fallback: true })
+      resolveEntry.mockResolvedValue(PERSONAL)
+      mount()
+      await flush()
+      // The registration poll brings 'personal'; the stopped search stays so.
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(buttonByText('Check-in')).toBeUndefined()
+      expect(loadMoreBookings).toHaveBeenCalledTimes(1)
+
+      reread()?.click()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(loadMoreBookings).toHaveBeenCalledTimes(2)
+      expect(buttonByText('Check-in')).toBeDefined()
+    })
+
+    it('the retry is held while it reads', async () => {
+      cardKeepsFailing()
+      mount()
+      await flush()
+      // The store clears the card's error as a new read starts.
+      fetchPractice.mockImplementation(() => {
+        practicesState.selectedError = null
+        return new Promise(() => {})
+      })
+
+      reread()?.click()
+      await flush()
+
+      expect(reread()?.disabled).toBe(true)
+      expect(reread()?.classList.contains('v-btn--loading')).toBe(true)
+    })
+
+    it.each([
+      { when: 'the card has not answered', card: null, kind: 'personal', list: 'read' },
+      { when: 'the list has not answered', card: 'boom', kind: 'personal', list: 'pending' },
+      { when: 'a further page is on its way', card: 'boom', kind: 'personal', list: 'paging' },
+      { when: 'the viewer is a guest', card: 'boom', kind: 'guest', list: 'read' },
+    ])('$when: no retry in the Check-in place', async ({ card, kind, list }) => {
+      practicesState.selectedError = card
+      bookingPages.pending = list === 'pending'
+      bookingPages.hasMore = list === 'paging'
+      loadMoreBookings.mockReturnValue(new Promise(() => {}))
+      resolveEntry.mockResolvedValue({ ...PERSONAL, kind })
+      mount()
+      await flush()
+
+      expect(reread()).toBeNull()
+      expect(buttonByText('Check-in')).toBeUndefined()
     })
   })
 
