@@ -383,14 +383,6 @@ const resolveGone = ref(false)
 /** The resolve call is in flight (a retry shows it on the button). */
 const resolving = ref(false)
 
-// FE-472: the booking may be older than the loaded pages. Looked for only when
-// the server says there is one -- a personal entry, or the practice's own flag.
-const bookingSearch = useBookingSearch(myBookings, () =>
-  !isMasterZone && (entry.value?.kind === 'personal' || practice.value?.is_booked)
-    ? practiceId
-    : null,
-)
-
 /** The join button (i18n:user.screens.practiceLive.join) is enabled only
  * for 'personal' -- the one answer that carries an entry for this
  * person. */
@@ -437,6 +429,18 @@ const studentActions = computed(
     entry.value?.kind !== 'cancelled' &&
     entry.value?.kind !== 'host',
 )
+
+// FE-472: the booking may be older than the loaded pages. Looked for when the
+// server says there is one (a personal entry, or the practice's own flag), and
+// when the card failed: the booking is then the only source of the start the
+// check-in place is judged by (FE-546), whatever the entry says short of 'guest'.
+const bookingSearch = useBookingSearch(myBookings, () => {
+  if (isMasterZone) return null
+  const saidBooked = entry.value?.kind === 'personal' || practice.value?.is_booked
+  const startMissing =
+    practicesStore.selectedError !== null && studentActions.value && entry.value?.kind !== 'guest'
+  return saidBooked || startMissing ? practiceId : null
+})
 
 const { checkinSlot: checkinSlotAt } = usePracticeWindows()
 

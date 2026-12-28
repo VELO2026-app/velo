@@ -1215,6 +1215,52 @@ describe('PracticeLiveView', () => {
       expect(toastError).toHaveBeenCalledWith('Не удалось войти в практику')
     })
 
+    // FE-546: with no card the booking alone says when the practice starts, so
+    // it is looked for under every answer a booked person gets.
+    it.each([
+      { card: 'failed', kind: 'personal' },
+      { card: 'failed', kind: 'pending' },
+      { card: 'failed', kind: 'failed' },
+      { card: 'failed', kind: 'unavailable' },
+      { card: 'failed', kind: 'none' },
+      { card: 'refused', kind: 'unavailable' },
+    ])(
+      'the card $card, $kind: the further page brings the start and Check-in',
+      async ({ card, kind }) => {
+        if (card === 'refused') refuseCard()
+        else practicesState.selectedError = 'boom'
+        bookingsState.bookings = [booking({ id: 'b_other', practice_id: 'p_other' })]
+        bookingPages.hasMore = true
+        loadMoreBookings.mockImplementation(() => {
+          bookingsState.bookings = [...bookingsState.bookings, bookingStartingIn(3_600_000)]
+          return Promise.resolve()
+        })
+        resolveEntry.mockResolvedValue({ ...PERSONAL, kind })
+        mount()
+        await flush()
+
+        expect(buttonByText('Check-in')).toBeDefined()
+      },
+    )
+
+    it.each([
+      { when: 'the card failed, a guest', card: 'failed', kind: 'guest' },
+      { when: 'the card failed, cancelled', card: 'failed', kind: 'cancelled' },
+      { when: 'the card refused, a stranger', card: 'refused', kind: 'pending' },
+      { when: 'the card loaded, not booked', card: 'loaded', kind: 'pending' },
+      { when: 'the card not answered yet', card: 'none', kind: 'unavailable' },
+    ])('$when: no further page is read for a start', async ({ card, kind }) => {
+      if (card === 'failed') practicesState.selectedError = 'boom'
+      if (card === 'refused') refuseCard()
+      if (card === 'loaded') practicesState.selected = practice()
+      bookingPages.hasMore = true
+      resolveEntry.mockResolvedValue({ kind })
+      mount()
+      await flush()
+
+      expect(loadMoreBookings).not.toHaveBeenCalled()
+    })
+
     it('the master zone requests no further pages', async () => {
       routeState.name = 'master-practice-live'
       practicesState.selected = practice()
