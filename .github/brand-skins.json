@@ -3,15 +3,15 @@
   "brands": {
     "velo-brand": {
       "repo": "VELO2026-app/velo-brand",
-      "tag": "v0.7.26",
-      "sha": "96cbb3c79a95a8cc8cfe56979297e14cf395727b",
+      "tag": "v0.7.27",
+      "sha": "70354a76638b2744d2c2c52703676283448a3d0a",
       "dir": "skin",
       "texts": "texts"
     },
     "goodo-brand": {
       "repo": "VELO2026-app/goodo-brand",
-      "tag": "v0.11.42",
-      "sha": "f61c8a4c9bba4021a498815abc2ae7da5588add1",
+      "tag": "v0.11.43",
+      "sha": "bdd376f63685a9135a2af99e0656c1456c4b542d",
       "dir": "skin",
       "texts": "texts"
     }
