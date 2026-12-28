@@ -30,11 +30,12 @@ import {
   type LayoutMode,
   type LoadedSkinPackage,
   type MoodIconSet,
+  type SkinDirectionIcon,
   type SkinFont,
   type SupportMark,
 } from '../../scripts/lib/skin-package.mjs'
 
-export type { LayoutFamily, LayoutMode, MoodIconSet, SkinFont, SupportMark }
+export type { LayoutFamily, LayoutMode, MoodIconSet, SkinDirectionIcon, SkinFont, SupportMark }
 
 /** A skin package's brand identity, materialized into the build's derivatives. */
 export interface SkinPackage {
@@ -66,6 +67,10 @@ export interface SkinPackage {
    *  parsed SVG trees the mood places draw instead of the core faces. Null =
    *  the package ships none (and the core build): the core faces draw. */
   moodIcons: MoodIconSet | null
+  /** The package's default direction icon (assets/direction/, contract 2.12,
+   *  FE-381): what a direction without artwork of its own draws. Null = the
+   *  package ships none (and the core build): the core artwork draws. */
+  directionIcon: SkinDirectionIcon | null
   /** The layout mode each family of screens draws (brand record `layouts`,
    *  contract 2.6, FE-303). A family the record does not name -- or no record
    *  field at all, the core and every older package -- draws `classic`. */
@@ -93,6 +98,7 @@ export const CORE_SKIN: SkinPackage = {
   supportEmail: null,
   supportMark: 'logo',
   moodIcons: null,
+  directionIcon: null,
   layouts: {},
   headingWeight: null,
   background: null,
@@ -135,6 +141,7 @@ export function readSkin(publicDir: string): SkinPackage | null {
     supportEmail,
     supportMark: brand.supportMark ?? 'logo',
     moodIcons: pkg.moodIcons,
+    directionIcon: pkg.directionIcon,
     layouts: brand.layouts ?? {},
     headingWeight: pkg.headingWeight,
     background: skinBackgroundFormat(publicDir),

@@ -43,6 +43,7 @@ const DOM_TESTS = [
   'src/utils/methodTaxonomy.overlay.test.ts',
   'src/utils/practiceOptions.test.ts',
   'src/utils/ratingIcons.test.ts',
+  'src/utils/skinDirectionIcon.test.ts',
   'src/utils/skinMoodIcon.test.ts',
 ]
 

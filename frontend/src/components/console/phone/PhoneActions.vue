@@ -61,10 +61,10 @@ import { t } from '@/locales'
 import { computed, onScopeDispose, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { VButton, VConfirmDialog } from '@/components/ui'
+import { useHasMasterRole } from '@/composables/useHasMasterRole'
 import { useRoleSwitch } from '@/composables/useRoleSwitch'
 import { useSignOut } from '@/composables/useStaffMenu'
 import { host } from '@/platform/host'
-import { useAuthStore } from '@/stores/auth'
 import { useUiStore } from '@/stores/ui'
 import { CONSOLE_BASE } from '@/utils/console/modules'
 import { userZoneClosed } from '@/utils/masterWeb'
@@ -106,13 +106,9 @@ async function copy(): Promise<void> {
   resetTimer = setTimeout(() => (copyState.value = 'idle'), COPY_FEEDBACK_MS)
 }
 
-// A master role of its own is a verified master profile, the backend's own
-// test of the capability. Not `allowedRoles`: for an admin it lists «master»
-// with or without a profile (derive_allowed_roles, backend users/schemas.py).
 // The user a Telegram sign-in returns carries no master_application yet: the
 // button shows once GET /users/me lands (useRoleFreshness).
-const authStore = useAuthStore()
-const hasMasterRole = computed(() => authStore.masterApplication?.status === 'verified')
+const hasMasterRole = useHasMasterRole()
 const { switching, switchTo } = useRoleSwitch()
 
 // FE-411: a narrowed window of a computer has no user mode to offer, and

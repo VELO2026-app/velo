@@ -16,8 +16,10 @@ import type {
 } from '@/api/types'
 import type { MoodScaleKey } from '@/utils/moodScale'
 import type { Component } from 'vue'
+import { SKIN_DIRECTION_ICON } from 'virtual:skin-direction'
 import i18n from '@/locales'
 import { APP_SETTINGS_START } from '@/utils/appSettings'
+import { createSkinDirectionIcon } from '@/utils/skinDirectionIcon'
 import {
   IconMeditation,
   IconYoga,
@@ -100,7 +102,8 @@ export const DIRECTION_ICON: Readonly<Partial<Record<string, Component>>> = {
 }
 
 /**
- * Default direction artwork for a direction without its own icon.
+ * Default direction artwork for a direction without its own icon: the skin's
+ * (contract 2.12, FE-381), else the core's.
  *
  * @remarks
  * The ten directions in DIRECTION_ICON carry their own artwork; this one is
@@ -109,13 +112,15 @@ export const DIRECTION_ICON: Readonly<Partial<Record<string, Component>>> = {
  *     taxonomy, or still pending) has no icon of its own;
  *   - the backend returns a direction string the frontend does not map yet;
  *   - the caller passes direction=null/undefined.
- * The designer's default artwork (ring + lotus) reads as "a practice
- * direction" without naming a specific one. Per-direction custom icons are
- * not supported yet.
+ * The core artwork (ring + lotus) reads as "a practice direction" without
+ * naming a specific one. A skin package may replace it with its own sign
+ * (assets/direction/): one for the whole instance, so every case above draws
+ * it. Per-direction custom icons are not supported yet.
  *
  * @see FE-216
  */
-export const DIRECTION_ICON_FALLBACK: Component = IconDirectionDefault
+export const DIRECTION_ICON_FALLBACK: Component =
+  SKIN_DIRECTION_ICON === null ? IconDirectionDefault : createSkinDirectionIcon(SKIN_DIRECTION_ICON)
 
 /**
  * Pick the icon component for a practice card by direction.
@@ -123,7 +128,7 @@ export const DIRECTION_ICON_FALLBACK: Component = IconDirectionDefault
  * Works for both PracticeResponse and PracticeSummary — backend B-1 added
  * `direction` to PracticeSummary on 2026-05-28, so the title-heuristic
  * fallback that used to live here is no longer needed (removed 2026-05-29).
- * `Unknown direction -> IconDirectionDefault (DIRECTION_ICON_FALLBACK)`.
+ * `Unknown direction -> DIRECTION_ICON_FALLBACK`.
  *
  * `title` prop kept in the signature for call-site compatibility (some
  * legacy callers pass it); ignored internally.

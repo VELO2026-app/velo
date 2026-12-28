@@ -10,7 +10,8 @@
   only the shell differs, and crossing the window rule keeps the screen that
   is open.
 
-  The live meeting is a focus screen: no menu to leave it by accident.
+  The live meeting is a focus screen: no menu to leave it by accident. An
+  account in the admin role has no menu either (FE-549, MasterShell).
 -->
 
 <template>
@@ -21,7 +22,7 @@
     :class="web ? 'master-web' : 'master-web-phone'"
     :data-testid="web ? 'master-web-shell' : undefined"
   >
-    <MasterWebSidebar v-if="web && route.name !== 'master-practice-live'" />
+    <MasterWebSidebar v-if="web && !adminHere && route.name !== 'master-practice-live'" />
     <div :class="web ? 'master-web__main' : 'master-web-phone'">
       <MasterShell :web="web" />
     </div>
@@ -34,6 +35,7 @@ import { useRoute } from 'vue-router'
 import MasterShell from '@/views/shells/MasterShell.vue'
 import MasterWebSidebar from '@/components/masterWeb/MasterWebSidebar.vue'
 import { useMediaQuery } from '@/composables/useMediaQuery'
+import { useAdminInCabinet } from '@/composables/useAdminInCabinet'
 import { platform } from '@/platform'
 import { toggleRootClass } from '@/platform/dom'
 import { CONSOLE_WIDE_QUERY, consoleBlock } from '@/utils/console/access'
@@ -42,6 +44,7 @@ import './masterWorkplace.css'
 
 const route = useRoute()
 const large = useMediaQuery(CONSOLE_WIDE_QUERY)
+const adminHere = useAdminInCabinet()
 const web = computed(() => consoleBlock(platform.name, large.value) === null)
 
 /** The root class gates masterWorkplace.css; the flag widens the frame. */

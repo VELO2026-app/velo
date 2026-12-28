@@ -51,6 +51,12 @@
 //                                not at all; without it the app draws the
 //                                core faces. A closed SVG subset, read by
 //                                parseMoodSvg() below and drawn inline
+//   assets/direction/            the default direction icon (contract "2.12",
+//                                FE-381): default.svg draws a direction that
+//                                has no artwork of its own, default-small.svg
+//                                (optional) is its drawing for text-high
+//                                places. The mood set's SVG subset, one color:
+//                                no id, so no gradient
 //   assets/bg/, assets/onboarding/   optional, replace the public/ ones
 //   assets/fonts/<name>.woff2    self-hosted webfonts (no external request
 //                                from a package -- tz-whitelabel §7)
@@ -108,8 +114,10 @@ export const SKIN_CONTRACT_MAJOR = 2
  *  2.11 (FE-496 to FE-502): the package may set seven colors of DSGN-19:
  *      velo.secondary.text.70, velo.feedback.danger.text, velo.diary.input.bg,
  *      velo.checkin.done.bg, velo.checkin.done.text, velo.practice.checkins.bg
- *      and velo.friend.badge.bg. */
-export const SKIN_CONTRACT = '2.11'
+ *      and velo.friend.badge.bg.
+ *  2.12 (FE-381): the package may carry the default direction icon
+ *      (assets/direction/). */
+export const SKIN_CONTRACT = '2.12'
 /** Optional brand-record fields and the first minor of contract 2 that
  *  knows each: a reader of an older minor refuses the field as unknown, so
  *  a package that carries it must declare that minor or later. */
@@ -296,6 +304,24 @@ const MOOD_SVG_MAX_BYTES = 128 * 1024
 const MOOD_MAX_ELEMENTS = 2000
 const MOOD_MAX_DEPTH = 8
 
+// -- the default direction icon (contract 2.12, FE-381) ----------------------------
+/** The file names under assets/direction/: `default` draws every direction
+ *  without artwork of its own, `default-small` is the same sign redrawn for a
+ *  text-high place, where the detail of `default` runs together. */
+const DIRECTION_ICON_NAMES = ['default', 'default-small']
+/** The first minor of contract 2 that knows the direction icon. */
+const DIRECTION_ICON_MINOR = 12
+/** One file, in bytes: the trees travel with the startup JS, and a one-color
+ *  glyph takes a few KB. */
+const DIRECTION_SVG_MAX_BYTES = 16 * 1024
+
+/** Does the package (its file list) ship any file of the direction icon?
+ *  @param {string[]} files
+ *  @returns {boolean} */
+export function shipsDirectionIcon(files) {
+  return files.some((file) => file.startsWith('assets/direction/'))
+}
+
 /** One node of a mood icon tree: the root is the `svg`.
  *  @typedef {{ tag: string, attrs?: Record<string, string>, children?: MoodNode[] }} MoodNode */
 
@@ -394,7 +420,8 @@ function quoted(text) {
 }
 
 /**
- * Reads one mood icon file into a tree of the closed vocabulary above.
+ * Reads one inline icon file -- a mood icon, or the direction icon (FE-381) --
+ * into a tree of the closed vocabulary above.
  *
  * @param {string} text
  * @returns {{ tree: MoodNode } | { error: string }} `{ tree }` -- `{ tag,
@@ -517,6 +544,7 @@ const ALLOWED_FILES = [
   /^assets\/[a-z0-9-]+\.(svg|png)$/,
   /^assets\/(bg|onboarding)\/[a-z0-9-]+\.(svg|png|jpg|webp)$/,
   /^assets\/mood\/(bad|low|neutral|good|fire)\.svg$/,
+  /^assets\/direction\/(default|default-small)\.svg$/,
   /^assets\/fonts\/[a-z0-9-]+\.woff2$/,
 ]
 const MAX_FILES = 256
@@ -1049,16 +1077,60 @@ function loadMoodIcons(dir, files, contract, problems) {
   return MOOD_KEYS.every((key) => key in set) ? set : null
 }
 
+/** Does the tree declare an `id` anywhere (a gradient, a clip path)? */
+function hasId(node) {
+  return node.attrs?.id !== undefined || (node.children ?? []).some(hasId)
+}
+
+/** The default direction icon of the package: the tree of `default` and of
+ *  `default-small` (null = one drawing at every size), or null when the package
+ *  ships none (the core artwork then draws). `default-small` does not ship
+ *  alone, and either file needs contract 2.12.
+ *  @param {string} dir
+ *  @param {string[]} files
+ *  @param {string | null} contract
+ *  @param {string[]} problems
+ *  @returns {{ default: MoodNode, small: MoodNode | null } | null} */
+function loadDirectionIcon(dir, files, contract, problems) {
+  if (!shipsDirectionIcon(files)) return null
+  if (contract !== null && contractMinor(contract) < DIRECTION_ICON_MINOR)
+    problems.push(
+      `assets/direction/: the direction icon needs contract "2.${DIRECTION_ICON_MINOR}" or later, got "${contract}"`,
+    )
+  /** @type {Record<string, MoodNode>} */
+  const trees = {}
+  for (const name of DIRECTION_ICON_NAMES) {
+    const file = `assets/direction/${name}.svg`
+    if (!files.includes(file)) continue
+    const path = join(dir, file)
+    if (statSync(path).size > DIRECTION_SVG_MAX_BYTES) {
+      problems.push(`${file}: larger than ${DIRECTION_SVG_MAX_BYTES} bytes`)
+      continue
+    }
+    const parsed = parseMoodSvg(readFileSync(path, 'utf8'))
+    if ('error' in parsed) problems.push(`${file}: ${parsed.error}`)
+    else if (hasId(parsed.tree))
+      problems.push(`${file}: has an id -- the icon is one color, with no gradient or clip path`)
+    else trees[name] = parsed.tree
+  }
+  if (!files.includes('assets/direction/default.svg'))
+    problems.push(
+      'assets/direction/default.svg: missing -- default-small redraws it and does not ship alone',
+    )
+  return trees.default ? { default: trees.default, small: trees['default-small'] ?? null } : null
+}
+
 // -- the package -----------------------------------------------------------------------
 
 /**
  * Reads and checks the skin package at `dir` against the golden token map.
  *
- * @returns `{ problems, contract, brand, decls, files, moodIcons }` -- `problems` empty
+ * @returns `{ problems, contract, brand, decls, files, moodIcons, directionIcon }` -- `problems` empty
  *   means the package is well-formed (validate-skin.mjs adds the content
  *   checks: contrast, PNG facts, the single header-color source). `decls` is
  *   `[cssName, cssValue][]` in the golden cascade order; `moodIcons` is the
- *   five icon trees of assets/mood/ (parseMoodSvg), or null without the set.
+ *   five icon trees of assets/mood/ (parseMoodSvg), or null without the set;
+ *   `directionIcon` the trees of assets/direction/, or null without them.
  */
 export function loadSkinPackage(dir, tokensDoc) {
   dir = resolve(dir)
@@ -1070,6 +1142,7 @@ export function loadSkinPackage(dir, tokensDoc) {
     decls: [],
     files: [],
     moodIcons: null,
+    directionIcon: null,
     headingWeight: null,
   }
   if (!existsSync(dir) || !statSync(dir).isDirectory()) {
@@ -1084,6 +1157,7 @@ export function loadSkinPackage(dir, tokensDoc) {
   const brands = []
   for (const file of files.filter((f) => f.startsWith('assets/'))) checkAsset(dir, file, problems)
   const moodIcons = loadMoodIcons(dir, files, contract, problems)
+  const directionIcon = loadDirectionIcon(dir, files, contract, problems)
 
   for (const file of files.filter((f) => f.startsWith('tokens/'))) {
     if (statSync(join(dir, file)).size > JSON_MAX_BYTES) {
@@ -1247,6 +1321,7 @@ export function loadSkinPackage(dir, tokensDoc) {
     decls: decls.map((d) => [d.name, d.value]),
     files,
     moodIcons,
+    directionIcon,
     // The weight headings and buttons are drawn in (the preload follows it).
     headingWeight: resolveNumber(values, HEADING_WEIGHT_PROPERTY),
   }
