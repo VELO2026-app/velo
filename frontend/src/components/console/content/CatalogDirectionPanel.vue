@@ -6,6 +6,8 @@
   nothing is deleted) and its styles (CatalogStyles). The screen keys this
   component by the direction id, so a new selection starts with fresh drafts.
   Without `canManage` the fields and the switch are off and there is no Save.
+  The API's `description` is the admins' internal note: the form names it so,
+  and no participant screen shows it (FE-541, PM-63).
 
   The component writes through the catalog mutations (every write refetches
   the catalog and refreshes the app's method taxonomy: useTaxonomyMutation).
