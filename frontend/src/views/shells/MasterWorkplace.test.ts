@@ -99,6 +99,7 @@ async function mount(
   path = '/master/dashboard',
   role: 'master' | 'admin' = 'master',
   allowed: ('user' | 'master' | 'admin')[] = ['user', 'master'],
+  application: string | null = 'verified',
 ): Promise<HTMLElement> {
   router = buildRouter()
   await router.push(path)
@@ -107,6 +108,7 @@ async function mount(
     role,
     first_name: 'Test',
     role_switch: { allowed_roles: allowed },
+    master_application: application === null ? null : { status: application },
   } as never
   root = document.createElement('div')
   document.body.appendChild(root)
@@ -212,23 +214,20 @@ describe('MasterWorkplace on a computer', () => {
   })
 
   // An admin who switched to the master role keeps the way back.
-  it.each(['master', 'admin'] as const)(
-    'switches an admin in the %s role to the console in one press',
-    async (role) => {
-      useUiStore().setUiMode('user')
-      await mount('/master/dashboard', role, ['user', 'master', 'admin'])
-      const switchRole = vi
-        .spyOn(useAuthStore(pinia), 'switchRole')
-        .mockResolvedValue({} as UserResponse)
+  it('switches an admin in the master role to the console in one press', async () => {
+    useUiStore().setUiMode('user')
+    await mount('/master/dashboard', 'master', ['user', 'master', 'admin'])
+    const switchRole = vi
+      .spyOn(useAuthStore(pinia), 'switchRole')
+      .mockResolvedValue({} as UserResponse)
 
-      byTestId('master-web-switch-role')?.click()
-      await flush()
+    byTestId('master-web-switch-role')?.click()
+    await flush()
 
-      expect(switchRole.mock.calls).toEqual(role === 'admin' ? [] : [['admin']])
-      expect(router.currentRoute.value.name).toBe('console-dashboard')
-      expect(useUiStore().uiMode).toBe('default')
-    },
-  )
+    expect(switchRole.mock.calls).toEqual([['admin']])
+    expect(router.currentRoute.value.name).toBe('console-dashboard')
+    expect(useUiStore().uiMode).toBe('default')
+  })
 
   it('asks before it signs out, then goes to the root', async () => {
     await mount()
@@ -286,6 +285,112 @@ describe('MasterWorkplace where the phone shell stays', () => {
     expect(rootHasClass()).toBe(false)
     vi.stubGlobal('__MASTER_WEB__', true)
     expect(masterWebWide()).toBe(false)
+  })
+})
+
+// FE-549: the server answers every master request to role=master only, so to
+// an admin the cabinet is a wall of refusals. They get the switch instead.
+describe('MasterWorkplace for an account in the admin role', () => {
+  const ADMIN = ['user', 'master', 'admin'] as ('user' | 'master' | 'admin')[]
+
+  /** The account's role changes, as GET /users/me reports it. */
+  function setRole(role: 'master' | 'admin'): void {
+    const auth = useAuthStore(pinia)
+    auth.user = { ...auth.user, role } as UserResponse
+  }
+
+  function expectNoCabinet(): void {
+    expect(byTestId('master-web-sidebar')).toBeNull()
+    expect(root?.querySelector('.v-tabbar')).toBeNull()
+    expect(root?.querySelector('.stub-child')).toBeNull()
+    expect(byTestId('admin-cabinet')).not.toBeNull()
+  }
+
+  it.each([
+    { where: 'at a computer', name: 'standalone' as const, large: true },
+    { where: 'inside Telegram', name: 'telegram' as const, large: false },
+    { where: 'in a small browser window', name: 'standalone' as const, large: false },
+  ])('$where: no menu and no screen, the two ways on instead', async ({ name, large }) => {
+    env.name = name
+    env.large = large
+
+    await mount('/master/dashboard', 'admin', ADMIN)
+
+    expectNoCabinet()
+    expect(byTestId('admin-cabinet-master')).not.toBeNull()
+    expect(byTestId('admin-cabinet-console')).not.toBeNull()
+  })
+
+  it.each([null, 'pending', 'rejected', 'suspended'])(
+    'a master application %s: only the way to the console',
+    async (application) => {
+      await mount('/master/dashboard', 'admin', ADMIN, application)
+
+      expectNoCabinet()
+      expect(byTestId('admin-cabinet-master')).toBeNull()
+      expect(byTestId('admin-cabinet-console')).not.toBeNull()
+    },
+  )
+
+  it('switches to the master role in one press and opens the cabinet', async () => {
+    await mount('/master/groups/g1', 'admin', ADMIN)
+    const switchRole = vi.spyOn(useAuthStore(pinia), 'switchRole').mockImplementation(async () => {
+      setRole('master')
+      return {} as UserResponse
+    })
+
+    byTestId('admin-cabinet-master')?.click()
+    await flush()
+
+    expect(switchRole.mock.calls).toEqual([['master']])
+    expect(router.currentRoute.value.name).toBe('master-dashboard')
+    expect(byTestId('admin-cabinet')).toBeNull()
+    expect(byTestId('master-web-sidebar')).not.toBeNull()
+  })
+
+  it('opens the console without changing the role', async () => {
+    await mount('/master/dashboard', 'admin', ADMIN)
+    const switchRole = vi.spyOn(useAuthStore(pinia), 'switchRole')
+
+    byTestId('admin-cabinet-console')?.click()
+    await flush()
+
+    expect(switchRole).not.toHaveBeenCalled()
+    expect(router.currentRoute.value.name).toBe('console-dashboard')
+  })
+
+  it('takes an open cabinet away when the role changes elsewhere', async () => {
+    await mount('/master/dashboard', 'master', ADMIN)
+    expect(byTestId('master-web-sidebar')).not.toBeNull()
+
+    setRole('admin')
+    await flush()
+
+    expectNoCabinet()
+  })
+
+  // The role is the new one before the console has loaded: the notice must not
+  // flash on the way out.
+  it('keeps the cabinet until the console opens after the menu switch', async () => {
+    await mount('/master/dashboard', 'master', ADMIN)
+    vi.spyOn(useAuthStore(pinia), 'switchRole').mockImplementation(async () => {
+      setRole('admin')
+      return {} as UserResponse
+    })
+    let open: () => void = () => {}
+    router.beforeEach(() => new Promise<void>((resolve) => (open = resolve)))
+
+    byTestId('master-web-switch-role')?.click()
+    await flush()
+
+    expect(byTestId('admin-cabinet')).toBeNull()
+    expect(byTestId('master-web-sidebar')).not.toBeNull()
+
+    open()
+    await flush()
+    expect(router.currentRoute.value.name).toBe('console-dashboard')
+    // Once the switch is over, an admin back in the cabinet gets the notice.
+    expectNoCabinet()
   })
 })
 
