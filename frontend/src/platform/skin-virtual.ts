@@ -25,6 +25,9 @@ export const SKIN_BRAND_ID = 'virtual:skin-brand'
  *  the five trees are about 160 KB for the Goodo set, and only the mood
  *  places should carry them. */
 export const SKIN_MOOD_ID = 'virtual:skin-mood'
+/** Import id of the skin's default direction icon (FE-381):
+ *  `SKIN_DIRECTION_ICON`, read by utils/displayHelpers.ts. */
+export const SKIN_DIRECTION_ID = 'virtual:skin-direction'
 
 /** Rollup convention: a `\0` prefix marks a resolved virtual id. */
 const RESOLVED_PREFIX = '\0'
@@ -63,8 +66,19 @@ export function skinMoodSource(skin: SkinPackage | null): string {
 }
 
 /**
- * Serves `virtual:skin-tokens.css`, `virtual:skin-brand` and
- * `virtual:skin-mood` for the given skin. The `.css` suffix of the tokens id
+ * Source of the direction module: the trees of the package's default direction
+ * icon, or null when it ships none (the core build too) -- a direction without
+ * artwork then draws the core's.
+ *
+ * @param skin - The skin package, or null for the core build.
+ */
+export function skinDirectionSource(skin: SkinPackage | null): string {
+  return `export const SKIN_DIRECTION_ICON = ${JSON.stringify(skin?.directionIcon ?? null)}\n`
+}
+
+/**
+ * Serves `virtual:skin-tokens.css`, `virtual:skin-brand`, `virtual:skin-mood`
+ * and `virtual:skin-direction` for the given skin. The `.css` suffix of the tokens id
  * keeps Vite's CSS pipeline on it.
  *
  * @param publicDir - The frontend/public directory (holds `skin/tokens.css`).
@@ -75,6 +89,7 @@ export function skinVirtualModules(publicDir: string, skin: SkinPackage | null):
     [SKIN_TOKENS_ID]: () => materializedSkinTokens(publicDir, skin),
     [SKIN_BRAND_ID]: () => skinBrandSource(skin),
     [SKIN_MOOD_ID]: () => skinMoodSource(skin),
+    [SKIN_DIRECTION_ID]: () => skinDirectionSource(skin),
   }
   return {
     name: 'velo-skin-virtual',

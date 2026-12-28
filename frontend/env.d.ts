@@ -174,3 +174,9 @@ declare module 'virtual:skin-brand' {
 declare module 'virtual:skin-mood' {
   export const SKIN_MOOD_ICONS: import('./scripts/lib/skin-package.mjs').MoodIconSet | null
 }
+/** The skin's default direction icon (contract 2.12, FE-381), or null = the
+ *  package ships none, the core artwork draws. */
+declare module 'virtual:skin-direction' {
+  export const SKIN_DIRECTION_ICON:
+    import('./scripts/lib/skin-package.mjs').SkinDirectionIcon | null
+}
