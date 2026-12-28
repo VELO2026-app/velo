@@ -30,7 +30,9 @@
       (i18n:user.screens.practiceClosed.title), or, on a plain 404,
       i18n:user.screens.practiceUnavailable.text. Until the card has answered
       such a viewer sees no action at all.
-      + Check-in -- the student action, user zone only; hidden once done or
+      + Check-in -- the student action, user zone only; drawn inside the
+        check-in window (FE-546), a sent note
+        (i18n:user.screens.checkin.sentNote) in its place once done, nothing
         once the practice has started (FE-49, product decision 2026-11-02 --
         the same decision removed the leave control: it only ever left the
         screen, which the back control above already does)
@@ -263,12 +265,13 @@
       <!-- Student action -- the user zone only, and not for the practice's
            own master (he checks no one in to his own practice).
            FE-49 (product decision 2026-11-02): HIDDEN, not locked, once the
-           check-in is done or the practice has started -- a locked
-           "checked-in" plate told a person what he already knew. The leave
-           button used to sit here and is gone entirely: it never cancelled
-           anything, and the back control above already leaves the screen. -->
+           practice has started. FE-546: nothing before the check-in window
+           either, and once the check-in is done a note says so in the
+           button's place. The leave button used to sit here and is gone
+           entirely: it never cancelled anything, and the back control above
+           already leaves the screen. -->
       <VButton
-        v-if="studentActions && !alreadyCheckedIn && !practiceStarted"
+        v-if="checkinSlot === 'button'"
         variant="secondary"
         size="lg"
         block
@@ -276,6 +279,7 @@
       >
         Check-in
       </VButton>
+      <CheckinSentNote v-else-if="checkinSlot === 'sent'" />
     </div>
   </div>
 </template>
@@ -292,6 +296,7 @@ import { usePracticesStore } from '@/stores/practices'
 import { useJoinBooking, useMyBookings } from '@/composables/queries/bookings'
 import { useBookingSearch } from '@/composables/queries/bookingSearch'
 import { useMoveMeeting } from '@/composables/useMoveMeeting'
+import { usePracticeWindows } from '@/composables/usePracticeWindows'
 import { useToast } from '@/composables/useToast'
 import { extractApiError } from '@/composables/useApiError'
 import { platform } from '@/platform'
@@ -300,6 +305,7 @@ import { practiceHasEnded } from '@/utils/practiceStatus'
 import { closedPracticeText } from '@/utils/closedPractice'
 import { VButton, VBackButton, VCard, VBadge, VEmptyState, VSkeleton } from '@/components/ui'
 import Banner from '@/components/shared/Banner.vue'
+import CheckinSentNote from '@/components/shared/CheckinSentNote.vue'
 import MoveMeetingDialog from '@/components/shared/MoveMeetingDialog.vue'
 import PracticePlaceholder from '@/components/shared/PracticePlaceholder.vue'
 import WriteToMasterButton from '@/components/shared/WriteToMasterButton.vue'
@@ -345,8 +351,8 @@ const myBooking = computed(() =>
   bookings.value.find((b) => b.practice_id === practiceId && b.status !== 'cancelled'),
 )
 
-/** One check-in per practice: once the booking has it, the button hides
- * (FE-49 -- it used to lock with a "checked-in" label). */
+/** One check-in per practice: once the booking has it, the button gives way
+ * to the sent note (FE-546). */
 const alreadyCheckedIn = computed(() => !!myBooking.value?.has_checkin)
 
 /**
@@ -440,6 +446,19 @@ const studentActions = computed(
     entry.value?.kind !== 'cancelled' &&
     entry.value?.kind !== 'host',
 )
+
+// The window the check-in button is judged by (FE-546).
+const { isInCheckinWindow } = usePracticeWindows()
+
+/** What stands in the check-in place: the button inside the window, the sent
+ *  note once done, nothing before the window or from the start on. Without the
+ *  practice's start there is nothing to judge by. */
+const checkinSlot = computed((): 'button' | 'sent' | null => {
+  const p = practice.value
+  if (!p || !studentActions.value || practiceStarted.value) return null
+  if (alreadyCheckedIn.value) return 'sent'
+  return isInCheckinWindow(new Date(p.scheduled_at).getTime(), now.value) ? 'button' : null
+})
 
 /** The meeting is one this build has no screen for. */
 const unknownCall = computed((): boolean => {

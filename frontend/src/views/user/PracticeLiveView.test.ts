@@ -82,6 +82,9 @@ import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, reactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
+import { PiniaColada } from '@pinia/colada'
+import { coladaOptions } from '@/composables/queries/setup'
+import { APP_SETTINGS_START } from '@/utils/appSettings'
 import PracticeLiveView from '@/views/user/PracticeLiveView.vue'
 import type { ClosedPractice } from '@/utils/closedPractice'
 import type {
@@ -94,6 +97,13 @@ import { ApiResponseError } from '@/api/client'
 import { useAuthStore } from '@/stores/auth'
 import { useCallOutageStore } from '@/stores/callOutage'
 import { SKIN_BRAND } from 'virtual:skin-brand'
+
+// FE-436: the instance's settings never answer unless a test makes them, so
+// the start values hold.
+const settingsAnswer = vi.hoisted(() => ({
+  get: (): Promise<unknown> => new Promise(() => {}),
+}))
+vi.mock('@/api/settings', () => ({ getAppSettings: () => settingsAnswer.get() }))
 
 const push = vi.fn()
 const back = vi.fn()
@@ -332,7 +342,7 @@ function mount(): HTMLElement {
   host = document.createElement('div')
   document.body.appendChild(host)
   app = createApp(PracticeLiveView).use(createTestI18n())
-  app.use(pinia)
+  app.use(pinia).use(PiniaColada, coladaOptions)
   app.mount(host)
   return host
 }
@@ -375,6 +385,7 @@ function buttonByText(label: string): HTMLButtonElement | undefined {
 }
 
 beforeEach(() => {
+  settingsAnswer.get = () => new Promise(() => {})
   pinia = createPinia()
   setActivePinia(pinia)
 
@@ -1203,36 +1214,109 @@ describe('PracticeLiveView', () => {
     })
   })
 
-  describe('check-in (FE-49: hidden, not locked)', () => {
-    it('before the practice and not yet checked in: the button is there and navigates to the check-in route', () => {
-      practicesState.selected = practice({ scheduled_at: '2100-01-01T10:00:00Z' })
+  describe('check-in (FE-49: hidden, not locked; FE-546: inside the window only)', () => {
+    const NOW = new Date('2026-07-20T12:00:00Z')
+    const HOUR = 3_600_000
+    const SENT = 'user.screens.checkin.sentNote'
+    /** The practice starts `ms` from now. */
+    function startsIn(ms: number): void {
+      practicesState.selected = practice({
+        status: 'scheduled',
+        scheduled_at: new Date(NOW.getTime() + ms).toISOString(),
+      })
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.setSystemTime(NOW)
+    })
+
+    it('more than 24 hours ahead: neither the button nor the note', async () => {
+      startsIn(24 * HOUR + 60_000)
       bookingsState.bookings = [booking({ has_checkin: false })]
       mount()
+      await flush()
 
-      checkinBtn()?.click()
+      expect(buttonByText('Войти')).toBeDefined()
+      expect(buttonByText('Check-in')).toBeUndefined()
+      expect(text()).not.toContain(SENT)
+    })
+
+    it('24 hours ahead: the button is there, enabled, and navigates to the check-in route', async () => {
+      startsIn(24 * HOUR)
+      bookingsState.bookings = [booking({ has_checkin: false })]
+      mount()
+      await flush()
+
+      expect(buttonByText('Check-in')?.disabled).toBe(false)
+      buttonByText('Check-in')?.click()
 
       expect(push).toHaveBeenCalledWith({ name: 'user-checkin', params: { practiceId: 'p1' } })
     })
 
-    it('already checked in: NO button (the "Check-in сделан" lock went with FE-49)', () => {
-      practicesState.selected = practice({ scheduled_at: '2100-01-01T10:00:00Z' })
+    it('already checked in: the sent note stands in the button place', async () => {
+      startsIn(HOUR)
       bookingsState.bookings = [booking({ has_checkin: true })]
       mount()
+      await flush()
 
-      expect(checkinBtn()).toBeNull()
+      expect(buttonByText('Check-in')).toBeUndefined()
+      expect(text()).toContain(SENT)
     })
 
-    it('the practice has started: NO button, checked in or not', () => {
-      practicesState.selected = practice({ scheduled_at: '2020-01-01T10:00:00Z' })
+    it('the button appears on the open screen once the window opens', async () => {
+      startsIn(24 * HOUR + 30_000)
       bookingsState.bookings = [booking({ has_checkin: false })]
       mount()
-      expect(checkinBtn()).toBeNull()
+      await flush()
+      expect(buttonByText('Check-in')).toBeUndefined()
+
+      await vi.advanceTimersByTimeAsync(60_000)
+
+      expect(buttonByText('Check-in')).toBeDefined()
+    })
+
+    it('judges by the window the instance sets', async () => {
+      settingsAnswer.get = () => Promise.resolve({ ...APP_SETTINGS_START, checkin_window_hours: 2 })
+      startsIn(5 * HOUR)
+      bookingsState.bookings = [booking({ has_checkin: false })]
+      mount()
+
+      await vi.waitFor(() => expect(buttonByText('Check-in')).toBeUndefined())
+    })
+
+    it.each([
+      { zone: 'master-practice-live', answer: PERSONAL },
+      { zone: 'practice-live', answer: HOST },
+    ])(
+      'the check-in place is a student one: empty in $zone for a $answer.kind entry',
+      async ({ zone, answer }) => {
+        routeState.name = zone
+        startsIn(HOUR)
+        bookingsState.bookings = [booking({ has_checkin: true })]
+        resolveEntry.mockResolvedValue(answer)
+        mount()
+        await flush()
+
+        expect(buttonByText('Check-in')).toBeUndefined()
+        expect(text()).not.toContain(SENT)
+      },
+    )
+
+    it('the practice has started: neither, checked in or not', async () => {
+      startsIn(-60_000)
+      bookingsState.bookings = [booking({ has_checkin: false })]
+      mount()
+      await flush()
+      expect(buttonByText('Check-in')).toBeUndefined()
       app?.unmount()
       host?.remove()
 
       bookingsState.bookings = [booking({ has_checkin: true })]
       mount()
-      expect(checkinBtn()).toBeNull()
+      await flush()
+      expect(buttonByText('Check-in')).toBeUndefined()
+      expect(text()).not.toContain(SENT)
     })
   })
 
