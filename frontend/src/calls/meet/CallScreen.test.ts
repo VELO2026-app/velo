@@ -348,6 +348,28 @@ describe('MeetCall: the host has a timer (FE-517)', () => {
     expect(byId('meet-timer-sheet')).toBeNull()
   })
 
+  it('its end stands above the stage, after the line about the connection', async () => {
+    await mount(true)
+    vi.useFakeTimers()
+    try {
+      await press(byId('meet-timer'))
+      await press(byId('meet-timer-start'))
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      await go('reconnecting')
+      const lines = byId('meet-timer-done')?.parentElement?.children
+      expect(Array.from(lines ?? [], (line) => line.getAttribute('data-testid'))).toEqual([
+        'meet-note',
+        'meet-timer-done',
+      ])
+
+      // The call is over: nothing of the timer is left on the end screen.
+      await go('ended')
+      expect(byId('meet-timer-done')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a participant has none', async () => {
     await mount(false)
     expect(byId('meet-timer')).toBeNull()

@@ -205,6 +205,14 @@ watch(
   overflow-y: auto;
 }
 
+/* No scrollbar where nothing scrolls. When a line takes height from the stage
+   (the connection, the end of the timer), the tiles follow a frame late; a bar
+   that comes and goes in between changes the width inside the size observer's
+   delivery, which is the "ResizeObserver loop" error the app reports. */
+.meet-stage--grid:not(:has(.meet-stage__grid--scrolls)) {
+  overflow: hidden;
+}
+
 .meet-stage__grid {
   display: flex;
   flex-wrap: wrap;

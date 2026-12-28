@@ -3,7 +3,9 @@
 
   Microphone, camera, arrangement, settings, leave -- in this order on every
   screen of the call, so the hand finds them without looking. The arrangement
-  is offered only where there is something to arrange (`canArrange`).
+  is offered only where there is something to arrange (`canArrange`). On a
+  phone held upright they stand on a panel of their own, each named, the
+  microphone and the camera with their state (FE-548).
 -->
 
 <template>
@@ -15,6 +17,11 @@
           : t('user.screens.meetCall.turnMicOn')
       "
       :caption="t('user.screens.meetCall.mic')"
+      :state-text="
+        media.mic.on.value
+          ? t('user.screens.meetCall.deviceOn')
+          : t('user.screens.meetCall.deviceOff')
+      "
       :off="!media.mic.on.value"
       :alert="media.mic.problem.value !== null"
       :busy="media.mic.busy.value"
@@ -31,6 +38,11 @@
           : t('user.screens.meetCall.turnCameraOn')
       "
       :caption="t('user.screens.meetCall.camera')"
+      :state-text="
+        media.camera.on.value
+          ? t('user.screens.meetCall.deviceOn')
+          : t('user.screens.meetCall.deviceOff')
+      "
       :off="!media.camera.on.value"
       :alert="media.camera.problem.value !== null"
       :busy="media.camera.busy.value"
@@ -117,6 +129,24 @@ const emit = defineEmits<{ arrange: []; settings: []; leave: [] }>()
   .meet-bar {
     flex-direction: column;
     gap: var(--space-3);
+  }
+}
+
+@media (max-width: 719px) and (orientation: portrait) {
+  .meet-bar {
+    align-items: flex-start;
+    gap: 0;
+    padding: var(--space-2) calc(env(safe-area-inset-right, 0px) + var(--velo-gap-10))
+      calc(env(safe-area-inset-bottom, 0px) + var(--space-3))
+      calc(env(safe-area-inset-left, 0px) + var(--velo-gap-10));
+    background: var(--velo-bg-card-solid);
+  }
+
+  /* Five equal places across, however many buttons there are and however long
+     their names. */
+  .meet-bar > * {
+    flex: 0 0 20%;
+    min-width: 0;
   }
 }
 </style>
