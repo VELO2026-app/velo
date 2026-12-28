@@ -105,6 +105,7 @@
           v-for="member in members"
           :key="member.id"
           class="group-detail__row-wrap"
+          :class="{ 'group-detail__row-wrap--tagged': member.tag }"
           @click="openProfile(member)"
         >
           <!-- The row's own control, laid over it: the tag's button is then a
@@ -115,15 +116,15 @@
             <template #lead>
               <VAvatar :name="member.name" :url="member.avatar_url ?? undefined" size="md" />
             </template>
-            <template #trailing>
+            <template #below>
               <!-- T24-19 (PROMPT №638): the per-row "..." menu (add to
                    group / add tag / remove from group / unblock) is REMOVED
                    from every row here -- it moved to the student profile's
                    own "..." menu (T24-9/10) and bottom action (T24-20,
                    unblock). Tapping the row still opens that profile
                    (openProfile above); only the tag chip stays as a
-                   read-only indicator on the row itself. -->
-              <div v-if="member.tag" class="group-detail__row-actions">
+                   read-only indicator under the name (DSGN-53, FE-540). -->
+              <div v-if="member.tag" class="group-detail__row-tag">
                 <TruncatedPill :label="member.tag" />
               </div>
             </template>
@@ -593,28 +594,23 @@ async function onDeleteConfirm(): Promise<void> {
   outline-offset: 2px;
 }
 
-/* The name and the tag keep their own widths while both fit. When they do not,
-   the tag is sure of four fifths of the free width and the name of one, and a
-   side that needs less hands the rest to the other. So a tag up to that size
-   looks as it did beside any name, and a longer one can no longer push the name
-   out of the row (FE-521). Four fifths, not less: a tag of 19 letters has to fit
-   beside a long name in Goodo's row at 390px, the narrowest one. */
-.group-detail__row-wrap :deep(.v-list-row__text),
-.group-detail__row-wrap :deep(.v-list-row__trailing) {
-  flex: 1 1 0;
-  min-width: 0;
-  max-width: max-content;
+/* The tag stands under the name, in the name's column (DSGN-53, FE-540): the
+   name is read whole, a long one on several lines, and the avatar lines up with
+   it rather than with the middle of the two. */
+.group-detail__row-wrap--tagged :deep(.v-list-row) {
+  align-items: flex-start;
 }
 
-.group-detail__row-wrap :deep(.v-list-row__trailing) {
-  flex-grow: 4;
-  margin-left: auto;
+.group-detail__row-wrap :deep(.v-list-row__title) {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.group-detail__row-actions {
+/* A flex row, so the pill is as wide as its own text and no wider than the
+   column: TruncatedPill measures itself by that width. */
+.group-detail__row-tag {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  margin-top: var(--space-1);
   min-width: 0;
 }
 </style>

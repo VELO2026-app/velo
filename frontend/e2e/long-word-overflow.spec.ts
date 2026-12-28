@@ -12,6 +12,9 @@
  * chip wraps and shows the whole name; a student's tag stays on one line, ends
  * with an ellipsis and opens in a card from a button of its own.
  *
+ * FE-540: in a group's members the tag stands under the name, which is read
+ * whole, and the button of a clipped tag is the right end of its pill.
+ *
  * What a browser shows and happy-dom cannot: the width a box's content spills by.
  */
 import type { Locator, Page } from '@playwright/test'
@@ -141,8 +144,8 @@ function group(name: string): Record<string, unknown> {
   return { id: 'g1', kind: 'custom', name, members_count: 1 }
 }
 
-/** The master's custom group with one student, tagged `tag`. */
-async function openGroup(page: Page, width: number, tag: string): Promise<MockApi> {
+/** The master's custom group with one student, tagged `tag` or not at all. */
+async function openGroup(page: Page, width: number, tag: string | null): Promise<MockApi> {
   const api = await signedIn(page, width, 'master')
   api.on('GET', '/api/v1/masters/me/groups', { items: [group('VIP')] })
   api.on(
@@ -170,6 +173,50 @@ async function hidden(chip: Locator): Promise<number> {
 
 const ellipsis = (text: Locator): Promise<string> =>
   text.evaluate((el) => getComputedStyle(el).textOverflow)
+
+/** A block's box on the screen. */
+async function box(
+  block: Locator,
+): Promise<{ x: number; y: number; width: number; height: number }> {
+  const found = await block.boundingBox()
+  if (!found) throw new Error('the block is not on the screen')
+  return found
+}
+
+/**
+ * The button continues its pill: no gap, square corners between them, the same
+ * top and height, a tap target wide and tall. Both boxes are read at once: a
+ * sheet may still be sliding in.
+ */
+async function expectJoined(truncated: Locator): Promise<void> {
+  const off = await truncated.evaluate((el) => {
+    const pillEl = el.firstElementChild!
+    const buttonEl = el.querySelector('.truncated-pill__reveal')!
+    const pill = pillEl.getBoundingClientRect()
+    const button = buttonEl.getBoundingClientRect()
+    const pillStyle = getComputedStyle(pillEl)
+    const buttonStyle = getComputedStyle(buttonEl)
+    return {
+      gap: Math.abs(button.left - pill.right),
+      top: Math.abs(button.top - pill.top),
+      height: Math.abs(button.height - pill.height),
+      corners: [
+        pillStyle.borderTopRightRadius,
+        pillStyle.borderBottomRightRadius,
+        buttonStyle.borderTopLeftRadius,
+        buttonStyle.borderBottomLeftRadius,
+      ],
+      wide: button.width,
+      tall: button.height,
+    }
+  })
+  expect(off.gap).toBeLessThan(1)
+  expect(off.top).toBeLessThan(1)
+  expect(off.height).toBeLessThan(1)
+  expect(off.corners).toEqual(['0px', '0px', '0px', '0px'])
+  expect(off.wide).toBeGreaterThanOrEqual(44)
+  expect(off.tall).toBeGreaterThanOrEqual(44)
+}
 
 /** TruncatedPill measures in a frame of its own: ask after it has had two. */
 const measured = (page: Page): Promise<unknown> =>
@@ -445,10 +492,15 @@ for (const width of [390, 430]) {
     const reveal = row.getByRole('button', { name: `Expand: ${WORD}` })
     await expect(reveal).toBeInViewport({ ratio: 1 })
     expect(await spill(page.locator(SCREEN))).toBe(0)
-    // One line with an ellipsis, and the student's name keeps its fifth beside it.
-    expect((await row.locator('.v-tag').boundingBox())!.height).toBeLessThan(32)
+    // Under the whole name: one line with an ellipsis, the button at its end.
+    const title = row.locator('.v-list-row__title')
+    const tag = row.locator('.v-tag')
+    expect(await hidden(title)).toBe(0)
+    expect((await box(tag)).y).toBeGreaterThanOrEqual(
+      (await box(title)).y + (await box(title)).height,
+    )
     expect(await ellipsis(row.locator('.truncated-pill__text'))).toBe('ellipsis')
-    expect((await row.locator('.v-list-row__title').boundingBox())!.width).toBeGreaterThan(40)
+    await expectJoined(row.locator('.truncated-pill'))
 
     // Tab from the row's own button reaches the tag's, with a ring to see.
     await row.getByRole('button', { name: 'Anna Petrova' }).focus()
@@ -485,6 +537,10 @@ for (const width of [390, 430]) {
     await expect(page.locator('.truncated-pill__reveal')).toBeInViewport({ ratio: 1 })
     expect(await spill(page.locator(SCREEN))).toBe(0)
     await expect(page.getByRole('button', { name: 'Group menu' })).toBeInViewport({ ratio: 1 })
+    // The name wraps and is read whole.
+    const title = page.locator('.group-detail__row-wrap .v-list-row__title')
+    expect(await hidden(title)).toBe(0)
+    expect((await box(title)).height).toBeGreaterThan(44)
   })
 
   test(`a short tag in a group's members has no button at ${width} px`, async ({ page }) => {
@@ -511,31 +567,66 @@ for (const width of [390, 430]) {
     await expect(page).toHaveURL(/\/master\/students\/s1/)
   })
 
-  test(`a name and a short tag keep to the two ends of a member's row at ${width} px`, async ({
+  test(`a short tag stands under the name, as wide as its own text, at ${width} px`, async ({
     page,
   }) => {
-    const api = await signedIn(page, width, 'master')
-    api.on('GET', '/api/v1/masters/me/groups', { items: [group('VIP')] })
-    api.on(
-      'GET',
-      '/api/v1/masters/me/groups/g1/members',
-      paged([{ id: 's1', name: 'Анна Петрова', avatar_url: null, tag: 'VIP' }]),
-    )
-    await page.goto('/master/groups/g1')
+    await openGroup(page, width, 'VIP')
     const row = page.locator('.group-detail__row-wrap .v-list-row')
-    await expect(row.locator('.v-tag')).toHaveText('VIP')
+    const tag = row.locator('.v-tag')
+    await expect(tag).toHaveText('VIP')
     await measured(page)
-    expect(await hidden(row.locator('.v-list-row__title'))).toBe(0)
-    // How far the tag stops short of the row's inner edge.
-    const short = await row.evaluate((el) => {
+    const title = await box(row.locator('.v-list-row__title'))
+    const pill = await box(tag)
+    expect(pill.y).toBeGreaterThanOrEqual(title.y + title.height)
+    expect(Math.abs(pill.x - title.x)).toBeLessThan(1)
+    expect(pill.width).toBeLessThan(title.width / 2)
+    // The avatar lines up with the name, not with the middle of the two.
+    const avatar = await box(row.locator('.v-list-row__lead'))
+    expect(Math.abs(avatar.y - title.y)).toBeLessThan(2)
+  })
+
+  test(`a member with no tag keeps the name level with the avatar at ${width} px`, async ({
+    page,
+  }) => {
+    await openGroup(page, width, null)
+    const row = page.locator('.group-detail__row-wrap .v-list-row')
+    await expect(row).toBeVisible()
+    const title = await box(row.locator('.v-list-row__title'))
+    const avatar = await box(row.locator('.v-list-row__lead'))
+    expect(Math.abs(avatar.y + avatar.height / 2 - (title.y + title.height / 2))).toBeLessThan(1)
+  })
+
+  test(`a picked chip's button has a focus ring apart from its edge at ${width} px`, async ({
+    page,
+    browserName,
+  }) => {
+    await openTagSheet(page, width, [WORD])
+    const sheet = page.locator('.v-sheet__panel')
+    const chip = sheet.getByRole('button', { name: WORD, exact: true })
+    await chip.click()
+    await expect(sheet.getByRole('textbox')).toHaveValue(WORD)
+    const reveal = sheet.getByRole('button', { name: `Expand: ${WORD}` })
+    await chip.focus()
+    await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
+    await expect(reveal).toBeFocused()
+
+    const ring = await reveal.evaluate((el) => {
       const style = getComputedStyle(el)
-      const end =
-        el.getBoundingClientRect().right -
-        parseFloat(style.borderRightWidth) -
-        parseFloat(style.paddingRight)
-      return end - el.querySelector('.v-tag')!.getBoundingClientRect().right
+      return {
+        line: style.outlineStyle,
+        width: parseFloat(style.outlineWidth),
+        offset: parseFloat(style.outlineOffset),
+        edge: parseFloat(style.borderTopWidth),
+        edgeColor: style.borderTopColor,
+        chipColor: getComputedStyle(el.previousElementSibling!).borderTopColor,
+      }
     })
-    expect(Math.abs(short)).toBeLessThan(1)
+    // The button's outline is the picked chip's own, so the two read as one.
+    expect(ring.edgeColor).toBe(ring.chipColor)
+    // The ring is that colour too: it shows only with the button's own fill
+    // between it and the edge.
+    expect(ring.line).toBe('solid')
+    expect(-ring.offset - ring.width - ring.edge).toBeGreaterThanOrEqual(2)
   })
 
   test(`long tags in the palette are read before the pick at ${width} px`, async ({ page }) => {
@@ -544,6 +635,7 @@ for (const width of [390, 430]) {
     const sheet = page.locator('.v-sheet__panel')
     await expect(sheet.locator('.truncated-pill__reveal')).toHaveCount(2)
     expect(await sheet.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0)
+    await expectJoined(sheet.locator('.truncated-pill--clipped').first())
 
     // A one-letter chip is still a tap target wide.
     const tiny = await sheet.getByRole('button', { name: 'I', exact: true }).boundingBox()
@@ -572,9 +664,7 @@ for (const width of [390, 430]) {
 // 372 px gives a member's row the width Goodo leaves it on a 390 px screen: its
 // side rails are 33px against the core's 24px.
 for (const width of [372, 390, 430]) {
-  test(`a tag of eighteen letters stays whole in a member's row at ${width} px`, async ({
-    page,
-  }) => {
+  test(`ordinary names and tags are whole in a member's row at ${width} px`, async ({ page }) => {
     const api = await signedIn(page, width, 'master')
     api.on('GET', '/api/v1/masters/me/groups', { items: [group('VIP')] })
     api.on(
@@ -583,8 +673,12 @@ for (const width of [372, 390, 430]) {
       paged([
         { id: 's1', name: 'Анна', avatar_url: null, tag: 'Постоянные клиенты' },
         { id: 's2', name: 'Anna', avatar_url: null, tag: 'Йога для начинающих' },
-        // A name too long to sit beside it gives way, as it always did.
-        { id: 's3', name: 'Анна Петрова', avatar_url: null, tag: 'Постоянные клиенты' },
+        {
+          id: 's3',
+          name: 'Александра Константинопольская',
+          avatar_url: null,
+          tag: 'Постоянные клиенты',
+        },
       ]),
     )
     await page.goto('/master/groups/g1')
@@ -592,6 +686,9 @@ for (const width of [372, 390, 430]) {
     await expect(tags).toHaveCount(3)
     await measured(page)
     for (const tag of await tags.all()) expect(await hidden(tag)).toBe(0)
+    for (const name of await page.locator('.v-list-row__title').all()) {
+      expect(await hidden(name)).toBe(0)
+    }
     await expect(page.locator('.truncated-pill__reveal')).toHaveCount(0)
   })
 }
