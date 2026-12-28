@@ -4,7 +4,8 @@
 //
 // The one way into another role, shared by the profile rows
 // (components/shared/RoleSwitchSection.vue), the admin on a phone
-// (components/console/phone/PhoneActions.vue, FE-415) and, on a computer
+// (components/console/phone/PhoneActions.vue, FE-415), the admin in the master
+// cabinet (components/shared/AdminCabinetNotice.vue, FE-549) and, on a computer
 // (FE-411), the side menus and the web stub. The server decides which roles an
 // account has (authStore.allowedRoles) and enforces it.
 // =============================================================================
