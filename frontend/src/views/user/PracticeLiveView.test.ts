@@ -1504,6 +1504,28 @@ describe('PracticeLiveView', () => {
       expect(reread()?.classList.contains('v-btn--loading')).toBe(true)
     })
 
+    it('a retry that fails again is free, and the next press brings Check-in', async () => {
+      cardKeepsFailing()
+      mount()
+      await flush()
+
+      reread()?.click()
+      await flush()
+
+      await vi.waitFor(() => expect(reread()?.disabled).toBe(false))
+      expect(reread()?.classList.contains('v-btn--loading')).toBe(false)
+      expect(fetchPractice).toHaveBeenCalledTimes(2)
+
+      fetchPractice.mockImplementation(async () => {
+        practicesState.selectedError = null
+        practicesState.selected = ownCard()
+      })
+      reread()?.click()
+      await flush()
+
+      expect(buttonByText('Check-in')).toBeDefined()
+    })
+
     it.each([
       { when: 'the card has not answered', card: null, kind: 'personal', list: 'read' },
       { when: 'the list has not answered', card: 'boom', kind: 'personal', list: 'pending' },

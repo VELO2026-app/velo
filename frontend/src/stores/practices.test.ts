@@ -104,6 +104,42 @@ describe('usePracticesStore', () => {
       expect(store.selectedClosed).toBeNull()
     })
 
+    it.each(['success', 'failure'])(
+      'two reads of one practice at once, the %s lands first: the card stays (FE-546)',
+      async (landsFirst) => {
+        let resolveOne: (v: PracticeResponse) => void = () => {}
+        let rejectOther: (e: unknown) => void = () => {}
+        vi.mocked(practicesApi.getPractice)
+          .mockReturnValueOnce(
+            new Promise<PracticeResponse>((resolve) => {
+              resolveOne = resolve
+            }),
+          )
+          .mockReturnValueOnce(
+            new Promise<PracticeResponse>((_resolve, reject) => {
+              rejectOther = reject
+            }),
+          )
+        const store = usePracticesStore()
+        const first = store.fetchPractice('p1')
+        const second = store.fetchPractice('p1')
+
+        const succeed = async () => {
+          resolveOne(fakePractice({ id: 'p1' }))
+          await first
+        }
+        const fail = async () => {
+          rejectOther(new Error('timeout'))
+          await second
+        }
+        for (const land of landsFirst === 'success' ? [succeed, fail] : [fail, succeed]) {
+          await land()
+        }
+
+        expect(store.selected?.id).toBe('p1')
+      },
+    )
+
     describe('F-01 race guard', () => {
       it('a late SUCCESS for a superseded id does not overwrite the newer selection', async () => {
         let resolveA: (v: PracticeResponse) => void = () => {}
