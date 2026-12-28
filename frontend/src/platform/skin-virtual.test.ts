@@ -12,7 +12,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { CORE_SKIN, readSkin } from './skin'
-import { SKIN_BRAND_ID, SKIN_MOOD_ID, SKIN_TOKENS_ID, skinVirtualModules } from './skin-virtual'
+import {
+  SKIN_BRAND_ID,
+  SKIN_DIRECTION_ID,
+  SKIN_MOOD_ID,
+  SKIN_TOKENS_ID,
+  skinVirtualModules,
+} from './skin-virtual'
 import { FIXTURE_TOKENS, writeSkinPackage } from './skin.test.fixture'
 
 const created: string[] = []
@@ -114,6 +120,19 @@ describe('skinVirtualModules', () => {
     const moodIcons = { bad: tree, low: tree, neutral: tree, good: tree, fire: tree }
     const source = serve(skinVirtualModules(dir, { ...skin, moodIcons }), SKIN_MOOD_ID) ?? ''
     expect(source).toBe(`export const SKIN_MOOD_ICONS = ${JSON.stringify(moodIcons)}\n`)
+  })
+
+  it('the direction module: null for the core build, the trees of a package that ships them (FE-381)', () => {
+    expect(serve(skinVirtualModules('/nonexistent', null), SKIN_DIRECTION_ID)).toBe(
+      'export const SKIN_DIRECTION_ICON = null\n',
+    )
+    const dir = publicWithTokens({ primary: { $value: '#123456' } })
+    const skin = readSkin(dir)
+    if (skin === null) throw new Error('the fixture skin did not load')
+    const directionIcon = { default: { tag: 'svg', attrs: { viewBox: '0 0 8 8' } }, small: null }
+    expect(serve(skinVirtualModules(dir, { ...skin, directionIcon }), SKIN_DIRECTION_ID)).toBe(
+      `export const SKIN_DIRECTION_ICON = ${JSON.stringify(directionIcon)}\n`,
+    )
   })
 
   it('leaves foreign ids alone', () => {

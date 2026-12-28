@@ -14,7 +14,9 @@ import { join } from 'node:path'
 
 import { materializedSkinTokens, readSkin, skinBackgroundFormat } from './skin'
 import {
+  DIRECTION_MARKS,
   FIXTURE_BRAND,
+  directionIconFiles,
   moodIconFiles,
   png,
   writeSkinPackage,
@@ -58,6 +60,7 @@ describe('readSkin (tz-whitelabel §3)', () => {
       supportEmail: null,
       supportMark: 'logo',
       moodIcons: null,
+      directionIcon: null,
       layouts: {},
       headingWeight: 600,
       background: null,
@@ -91,6 +94,14 @@ describe('readSkin (tz-whitelabel §3)', () => {
       'good',
       'fire',
     ])
+  })
+
+  it('a package with the direction icon reads both drawings (contract 2.12, FE-381)', () => {
+    const extra = directionIconFiles()
+    const dir = withPackage({ manifest: 'schema: 1\ncontract: "2.12"\n', extra })
+    const icon = readSkin(dir)?.directionIcon
+    expect(icon?.default.children?.[0]?.attrs?.d).toBe(DIRECTION_MARKS.default)
+    expect(icon?.small?.children?.[0]?.attrs?.d).toBe(DIRECTION_MARKS.small)
   })
 
   it('a package without the logo set reads hasLogo: false (VeloLogo shows its icon)', () => {
