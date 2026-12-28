@@ -5,6 +5,10 @@
   subtitle text column, and an optional trailing visual (value / chevron). Used by
   the admin detail lists (low check-in practices, top loyal users, per-master payouts).
 
+  The `below` slot puts content of the caller's own under the title, inside the
+  text column, so it takes that column's width rather than competing with the
+  title for the row (FE-540: a student's tag under the name).
+
   Usage:
     <VListRow title="Anna K." subtitle="15 practices • 3 masters">
       <template #lead><VAvatar /></template>
@@ -25,6 +29,7 @@
     <div class="v-list-row__text">
       <span class="v-list-row__title">{{ title }}</span>
       <span v-if="subtitle" class="v-list-row__sub">{{ subtitle }}</span>
+      <slot name="below" />
     </div>
     <span v-if="$slots.trailing" class="v-list-row__trailing"><slot name="trailing" /></span>
   </component>

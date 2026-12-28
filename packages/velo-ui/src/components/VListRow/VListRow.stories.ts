@@ -41,6 +41,14 @@ export const WithTrailing: Story = {
   }),
 }
 
+export const WithBelow: Story = {
+  render: () => ({
+    components: { VListRow, VAvatar },
+    template:
+      '<VListRow title="Anna K."><template #lead><VAvatar name="Anna K." /></template><template #below><span>Evening group</span></template></VListRow>',
+  }),
+}
+
 export const Clickable: Story = {
   render: () => ({
     components: { VListRow },

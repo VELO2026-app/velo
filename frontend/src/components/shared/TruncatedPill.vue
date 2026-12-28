@@ -1,10 +1,11 @@
 <!--
-  VELO Frontend -- TruncatedPill (FE-521, DSGN-53 variant 3)
+  VELO Frontend -- TruncatedPill (FE-521, FE-540, DSGN-53 variant 3)
 
   A tag or a selectable chip that stays on ONE line. When its text does not fit,
   the line ends with an ellipsis and a button of its own opens a card with the
-  whole text. A text that fits looks exactly like a plain VTag / VChip: no
-  button, no reserved space.
+  whole text. The button is the right end of the pill, as the DSGN-53 frames
+  draw it: the two read as one shape, 44px tall. A text that fits looks exactly
+  like a plain VTag / VChip: no button, no reserved space.
 
   The button is separate from the chip on purpose: in the tag palette a tap on
   the chip picks the tag, and two tags that start the same way must be told apart
@@ -15,7 +16,11 @@
 -->
 
 <template>
-  <span ref="rootEl" class="truncated-pill" :class="{ 'truncated-pill--clipped': clipped }">
+  <span
+    ref="rootEl"
+    class="truncated-pill"
+    :class="{ 'truncated-pill--clipped': clipped, 'truncated-pill--selectable': selectable }"
+  >
     <VChip
       v-if="selectable"
       size="md"
@@ -35,12 +40,12 @@
       v-if="clipped"
       ref="revealEl"
       type="button"
-      class="truncated-pill__reveal velo-tap-target"
+      class="truncated-pill__reveal"
       aria-haspopup="dialog"
       :aria-label="`${t('ui.expand')}: ${label}`"
       @click.stop="openCard"
     >
-      <IconChevronRight class="truncated-pill__icon" :size="16" />
+      <IconChevronRight :size="16" />
     </button>
   </span>
 
@@ -136,8 +141,7 @@ function openCard(): void {
 <style scoped>
 .truncated-pill {
   display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
+  align-items: stretch;
   min-width: 0;
   max-width: 100%;
 }
@@ -158,6 +162,14 @@ function openCard(): void {
   text-overflow: ellipsis;
 }
 
+/* A clipped pill gives up its right corners to the button, and the flex line
+   stretches it to the button's height. Neither changes its width, which
+   measure() reads. */
+.truncated-pill--clipped .truncated-pill__pill {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
 .truncated-pill__reveal {
   /* Above a row's own full-size button (MasterGroupDetailView). */
   z-index: 1;
@@ -165,24 +177,42 @@ function openCard(): void {
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: var(--velo-size-36);
-  height: var(--velo-size-36);
+  min-width: var(--velo-size-44);
+  min-height: var(--velo-size-44);
   padding: 0;
-  border: 1px solid var(--velo-glass-border);
-  border-radius: var(--radius-full);
-  background: var(--velo-glass-blue-15);
-  color: var(--velo-primary);
+  border: 0;
+  border-radius: var(--velo-radius-badge);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  /* One step darker than the VTag's own fill, under any skin's blue. */
+  background:
+    linear-gradient(var(--velo-glass-blue-15), var(--velo-glass-blue-15)), var(--velo-blue-100);
+  color: var(--velo-primary-dark);
   cursor: pointer;
 }
 
-.truncated-pill__reveal:focus-visible {
-  outline: 2px solid var(--velo-primary);
-  outline-offset: 2px;
+/* The same for the VChip: its glass fill, border and round end. */
+.truncated-pill--selectable .truncated-pill__reveal {
+  border: 1px solid var(--velo-glass-border);
+  border-left: 0;
+  border-radius: var(--radius-full);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  background:
+    linear-gradient(var(--velo-glass-blue-15), var(--velo-glass-blue-15)), var(--velo-glass-blue-15);
+  color: var(--velo-primary);
 }
 
-/* The set has one chevron, pointing right; here it opens downwards. */
-.truncated-pill__icon {
-  transform: rotate(90deg);
+/* Drawn inside the button: outside it the ring would cut into the pill. */
+.truncated-pill__reveal:focus-visible {
+  outline: 2px solid var(--velo-primary);
+  outline-offset: -2px;
+}
+
+/* A picked chip has a solid border: its button carries the same outline, or
+   the dark chip stands a pixel taller than the light button beside it. */
+.truncated-pill__pill[data-velo-active] + .truncated-pill__reveal {
+  border-color: var(--velo-primary);
 }
 
 .truncated-pill__full {
