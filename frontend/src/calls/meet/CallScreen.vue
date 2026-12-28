@@ -23,7 +23,8 @@
 
   The host also has a timer in the header (MeetTimer, FE-517): it is theirs
   alone, nothing of it goes to the others. When the time is out a line says so
-  under the header for a few seconds, after the line about what is wrong.
+  under the header for a few seconds, after the line about what is wrong; while
+  a dialog of the call is open, the line waits for it to go.
 
   Emits `close`: `attended` says whether the person was in the call, the
   practice screen decides where they go next. Emits `moved` when they go on to
@@ -61,6 +62,7 @@
           v-if="isHost && place === 'stage'"
           v-model:open="timerOpen"
           :speaker-id="media.speakerId.value"
+          :covered="settingsOpen || leaveOpen || move.reason.value !== null"
           @telling="timeUp = $event"
         />
       </header>

@@ -4,8 +4,9 @@
   A button in the header of the call that shows the time left, and a sheet to
   set it: start, pause, reset. When the time is out the host hears a chime, a
   screen reader is told once, and `telling` is true for five seconds: the call
-  screen shows the line under the header (FE-548, DSGN-80). The counter stays
-  at 0:00 until it is reset or started again.
+  screen shows the line under the header (FE-548, DSGN-80). A dialog over the
+  screen (`covered`) puts the line off, not the words for a screen reader. The
+  counter stays at 0:00 until it is reset or started again.
 
   The timer lives on the host's device alone: nothing goes to the others, and
   it is gone when the call leaves the stage (the parent unmounts it). The
@@ -45,9 +46,6 @@
         <VButton v-else block data-testid="meet-timer-resume" @click="resume">{{
           t('user.screens.meetCall.timer.resume')
         }}</VButton>
-        <VButton variant="secondary" block data-testid="meet-timer-reset" @click="countdown.stop()">
-          {{ t('user.screens.meetCall.timer.reset') }}
-        </VButton>
       </template>
 
       <template v-else>
@@ -90,25 +88,29 @@
         <VButton block data-testid="meet-timer-start" @click="start">{{
           t('user.screens.meetCall.timer.start')
         }}</VButton>
-        <VButton
-          v-if="state === 'done'"
-          variant="secondary"
-          block
-          data-testid="meet-timer-reset"
-          @click="countdown.stop()"
-        >
-          {{ t('user.screens.meetCall.timer.reset') }}
-        </VButton>
       </template>
+
+      <VButton
+        v-if="state !== 'idle'"
+        variant="secondary"
+        block
+        data-testid="meet-timer-reset"
+        @click="countdown.stop()"
+      >
+        {{ t('user.screens.meetCall.timer.reset') }}
+      </VButton>
 
       <p class="meet-timer__note">{{ t('user.screens.meetCall.timer.onlyYou') }}</p>
     </div>
   </VBottomSheet>
 
-  <!-- There before the words, so that they are read out. -->
-  <span class="velo-sr-only" role="status" data-testid="meet-timer-said">{{
-    telling ? t('user.screens.meetCall.timer.done') : ''
-  }}</span>
+  <!-- A child of <body>, which an open dialog leaves to a screen reader; there
+       before the words, so that they are read out. -->
+  <Teleport to="body">
+    <span class="velo-sr-only" role="status">{{
+      said ? t('user.screens.meetCall.timer.done') : ''
+    }}</span>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
@@ -124,6 +126,8 @@ import { formatStopwatch } from '@/utils/audio'
 const props = defineProps<{
   /** The output the host chose in the call's settings. */
   speakerId: string
+  /** A dialog of the call lies over the screen. */
+  covered: boolean
 }>()
 const emit = defineEmits<{
   /** Whether the end of the time is to be shown now. */
@@ -182,31 +186,41 @@ watch(
 
 const telling = ref(false)
 watch(telling, (on) => emit('telling', on))
+/** The live region holds the words of this end. */
+const said = ref(false)
 /** The end has not had its time on screen yet. */
 let owed = false
 let calm: ReturnType<typeof setTimeout> | null = null
 
 /**
- * The end takes its five seconds only while there is somebody to see it. A line
- * already up stays up on a hidden page, so that it is not read out again, and
- * gets its full time on the return.
+ * A screen reader is told of the end at once, under a dialog too. The line takes
+ * its five seconds only while it can be seen: a line already up stays up on a
+ * hidden page or under a dialog and gets its full time afterwards. A hidden page
+ * holds back the words as well, until the person is back.
  */
 function tell(): void {
   if (calm !== null) clearTimeout(calm)
   calm = null
-  if (!owed) telling.value = false
-  else if (!isDocumentHidden()) {
-    telling.value = true
-    calm = setTimeout(() => {
-      owed = false
-      telling.value = false
-    }, DONE_MS)
+  if (!owed) {
+    telling.value = false
+    said.value = false
+    return
   }
+  if (isDocumentHidden()) return
+  said.value = true
+  if (props.covered) return
+  telling.value = true
+  calm = setTimeout(() => {
+    owed = false
+    telling.value = false
+    said.value = false
+  }, DONE_MS)
 }
 watch(state, (now) => {
   owed = now === 'done'
   tell()
 })
+watch(() => props.covered, tell)
 onDocumentEvent('visibilitychange', tell)
 
 onBeforeUnmount(() => {

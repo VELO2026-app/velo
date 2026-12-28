@@ -61,8 +61,10 @@ vi.mock('./MeetBar.vue', () => ({
     emits: ['settings', 'arrange', 'leave'],
     setup:
       (_: unknown, { emit }: { emit: (name: string) => void }) =>
-      () =>
+      () => [
         h('button', { 'data-testid': 'settings', onClick: () => emit('settings') }),
+        h('button', { 'data-testid': 'leave', onClick: () => emit('leave') }),
+      ],
   },
 }))
 
@@ -365,6 +367,52 @@ describe('MeetCall: the host has a timer (FE-517)', () => {
       // The call is over: nothing of the timer is left on the end screen.
       await go('ended')
       expect(byId('meet-timer-done')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    {
+      dialog: 'the question of leaving',
+      open: () => press(byId('leave')),
+      close: () => press(button('user.screens.meetCall.leave.stay')),
+    },
+    {
+      dialog: 'the settings',
+      open: () => press(byId('settings')),
+      // A tap on the backdrop of that sheet: the timer's own may still be fading.
+      close: () =>
+        press(
+          Array.from(document.querySelectorAll<HTMLElement>('.v-sheet__overlay')).find((sheet) =>
+            sheet.textContent?.includes('user.screens.meetCall.devices'),
+          ),
+        ),
+    },
+    {
+      dialog: 'the question of moving',
+      open: () => go('reconnecting', true),
+      close: () => press(button(`${WORDS}.wait`)),
+    },
+  ])('$dialog: the end is read out under it, the line waits for it', async ({ open, close }) => {
+    vi.useFakeTimers()
+    try {
+      await mount(true)
+      await press(byId('meet-timer'))
+      await press(byId('meet-timer-start'))
+      await open()
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      await settle()
+      // The dialog made the call inert; the live region stands outside of it.
+      expect(byId('meet-call')?.closest('[inert]')).not.toBeNull()
+      const region = document.querySelector('body > [role="status"]')
+      expect(region?.textContent?.trim()).toBe('user.screens.meetCall.timer.done')
+      expect(region?.closest('[inert]')).toBeNull()
+      expect(byId('meet-timer-done')).toBeNull()
+
+      await close()
+      // The words are said already: the line is for the eye alone.
+      expect(byId('meet-timer-done')?.getAttribute('aria-hidden')).toBe('true')
     } finally {
       vi.useRealTimers()
     }

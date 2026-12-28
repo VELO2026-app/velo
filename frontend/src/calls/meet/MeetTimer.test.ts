@@ -50,6 +50,7 @@ class FakeAudioContext {
 
 let app: App | null = null
 const speaker = ref('default')
+const covered = ref(false)
 /** What the call screen was told about the line, in order. */
 let told: boolean[] = []
 
@@ -59,10 +60,15 @@ async function settle(): Promise<void> {
 
 async function mount(speakerId = 'default'): Promise<void> {
   speaker.value = speakerId
+  covered.value = false
   told = []
   app = createApp({
     render: () =>
-      h(MeetTimer, { speakerId: speaker.value, onTelling: (on: boolean) => told.push(on) }),
+      h(MeetTimer, {
+        speakerId: speaker.value,
+        covered: covered.value,
+        onTelling: (on: boolean) => told.push(on),
+      }),
   }).use(createTestI18n())
   app.mount(document.body.appendChild(document.createElement('div')))
   await settle()
@@ -73,8 +79,8 @@ const state = () => byId('meet-timer')?.getAttribute('data-state')
 const shown = () => byId('meet-timer')?.textContent?.trim()
 /** The line is up: what the call screen was told last. */
 const up = () => told.at(-1) === true
-/** What a screen reader is told. */
-const said = () => byId('meet-timer-said')?.textContent?.trim()
+/** What a screen reader is told: by a live region an open dialog leaves alone. */
+const said = () => document.querySelector('body > [role="status"]')?.textContent?.trim()
 const DONE = 'user.screens.meetCall.timer.done'
 const press = async (id: string) => {
   byId(id)?.click()
@@ -82,6 +88,12 @@ const press = async (id: string) => {
 }
 const wait = async (ms: number) => {
   await vi.advanceTimersByTimeAsync(ms)
+  await settle()
+}
+
+/** A dialog of the call opens over the screen, or goes. */
+const cover = async (on: boolean) => {
+  covered.value = on
   await settle()
 }
 
@@ -189,6 +201,7 @@ describe('MeetTimer', () => {
     await press('meet-timer-start')
     expect(state()).toBe('running')
     expect(up()).toBe(false)
+    expect(said()).toBe('')
 
     await look(true)
     await look(false)
@@ -229,8 +242,10 @@ describe('MeetTimer', () => {
     expect(state()).toBe('done')
     expect(sound.notes).toBe(3)
     expect(up()).toBe(false)
+    expect(said()).toBe('')
 
     await look(false)
+    expect(said()).toBe(DONE)
     await wait(4900)
     expect(up()).toBe(true)
     await wait(100)
@@ -251,6 +266,42 @@ describe('MeetTimer', () => {
     await wait(60_000)
     expect(up()).toBe(true)
     await look(false)
+    await wait(4900)
+    expect(up()).toBe(true)
+    await wait(100)
+    expect(told).toEqual([true, false])
+  })
+
+  it('under a dialog the words are said at once, and the line waits for it to go', async () => {
+    await mount()
+    await press('meet-timer')
+    await press('meet-timer-start')
+    await cover(true)
+    await wait(5 * 60_000 + 60_000)
+    expect(said()).toBe(DONE)
+    expect(up()).toBe(false)
+
+    await cover(false)
+    await wait(4900)
+    expect(up()).toBe(true)
+    await wait(100)
+    expect(said()).toBe('')
+
+    // Told once: the next dialog brings nothing back.
+    await cover(true)
+    await cover(false)
+    expect(told).toEqual([true, false])
+  })
+
+  it('a dialog over the line: it stays up, and gets its time afterwards', async () => {
+    await mount()
+    await press('meet-timer')
+    await press('meet-timer-start')
+    await wait(5 * 60_000 + 3000)
+    await cover(true)
+    await wait(60_000)
+    expect(up()).toBe(true)
+    await cover(false)
     await wait(4900)
     expect(up()).toBe(true)
     await wait(100)
