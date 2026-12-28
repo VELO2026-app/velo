@@ -57,6 +57,14 @@ describe('the direction icon of a package (contract 2.12)', () => {
     )
   })
 
+  it('a manifest without a contract is refused for that, not crashed on reading its minor', () => {
+    const pkg = loadSkinPackage(
+      writeSkinPackage({ manifest: 'schema: 1\n', extra: directionIconFiles() }),
+      GOLDEN,
+    )
+    expect(pkg.problems.join('\n')).toContain('contract must be a quoted point "X.Y"')
+  })
+
   it('the small drawing does not ship alone', () => {
     const pkg = load({ 'assets/direction/default-small.svg': directionSvg(DIRECTION_MARKS.small) })
     expect(pkg.problems).toContain(

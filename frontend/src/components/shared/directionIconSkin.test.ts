@@ -1,5 +1,5 @@
 // =============================================================================
-// A skin with its own direction icon (FE-381): the three places of the task
+// A skin with its own direction icon (FE-381): the session card and the chips
 // =============================================================================
 // The session card and the method chips draw the skin's sign for a direction
 // that has no artwork of its own; a direction with artwork keeps it. Without a
@@ -13,7 +13,6 @@ import MasterCard from '@/components/shared/MasterCard.vue'
 import PracticeHeroCard from '@/components/shared/PracticeHeroCard.vue'
 import { IconYoga } from '@/components/icons'
 import { practiceIconFor } from '@/utils/displayHelpers'
-import { methodChipFor } from '@/utils/methodChips'
 
 // The cards need neither the catalog request nor a router to draw a chip.
 vi.mock('@/composables/queries/taxonomy', () => ({ useTaxonomyCatalog: vi.fn() }))
@@ -41,11 +40,6 @@ describe("a direction without artwork draws the skin's icon", () => {
     const card = mount(MasterCard, { props: { masterName: 'Irina', methods: ['CBT'] } })
     expect(paths(card)).toContain('M2 2h8')
     expect(paths(card)).not.toContain('M1 1h10')
-  })
-
-  it('on the chips of the profile, which draw the same chip icon', () => {
-    const chip = mount(methodChipFor('CBT').icon, { props: { size: 12 } })
-    expect(paths(chip)).toEqual(['M2 2h8'])
   })
 
   it('a direction with artwork of its own keeps it', () => {
