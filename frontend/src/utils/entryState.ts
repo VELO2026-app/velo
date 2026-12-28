@@ -16,12 +16,10 @@
 //   none        -- the practice has no call.
 // =============================================================================
 
-import type { BookingWithPracticeResponse, PracticeResponse } from '@/api/types'
+import type { BookingWithPracticeResponse } from '@/api/types'
 
 /** The word of a booking. */
 export type BookingEntryState = BookingWithPracticeResponse['entry_state']
-/** The word of a practice, as its own master gets it. */
-export type EntryState = NonNullable<PracticeResponse['entry_state']>
 
 /** The practice went on to another service (its master moved it). */
 export function meetingMoved(p: { meeting_fallback?: boolean | undefined }): boolean {
