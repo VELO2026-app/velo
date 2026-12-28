@@ -63,7 +63,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from '@/locales'
 import { host } from '@/platform/host'
 import { VButton, VChip, VModal, VTag } from '@/components/ui'
@@ -123,6 +123,10 @@ function scheduleMeasure(): void {
 
 // The root's size is the one thing the layout can change under the pill.
 watch([rootSize, () => props.label, cardOpen], scheduleMeasure)
+
+// The first answer comes before the first paint: a button that appears a frame
+// later would push down everything under the pill.
+onMounted(measure)
 
 onBeforeUnmount(() => {
   if (frame) host.cancelAnimationFrame(frame)
@@ -213,6 +217,12 @@ function openCard(): void {
    the dark chip stands a pixel taller than the light button beside it. */
 .truncated-pill__pill[data-velo-active] + .truncated-pill__reveal {
   border-color: var(--velo-primary);
+}
+
+/* That outline and the chip beside it are the ring's own colour: the ring
+   stands further in, with the button's fill all round it. */
+.truncated-pill__pill[data-velo-active] + .truncated-pill__reveal:focus-visible {
+  outline-offset: -6px;
 }
 
 .truncated-pill__full {

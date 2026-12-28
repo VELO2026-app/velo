@@ -102,7 +102,8 @@ const select = vi.fn()
 const rowClick = vi.fn()
 const props = reactive({ label: '', selectable: false, active: false })
 
-async function mount(label: string, extra: { selectable?: boolean; active?: boolean } = {}) {
+/** Puts the pill on screen; no frame has run yet. */
+function render(label: string, extra: { selectable?: boolean; active?: boolean } = {}): void {
   Object.assign(props, { label, selectable: false, active: false }, extra)
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -111,6 +112,10 @@ async function mount(label: string, extra: { selectable?: boolean; active?: bool
       h('div', { onClick: rowClick }, [h(TruncatedPill, { ...props, onSelect: select })]),
   }).use(createTestI18n())
   app.mount(host)
+}
+
+async function mount(label: string, extra: { selectable?: boolean; active?: boolean } = {}) {
+  render(label, extra)
   await flush()
 }
 
@@ -254,6 +259,16 @@ describe('TruncatedPill', () => {
 
     props.label = LONG
     await flush()
+
+    expect(reveal()).not.toBeNull()
+  })
+
+  // A button that came a frame late would move the rows under it.
+  it('a clipped text has its button before the first frame', async () => {
+    holdFrames()
+
+    render(LONG)
+    await ticks()
 
     expect(reveal()).not.toBeNull()
   })

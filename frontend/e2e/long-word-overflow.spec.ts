@@ -144,8 +144,8 @@ function group(name: string): Record<string, unknown> {
   return { id: 'g1', kind: 'custom', name, members_count: 1 }
 }
 
-/** The master's custom group with one student, tagged `tag`. */
-async function openGroup(page: Page, width: number, tag: string): Promise<MockApi> {
+/** The master's custom group with one student, tagged `tag` or not at all. */
+async function openGroup(page: Page, width: number, tag: string | null): Promise<MockApi> {
   const api = await signedIn(page, width, 'master')
   api.on('GET', '/api/v1/masters/me/groups', { items: [group('VIP')] })
   api.on(
@@ -184,23 +184,37 @@ async function box(
 }
 
 /**
- * The button continues its pill: no gap, the same top and height, a tap target
- * tall. Both boxes are read at once: a sheet may still be sliding in.
+ * The button continues its pill: no gap, square corners between them, the same
+ * top and height, a tap target wide and tall. Both boxes are read at once: a
+ * sheet may still be sliding in.
  */
 async function expectJoined(truncated: Locator): Promise<void> {
   const off = await truncated.evaluate((el) => {
-    const pill = el.firstElementChild!.getBoundingClientRect()
-    const button = el.querySelector('.truncated-pill__reveal')!.getBoundingClientRect()
+    const pillEl = el.firstElementChild!
+    const buttonEl = el.querySelector('.truncated-pill__reveal')!
+    const pill = pillEl.getBoundingClientRect()
+    const button = buttonEl.getBoundingClientRect()
+    const pillStyle = getComputedStyle(pillEl)
+    const buttonStyle = getComputedStyle(buttonEl)
     return {
       gap: Math.abs(button.left - pill.right),
       top: Math.abs(button.top - pill.top),
       height: Math.abs(button.height - pill.height),
+      corners: [
+        pillStyle.borderTopRightRadius,
+        pillStyle.borderBottomRightRadius,
+        buttonStyle.borderTopLeftRadius,
+        buttonStyle.borderBottomLeftRadius,
+      ],
+      wide: button.width,
       tall: button.height,
     }
   })
   expect(off.gap).toBeLessThan(1)
   expect(off.top).toBeLessThan(1)
   expect(off.height).toBeLessThan(1)
+  expect(off.corners).toEqual(['0px', '0px', '0px', '0px'])
+  expect(off.wide).toBeGreaterThanOrEqual(44)
   expect(off.tall).toBeGreaterThanOrEqual(44)
 }
 
@@ -569,6 +583,50 @@ for (const width of [390, 430]) {
     // The avatar lines up with the name, not with the middle of the two.
     const avatar = await box(row.locator('.v-list-row__lead'))
     expect(Math.abs(avatar.y - title.y)).toBeLessThan(2)
+  })
+
+  test(`a member with no tag keeps the name level with the avatar at ${width} px`, async ({
+    page,
+  }) => {
+    await openGroup(page, width, null)
+    const row = page.locator('.group-detail__row-wrap .v-list-row')
+    await expect(row).toBeVisible()
+    const title = await box(row.locator('.v-list-row__title'))
+    const avatar = await box(row.locator('.v-list-row__lead'))
+    expect(Math.abs(avatar.y + avatar.height / 2 - (title.y + title.height / 2))).toBeLessThan(1)
+  })
+
+  test(`a picked chip's button has a focus ring apart from its edge at ${width} px`, async ({
+    page,
+    browserName,
+  }) => {
+    await openTagSheet(page, width, [WORD])
+    const sheet = page.locator('.v-sheet__panel')
+    const chip = sheet.getByRole('button', { name: WORD, exact: true })
+    await chip.click()
+    await expect(sheet.getByRole('textbox')).toHaveValue(WORD)
+    const reveal = sheet.getByRole('button', { name: `Expand: ${WORD}` })
+    await chip.focus()
+    await page.keyboard.press(browserName === 'webkit' ? 'Alt+Tab' : 'Tab')
+    await expect(reveal).toBeFocused()
+
+    const ring = await reveal.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return {
+        line: style.outlineStyle,
+        width: parseFloat(style.outlineWidth),
+        offset: parseFloat(style.outlineOffset),
+        edge: parseFloat(style.borderTopWidth),
+        edgeColor: style.borderTopColor,
+        chipColor: getComputedStyle(el.previousElementSibling!).borderTopColor,
+      }
+    })
+    // The button's outline is the picked chip's own, so the two read as one.
+    expect(ring.edgeColor).toBe(ring.chipColor)
+    // The ring is that colour too: it shows only with the button's own fill
+    // between it and the edge.
+    expect(ring.line).toBe('solid')
+    expect(-ring.offset - ring.width - ring.edge).toBeGreaterThanOrEqual(2)
   })
 
   test(`long tags in the palette are read before the pick at ${width} px`, async ({ page }) => {
