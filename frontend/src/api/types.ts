@@ -242,7 +242,6 @@ export type {
   RejectMethodChangeRequest,
   RejectWithdrawalRequest,
   RevokeMasterAdvisory,
-  ReportResponse,
   ResolveReportRequest,
   ReturnMetricResponse,
   ReviewItem,

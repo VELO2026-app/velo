@@ -62,6 +62,8 @@
         "e2e/a11y/report.ts",
         // Run by e2e/visual/run.sh.
         "e2e/visual/compare.ts",
+        // Loaded by the glob in calls/registry.ts, one folder per connector.
+        "src/calls/*/CallScreen.vue!",
       ],
       "project": [
         "src/**/*.{ts,vue}!",
