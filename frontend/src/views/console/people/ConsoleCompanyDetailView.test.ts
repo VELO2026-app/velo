@@ -573,13 +573,103 @@ describe('ConsoleCompanyDetailView', () => {
 
     const { form, email } = await openRequisites()
     // The server refuses what the field's own check lets through.
-    await type(email, 'a,b@example.com')
+    await type(email, 'ab@example.com')
     await submitRequisites(form)
 
     expect(text(form.querySelector('.v-input--error'))).toContain('Проверьте адрес почты')
-    expect(email.value).toBe('a,b@example.com')
+    expect(email.value).toBe('ab@example.com')
     expect(toastError).not.toHaveBeenCalled()
     expect(toastSuccess).not.toHaveBeenCalled()
+  })
+
+  // FE-550: the address is checked as every address of the product is.
+  it('says an address that does not read as one once the field is left, not while it is typed', async () => {
+    await mount()
+    const { form, email } = await openRequisites()
+    const error = (): string => text(form.querySelector('.v-field-error--open'))
+    expect(email.getAttribute('enterkeyhint')).toBe('next')
+
+    email.dispatchEvent(new FocusEvent('focus'))
+    await type(email, 'not-an-address')
+    expect(error()).toBe('')
+
+    email.dispatchEvent(new FocusEvent('blur'))
+    await flush()
+    expect(error()).toBe('Это не похоже на адрес почты.')
+
+    await type(email, 'hr@example.org')
+    expect(error()).toBe('')
+  })
+
+  it('sends nothing while the typed address does not read as one', async () => {
+    await mount()
+    const { form, email } = await openRequisites()
+
+    await type(email, 'a,b@example.com')
+    await submitRequisites(form)
+
+    expect(companiesApi.updateConsoleSchool).not.toHaveBeenCalled()
+    expect(text(form.querySelector('.v-field-error--open'))).toBe('Это не похоже на адрес почты.')
+    expect(document.activeElement).toBe(email)
+  })
+
+  it('saves the contract over a stored address of another shape, and sends it as stored', async () => {
+    card = company({ contact_email: 'hr@localhost' })
+    await mount()
+    const { form, email, number } = await openRequisites()
+
+    email.dispatchEvent(new FocusEvent('blur'))
+    await type(number, '15/2026')
+    await submitRequisites(form)
+
+    expect(text(form.querySelector('.v-field-error--open'))).toBe('')
+    expect(vi.mocked(companiesApi.updateConsoleSchool).mock.calls[0]?.[1]).toMatchObject({
+      contact_email: 'hr@localhost',
+      contract_number: '15/2026',
+    })
+  })
+
+  /** What a real browser says of a date with a part missing. */
+  function cutShort(form: HTMLFormElement): HTMLInputElement {
+    const date = form.querySelector<HTMLInputElement>('input[type="date"]')
+    if (!date) throw new Error('no date field')
+    Object.defineProperty(date, 'validity', { value: { badInput: true }, configurable: true })
+    return date
+  }
+
+  it('does not erase the stored day over a date typed in part', async () => {
+    await mount()
+    const { form } = await openRequisites()
+    const date = cutShort(form)
+    await type(date, '')
+
+    await submitRequisites(form)
+
+    expect(companiesApi.updateConsoleSchool).not.toHaveBeenCalled()
+    expect(text(form.querySelector('.v-field-error--open'))).toBe('Укажите дату')
+
+    Object.defineProperty(date, 'validity', { value: { badInput: false }, configurable: true })
+    await type(date, '2026-07-01')
+    expect(text(form.querySelector('.v-field-error--open'))).toBe('')
+  })
+
+  it('opens again with nothing said', async () => {
+    // A stored address of another shape: only the reset can silence it.
+    card = company({ contact_email: 'hr@localhost' })
+    await mount()
+    const first = await openRequisites()
+    await type(first.email, 'not-an-address')
+    await submitRequisites(first.form)
+    cutShort(first.form)
+    await submitRequisites(first.form)
+    button(first.form, 'Отмена').click()
+    await flush()
+    button(dialog(), 'Сбросить').click()
+    await flush()
+
+    const { form } = await openRequisites()
+
+    expect(text(form.querySelector('.v-field-error--open'))).toBe('')
   })
 
   it('shows the saved requisites even when the card cannot be read again', async () => {
@@ -723,6 +813,32 @@ describe('CompanyEmployees', () => {
     expect(vi.mocked(companiesApi.bindCompanyEmployee).mock.calls).toEqual([['c1', 'a@b.test']])
     expect(told).toHaveBeenCalledWith(words)
     expect(emailField().value).toBe('')
+  })
+
+  // FE-550: checked before it is sent, and said once the field is left.
+  it('sends no address that does not read as one, and says so at the field', async () => {
+    await mount(EMPLOYEES)
+    await type(emailField(), 'a@b')
+    expect(fieldError()).toBe('')
+
+    bindButton().form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flush()
+
+    expect(companiesApi.bindCompanyEmployee).not.toHaveBeenCalled()
+    expect(fieldError()).toBe('Это не похоже на адрес почты.')
+    expect(document.activeElement).toBe(emailField())
+    expect(emailField().maxLength).toBe(254)
+    expect(emailField().getAttribute('enterkeyhint')).toBe('next')
+  })
+
+  it('says the same once the field is left', async () => {
+    await mount(EMPLOYEES)
+    await type(emailField(), 'a@b')
+
+    emailField().dispatchEvent(new FocusEvent('blur'))
+    await flush()
+
+    expect(fieldError()).toBe('Это не похоже на адрес почты.')
   })
 
   it.each([
@@ -1211,16 +1327,38 @@ describe('CompanyLimitCard', () => {
     expect(badges()).toContain('школа')
   })
 
-  it.each(['1001', '-1', '2.5', 'ten'])('sends nothing for the number %s', async (typed) => {
+  it('sends nothing for a number over the bound and says so at the field', async () => {
     await mount()
 
-    await type(limitField(), typed)
+    await type(limitField(), '1001')
     await submitLimit()
 
     expect(companiesApi.setCompanySessionLimit).not.toHaveBeenCalled()
     expect(text(limitCard()?.querySelector('.v-field-error--open'))).toBe(
       'Целое число от 0 до 1000',
     )
+  })
+
+  // FE-550: only digits get into the field.
+  it.each(['-1', '2.5', '1e3', 'ten'])('keeps %s out of the number', async (typed) => {
+    await mount()
+
+    await type(limitField(), typed)
+    await submitLimit()
+
+    expect(limitField().value).toBe('')
+    expect(companiesApi.setCompanySessionLimit).not.toHaveBeenCalled()
+  })
+
+  it('goes on following the server after a refused key (FE-550)', async () => {
+    limit = { count: 2, period: 'month' }
+    await mount()
+
+    await type(limitField(), '2-')
+    limit = { count: 5, period: 'month' }
+    await refetch()
+
+    expect(limitField().value).toBe('5')
   })
 
   it('keeps what is typed over a background refetch', async () => {

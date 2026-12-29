@@ -30,6 +30,10 @@ function oneOf<T extends string>(
   return allowed.find((candidate) => candidate === value) ?? ''
 }
 
+/** The first and last day the API filters by (admin/practices/router.py _FilterDay). */
+export const FILTER_DAY_MIN = '2000-01-01'
+export const FILTER_DAY_MAX = '2100-12-31'
+
 /** Whether the text is a day the API filters by: `YYYY-MM-DD`, 2000 to 2100. */
 export function isFilterDay(value: string): boolean {
   if (!/^(20\d{2}|2100)-\d{2}-\d{2}$/.test(value)) return false

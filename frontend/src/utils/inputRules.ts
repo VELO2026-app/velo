@@ -72,6 +72,15 @@ export function countDraft(typed: string, previous: string): string {
   return /^\d{0,9}$/.test(previous) ? previous : digitsOnly(value, 9)
 }
 
+/**
+ * Whether a date field holds a date typed in part: the browser gives '' for it,
+ * which reads as "no date". The field is found by its `data-date` attribute.
+ */
+export function isDateCutShort(root: ParentNode | null, name: string): boolean {
+  const field = root?.querySelector<HTMLInputElement>(`input[data-date="${name}"]`)
+  return field?.validity.badInput === true
+}
+
 /** A card number as it is typed: digits and the spaces between their groups. */
 export function cardNumberText(value: string): string {
   return value.replace(/[^\d ]/g, '')

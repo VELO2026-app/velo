@@ -57,7 +57,8 @@ export function buildProfilePatch(
     case 'phone':
       return { patch: { phone: text || null } }
     case 'experience_years': {
-      const n = Number(drafts.text)
+      // Digits only: an empty field is not zero years.
+      const n = /^\d+$/.test(text) ? Number(text) : NaN
       return Number.isInteger(n) && n >= 0 && n <= 50
         ? { patch: { experience_years: n } }
         : { problem: 'experienceRange' }

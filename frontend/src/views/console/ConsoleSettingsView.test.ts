@@ -276,6 +276,7 @@ describe('ConsoleSettingsView', () => {
 
     const search = host?.querySelector<HTMLInputElement>('input[type="search"]')
     if (!search) throw new Error('no search')
+    expect(search.getAttribute('enterkeyhint')).toBe('search') // FE-550
     search.value = 'W-107'
     search.dispatchEvent(new Event('input'))
     await vi.waitFor(() => expect(router.currentRoute.value.query.q).toBe('W-107'), 2000)
@@ -804,6 +805,14 @@ describe('ConsoleSettingsView', () => {
     search('@example.com')
     await vi.waitFor(() => expect(pickers()[0]?.textContent).toContain('Bohdan Melnyk'))
   }
+
+  it('searches for a person on a search keyboard (FE-550)', async () => {
+    await mount('/admin/settings?tab=team')
+    await vi.waitFor(() => expect(rows()).toHaveLength(5))
+    await openEmptyAdd()
+
+    expect(searchField().getAttribute('enterkeyhint')).toBe('search')
+  })
 
   it('adds a person to the team in a role; both are asked for', async () => {
     const add = vi.spyOn(accessApi, 'addAdminMember')

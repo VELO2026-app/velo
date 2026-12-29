@@ -2,9 +2,12 @@
 // VELO Frontend -- order numbers of catalog items (FE-262)
 // =============================================================================
 
-/** Whether the text of an order field is a whole number (blank is not). */
+/**
+ * Whether the text of an order field is a whole number: an optional minus and
+ * digits. Blank is not, nor is "1e3", which Number() would read as 1000.
+ */
 export function isWholeNumber(text: string): boolean {
-  return text.trim() !== '' && Number.isInteger(Number(text))
+  return /^-?\d+$/.test(text.trim())
 }
 
 /**

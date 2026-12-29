@@ -2363,6 +2363,33 @@ describe('ConsolePracticeDetailView: edit, cancel, delete (FE-492)', () => {
     expect(financeApi.getFinancePrices).not.toHaveBeenCalled()
   })
 
+  it('takes no more of a title than the API takes, and only digits into the places (FE-550)', async () => {
+    upcoming()
+    serveRecord(recordOf({ max_participants: 12 }))
+    await mount()
+    await openEdit()
+    const places = (): HTMLInputElement => {
+      const field = form()?.querySelector<HTMLInputElement>('[data-testid="practice-places"]')
+      if (!field) throw new Error('no places field')
+      return field
+    }
+
+    expect(form()?.querySelector<HTMLInputElement>('input')?.maxLength).toBe(200)
+    expect(places().getAttribute('inputmode')).toBe('numeric')
+    for (const refused of ['12a', '2.5', '1e3', '-12']) {
+      places().value = refused
+      places().dispatchEvent(new Event('input', { bubbles: true }))
+      await flush()
+      expect(places().value).toBe('12')
+    }
+
+    places().value = '14'
+    places().dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    await save()
+    expect(actsApi.editPracticeForMaster).toHaveBeenCalledWith('p_1', { max_participants: 14 })
+  })
+
   // FE-550: the shared rules limit the long texts, so the refusal must be seen here.
   it('says at a long text that it is over the limit and sends nothing; a stored long one does not block', async () => {
     i18n.global.mergeLocaleMessage('ru', { common: { fieldTooLong: '{have}/{max}' } })

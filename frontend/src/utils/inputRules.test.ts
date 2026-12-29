@@ -8,6 +8,7 @@ import {
   countDraft,
   digitsOnly,
   isAmount,
+  isDateCutShort,
   isEmail,
   phoneText,
   revolutText,
@@ -160,5 +161,26 @@ describe('revolutText', () => {
 
   it.each(['@anna', 'anna.k-7', '170 1234567', 'a+b', ''])('leaves the tag %j as typed', (tag) => {
     expect(revolutText(tag)).toBe(tag)
+  })
+})
+
+describe('isDateCutShort', () => {
+  // A stub of a form: the selector and the browser's own flag are all it reads.
+  const fields: Record<string, { validity: { badInput: boolean } }> = {
+    'input[data-date="from"]': { validity: { badInput: false } },
+    'input[data-date="to"]': { validity: { badInput: true } },
+  }
+  const form = {
+    querySelector: (selector: string) => fields[selector] ?? null,
+  } as unknown as ParentNode
+
+  it('is true for the named field alone', () => {
+    expect(isDateCutShort(form, 'to')).toBe(true)
+    expect(isDateCutShort(form, 'from')).toBe(false)
+  })
+
+  it('is false with no form and no such field', () => {
+    expect(isDateCutShort(null, 'to')).toBe(false)
+    expect(isDateCutShort(form, 'other')).toBe(false)
   })
 })

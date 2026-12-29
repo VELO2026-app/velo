@@ -45,7 +45,8 @@ describe('buildProfilePatch', () => {
     })
   })
 
-  it.each(['-1', '51', '2.5', 'abc'])('rejects experience %s', (text) => {
+  // FE-550: an empty field is not zero years; "1e1" is not ten.
+  it.each(['-1', '51', '2.5', 'abc', '', '  ', '1e1'])('rejects experience "%s"', (text) => {
     expect(buildProfilePatch('experience_years', drafts({ text }))).toEqual({
       problem: 'experienceRange',
     })

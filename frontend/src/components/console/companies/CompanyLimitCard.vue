@@ -36,13 +36,14 @@
       </p>
       <form v-if="!readonly" class="company-limit__form" novalidate @submit.prevent="save">
         <VInput
-          v-model="count"
+          :model-value="count"
           inputmode="numeric"
           autocomplete="off"
           :label="t('console.companies.limit.count')"
           :placeholder="t('console.companies.limit.countNone')"
           :error="countError"
           :disabled="saving"
+          @update:model-value="onCount"
         />
         <VSelect
           v-model="period"
@@ -90,6 +91,7 @@ import { adminKeys } from '@/composables/queries/adminKeys'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
+import { countDraft } from '@/utils/inputRules'
 
 const props = defineProps<{
   /** The company. */
@@ -128,6 +130,12 @@ const count = computed<string>({
     countError.value = ''
   },
 })
+/** Digits only; a refused key does not stop the field following the server. */
+function onCount(typed: string): void {
+  const next = countDraft(typed, count.value)
+  if (next !== count.value) count.value = next
+}
+
 const period = computed<string>({
   get: () => pickedPeriod.value ?? limit.value?.period ?? 'month',
   set: (value) => (pickedPeriod.value = value as SessionLimitPeriod),

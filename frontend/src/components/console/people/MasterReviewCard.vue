@@ -48,6 +48,7 @@
         </h2>
         <VTextarea
           v-model="rejectReason"
+          :maxlength="REASON_MAX_CHARS"
           :placeholder="t('adminScreens.adminMasterReview.rejectionReasonPlaceholder')"
           :rows="4"
           :error="rejectError"
@@ -106,6 +107,9 @@ const emit = defineEmits<{
   /** The application was verified or rejected. */
   decided: []
 }>()
+
+/** A reason shown to the applicant (core/config.py admin_action_note_max_length). */
+const REASON_MAX_CHARS = 1000
 
 const toast = useToast()
 

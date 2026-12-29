@@ -27,6 +27,7 @@
   <div class="practice-admin-edit" data-testid="practice-edit">
     <VInput
       v-model="form.title"
+      :maxlength="PRACTICE_TITLE_MAX_CHARS"
       :label="t('masterScreens.editPractice.fields.name')"
       :error="errors.title"
     />
@@ -83,10 +84,12 @@
 
     <VInput
       v-if="!form.is_personal"
-      v-model="form.max_participants_raw"
+      :model-value="form.max_participants_raw"
       :label="t('masterScreens.editPractice.fields.maxParticipants')"
-      type="number"
+      kind="numeric"
+      data-testid="practice-places"
       :error="errors.max_participants"
+      @update:model-value="onPlaces"
     />
 
     <div v-if="form.is_personal" class="practice-admin-edit__field">
@@ -244,6 +247,7 @@ import { useNow } from '@/composables/useNow'
 import { usePracticePrice } from '@/composables/usePracticePrice'
 import { usePracticeTaxonomyOptions } from '@/composables/usePracticeTaxonomyOptions'
 import {
+  PRACTICE_TITLE_MAX_CHARS,
   SCHOOL_AUDIENCE_KINDS,
   durationOptions,
   invalidScheduleText,
@@ -259,6 +263,7 @@ import {
   type PracticeFormValues,
 } from '@/composables/usePracticeForm'
 import { useToast } from '@/composables/useToast'
+import { countDraft } from '@/utils/inputRules'
 import { formatUtcOffset } from '@/utils/practiceOptions'
 
 const props = defineProps<{
@@ -361,6 +366,10 @@ const { form, errors, validate } = usePracticeForm(formOf(props.record), (v) => 
 const durationChoices = computed(() =>
   durationOptions(practiceLimits(appSettings.value).duration, form.duration_minutes),
 )
+
+function onPlaces(typed: string): void {
+  form.max_participants_raw = countDraft(typed, form.max_participants_raw)
+}
 
 // A background read of the record replaces what was not typed over.
 watch(

@@ -1227,6 +1227,76 @@ describe('MasterFinanceView: what the payout fields take (FE-550)', () => {
       await type(input(), '4111-1111 1111x1111')
       expect(input().value).toBe('41111111 11111111')
     })
+
+    it('keeps the name on the card with its number and shows it (FE-550)', async () => {
+      vi.mocked(mastersApi.updatePayoutDetails).mockImplementation(async (body) => body)
+      await openForm(null)
+      await chooseMethod('card')
+      await type(input(), '4111 1111 1111 1234')
+      await type(input(1), '  IVAN IVANOV  ')
+      await save()
+
+      expect(sentDetails()).toEqual({
+        card_number: '4111111111111234',
+        account_holder: 'IVAN IVANOV',
+      })
+      expect(pick('.finance-view__card-name')).toContain('IVAN IVANOV')
+    })
+
+    it('opens a stored card with its name and keeps it through a save (FE-550)', async () => {
+      const stored = { card_number: '4111111111111234', account_holder: 'IVAN IVANOV' }
+      await openForm({ method: 'card', details: stored })
+      expect(input(1).value).toBe('IVAN IVANOV')
+
+      await save()
+
+      expect(sentDetails()).toEqual(stored)
+    })
+
+    it.each([
+      ['bank_transfer', { iban: 'DE89370400440532013000' }, 'card'],
+      ['card', { card_number: '4111111111111234' }, 'bank_transfer'],
+    ] as const)(
+      'does not move the stored name of %s to the other method (FE-550)',
+      async (method, details, other) => {
+        await openForm({ method, details: { ...details, account_holder: 'ACME LLC' } })
+        const holder = (): HTMLInputElement | undefined =>
+          Array.from(host?.querySelectorAll<HTMLInputElement>('input') ?? []).find(
+            (el) => el.value === 'ACME LLC',
+          )
+        expect(holder()).toBeDefined()
+
+        await chooseMethod(other)
+        expect(holder()).toBeUndefined()
+
+        await chooseMethod(method)
+        expect(holder()).toBeDefined()
+      },
+    )
+
+    it('forgets a typed name with the form it was typed in (FE-550)', async () => {
+      await openForm(null)
+      await chooseMethod('card')
+      await type(input(1), 'IVAN IVANOV')
+      button('Отмена')?.click()
+      await flush()
+
+      button('Добавить метод оплаты')?.click()
+      await flush()
+      await chooseMethod('card')
+
+      expect(input(1).value).toBe('')
+    })
+
+    it('sends the number alone when no name is typed (FE-550)', async () => {
+      await openForm(null)
+      await chooseMethod('card')
+      await type(input(), '4111 1111 1111 1234')
+      await type(input(1), '   ')
+      await save()
+
+      expect(sentDetails()).toEqual({ card_number: '4111111111111234' })
+    })
   })
 
   describe('the amount to withdraw', () => {

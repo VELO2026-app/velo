@@ -26,8 +26,12 @@
         @save="saveField"
       >
         <template #edit>
+          <!-- No autofill: a browser would offer the admin's own name. -->
           <VInput
             v-model="draftText"
+            :maxlength="NAME_MAX_CHARS"
+            autocomplete="off"
+            autocapitalize="words"
             :placeholder="t('adminScreens.adminMasterReview.fields.displayName')"
           />
         </template>
@@ -46,10 +50,16 @@
         <template #edit>
           <VInput
             v-model="draftFirst"
+            :maxlength="NAME_MAX_CHARS"
+            autocomplete="off"
+            autocapitalize="words"
             :placeholder="t('adminScreens.adminMasterReview.fields.firstNamePlaceholder')"
           />
           <VInput
             v-model="draftLast"
+            :maxlength="NAME_MAX_CHARS"
+            autocomplete="off"
+            autocapitalize="words"
             :placeholder="t('adminScreens.adminMasterReview.fields.lastNamePlaceholder')"
           />
         </template>
@@ -89,6 +99,7 @@
         <template #edit>
           <VTextarea
             v-model="draftText"
+            :maxlength="BIO_MAX_CHARS"
             :placeholder="t('adminScreens.adminMasterReview.fields.aboutPlaceholder')"
             :rows="3"
           />
@@ -107,11 +118,15 @@
       >
         <template #edit>
           <VInput
+            ref="emailField"
             v-model="draftText"
             type="email"
             kind="email"
             autocomplete="off"
             placeholder="you@example.com"
+            :maxlength="EMAIL_MAX_CHARS"
+            :error="emailError"
+            @blur="onDraftEmailBlur"
           />
         </template>
         {{ master.email || DASH }}
@@ -127,7 +142,15 @@
         @save="saveField"
       >
         <template #edit>
-          <VInput v-model="draftText" kind="tel" autocomplete="off" placeholder="+7…" />
+          <!-- No native maxlength: it would cut a pasted number before the cleaner. -->
+          <VInput
+            :model-value="draftText"
+            type="tel"
+            kind="tel"
+            autocomplete="off"
+            placeholder="+7…"
+            @update:model-value="onPhone"
+          />
         </template>
         {{ master.phone || DASH }}
       </ConsoleFieldRow>
@@ -142,10 +165,12 @@
         @save="saveField"
       >
         <template #edit>
+          <!-- Not type=number: it reads "1e1" as 10 and turns a mistype into "". -->
           <VInput
-            v-model="draftText"
-            type="number"
+            :model-value="draftText"
+            kind="numeric"
             :placeholder="t('adminScreens.adminMasterReview.fields.experienceYears')"
+            @update:model-value="onExperience"
           />
         </template>
         {{
@@ -233,8 +258,10 @@ import type { AdminMasterDetail, AdminMasterProfileUpdate } from '@/api/admin'
 import { patchAdminMaster, useAdminMutation } from '@/composables/queries/admin'
 import { useAppSettings } from '@/composables/queries/appSettings'
 import { extractApiError } from '@/composables/useApiError'
+import { useEmailCheck } from '@/composables/useEmailCheck'
 import { useToast } from '@/composables/useToast'
 import { accountName } from '@/utils/adminHelpers'
+import { EMAIL_MAX_CHARS, PHONE_MAX_CHARS, countDraft, phoneText } from '@/utils/inputRules'
 import { LANGUAGES, orderedLanguages, practiceLanguageName } from '@/utils/languages'
 import { flattenMethods, parseMethods } from '@/utils/methodTaxonomy'
 
@@ -248,6 +275,11 @@ const props = defineProps<{
 const toast = useToast()
 const queryCache = useQueryCache()
 const settings = useAppSettings()
+
+/** A master's and an account's name (core/text.py PersonName). */
+const NAME_MAX_CHARS = 100
+/** The about text (masters/schemas.py BioText). */
+const BIO_MAX_CHARS = 2000
 
 const languages = computed<string[]>(() => props.master.languages ?? [])
 const methods = computed<string[]>(() => props.master.methods ?? [])
@@ -332,9 +364,40 @@ const draftLast = ref('')
 const draftGender = ref<'' | 'female' | 'male'>('')
 const draftLangs = ref<string[]>([])
 
+// -- What the typed fields take (FE-550) --
+/** The address or number the editor opened with. */
+let openedText = ''
+/**
+ * A stored address or number nobody touched is not judged and not sent: an old
+ * one in another shape stays as it is.
+ */
+const untouched = (): boolean =>
+  (editing.value === 'email' || editing.value === 'phone') && draftText.value === openedText
+
+const emailField = ref<{ focus: () => void } | null>(null)
+const {
+  formatError: emailError,
+  checkFormat: checkEmail,
+  onAddressBlur: onEmailBlur,
+  resetFormat: resetEmailCheck,
+} = useEmailCheck(draftText, emailField)
+
+function onDraftEmailBlur(): void {
+  if (!untouched()) onEmailBlur()
+}
+
+function onPhone(typed: string): void {
+  draftText.value = phoneText(typed, PHONE_MAX_CHARS)
+}
+
+function onExperience(typed: string): void {
+  draftText.value = countDraft(typed, draftText.value)
+}
+
 function startField(field: ProfileField): void {
   editingMethods.value = false // one editor at a time
   fieldError.value = ''
+  resetEmailCheck()
   editing.value = field
   const m = props.master
   switch (field) {
@@ -364,6 +427,7 @@ function startField(field: ProfileField): void {
       draftLangs.value = [...languages.value]
       break
   }
+  openedText = draftText.value
 }
 
 function cancelField(): void {
@@ -403,6 +467,13 @@ function problemText(problem: PatchProblem): string {
 /** Save the field whose editor is open: the one handler of every row's save. */
 async function saveField(): Promise<void> {
   if (!editing.value || savingField.value) return
+  if (untouched()) {
+    editing.value = null
+    toast.success(t('ui.saved'))
+    return
+  }
+  // An empty address clears it; a typed one has to read as one.
+  if (editing.value === 'email' && draftText.value.trim() && !checkEmail()) return
   const built = buildProfilePatch(editing.value, {
     text: draftText.value,
     first: draftFirst.value,

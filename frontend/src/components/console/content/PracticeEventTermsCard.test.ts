@@ -228,7 +228,8 @@ describe('PracticeEventTermsCard', () => {
     })
 
     it.each([
-      ['abc', 'Сумма не меньше нуля, не более двух знаков после запятой'],
+      // Typed with a thousands mark: kept as typed, never cut to "1,00".
+      ['1,000.50', 'Сумма не меньше нуля, не более двух знаков после запятой'],
       ['10000001', 'Не больше'],
     ])('keeps "%s" in the field with the reason and sends nothing', async (text, reason) => {
       await mount()
@@ -239,6 +240,30 @@ describe('PracticeEventTermsCard', () => {
       expect(eventsApi.setEventTerms).not.toHaveBeenCalled()
       expect(errors().join(' ')).toContain(reason)
       expect(input('rate').value).toBe(text)
+    })
+
+    it.each(['price', 'rate'] as const)(
+      'keeps a minus, an "e" and letters out of the %s (FE-550)',
+      async (field) => {
+        await mount()
+        const stored = input(field).value
+
+        for (const refused of ['-5', '1e3', 'abc']) {
+          await type(field, refused)
+          expect(input(field).value).toBe(stored)
+        }
+        expect(saveButton().disabled).toBe(true)
+      },
+    )
+
+    it('goes on following the server after a refused key (FE-550)', async () => {
+      await mount()
+      await type('price', '20000-')
+
+      stored = terms({ price_cents: 31_000_00 })
+      await refocus()
+
+      expect(input('price').value).toBe('31000')
     })
 
     it('sends once while the first save is in flight', async () => {

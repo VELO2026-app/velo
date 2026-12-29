@@ -1575,19 +1575,94 @@ describe('ConsoleCatalogView: topics tab', () => {
     expect(topicsApi.updateTopic).not.toHaveBeenCalled()
   })
 
-  it('Save is off for a blank name or an order the API refuses', async () => {
+  it('Save is off for a blank name', async () => {
     await mountAndLoad('/?tab=topics')
     await click(byLabel('Изменить тему Тревога'))
 
-    for (const order of ['-1', '1.5', '10001', '']) {
-      type(field('Порядок'), order)
-      await flush()
-      expect(byLabel('Сохранить').disabled, order).toBe(true)
-    }
-    type(field('Порядок'), '10000')
     type(field('Тема'), '  ')
     await flush()
     expect(byLabel('Сохранить').disabled).toBe(true)
+  })
+
+  it('says at the field an order the API refuses, once it is saved (FE-550)', async () => {
+    await mountAndLoad('/?tab=topics')
+    await click(byLabel('Изменить тему Тревога'))
+    const error = (): string =>
+      host?.querySelector('.v-field-error--open')?.textContent?.trim() ?? ''
+    expect([field('Порядок').min, field('Порядок').max]).toEqual(['0', '10000'])
+
+    for (const order of ['-1', '1.5', '1e3', '10001', '']) {
+      type(field('Порядок'), order)
+      await flush()
+      expect(error(), `typed ${order}`).toBe('')
+
+      await click(byLabel('Сохранить'))
+      expect(error(), `saved ${order}`).toBe('Целое число от 0 до 10000')
+
+      type(field('Порядок'), '10000')
+      await flush()
+      expect(error()).toBe('')
+    }
+    expect(topicsApi.updateTopic).not.toHaveBeenCalled()
+
+    await click(byLabel('Сохранить'))
+    expect(topicsApi.updateTopic).toHaveBeenCalledWith('t_a', { display_order: 10000 })
+  })
+
+  it('keeps the order reason while what is typed still does not fit (FE-550)', async () => {
+    await mountAndLoad('/?tab=topics')
+    await click(byLabel('Изменить тему Тревога'))
+    type(field('Порядок'), '-1')
+    await click(byLabel('Сохранить'))
+
+    type(field('Порядок'), '-2')
+    await flush()
+
+    expect(host?.querySelector('.v-field-error--open')?.textContent?.trim()).toBe(
+      'Целое число от 0 до 10000',
+    )
+  })
+
+  it('renames a topic whose stored order is over the bound (FE-550)', async () => {
+    topics = [topic({ id: 't_a', label: 'Тревога', display_order: 20_000 })]
+    acceptUpdates()
+    await mountAndLoad('/?tab=topics')
+    await click(byLabel('Изменить тему Тревога'))
+
+    type(field('Тема'), 'Паника')
+    await flush()
+    await click(byLabel('Сохранить'))
+
+    expect(topicsApi.updateTopic).toHaveBeenCalledWith('t_a', { label: 'Паника' })
+  })
+
+  it('drops the order reason with the editor it was said in (FE-550)', async () => {
+    await mountAndLoad('/?tab=topics')
+    await click(byLabel('Изменить тему Тревога'))
+    type(field('Порядок'), '-1')
+    await click(byLabel('Сохранить'))
+    await click(byLabel('Отмена'))
+
+    await click(byLabel('Изменить тему Тревога'))
+
+    expect(host?.querySelector('.v-field-error--open')).toBeNull()
+  })
+
+  // The order shown does not change here, so nothing else would clear the reason.
+  it('does not carry the order reason over to the next row (FE-550)', async () => {
+    topics = [
+      topic({ id: 't_a', label: 'Тревога', display_order: 1 }),
+      topic({ id: 't_b', label: 'Выгорание', display_order: 20_000 }),
+    ]
+    await mountAndLoad('/?tab=topics')
+    await click(byLabel('Изменить тему Тревога'))
+    type(field('Порядок'), '20000')
+    await click(byLabel('Сохранить'))
+
+    await click(byLabel('Изменить тему Выгорание'))
+
+    expect(field('Порядок').value).toBe('20000')
+    expect(host?.querySelector('.v-field-error--open')).toBeNull()
   })
 
   it('a rename onto another topic is told and keeps the row in edit', async () => {
