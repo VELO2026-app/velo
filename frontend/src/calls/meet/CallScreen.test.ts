@@ -404,7 +404,7 @@ describe('MeetCall: the host has a timer (FE-517)', () => {
     expect(byId('meet-timer-sheet')).toBeNull()
   })
 
-  it('its end stands above the stage, after the line about the connection', async () => {
+  it('its end stands over the screen, apart from the line about the connection', async () => {
     await mount(true)
     vi.useFakeTimers()
     try {
@@ -412,11 +412,10 @@ describe('MeetCall: the host has a timer (FE-517)', () => {
       await press(byId('meet-timer-start'))
       await vi.advanceTimersByTimeAsync(5 * 60_000)
       await go('reconnecting')
-      const lines = byId('meet-timer-done')?.parentElement?.children
-      expect(Array.from(lines ?? [], (line) => line.getAttribute('data-testid'))).toEqual([
-        'meet-note',
-        'meet-timer-done',
-      ])
+      // Not one more line under the header: a layer of the call's own.
+      expect(byId('meet-timer-done')?.parentElement).toBe(byId('meet-call'))
+      expect(byId('meet-timer-done')?.textContent?.trim()).toBe('user.screens.meetCall.timer.done')
+      expect(byId('meet-note')).not.toBeNull()
 
       // The call is over: nothing of the timer is left on the end screen.
       await go('ended')
@@ -432,7 +431,7 @@ describe('MeetCall: the host has a timer (FE-517)', () => {
       overlay.textContent?.includes(words),
     )
 
-  it.each([
+  const DIALOGS = [
     {
       dialog: 'the question of leaving',
       open: () => press(byId('leave')),
@@ -453,25 +452,56 @@ describe('MeetCall: the host has a timer (FE-517)', () => {
       open: () => go('reconnecting', true),
       close: () => press(button(`${WORDS}.wait`)),
     },
-  ])('$dialog: the end is read out under it, the line waits for it', async ({ open, close }) => {
+  ]
+
+  it.each(DIALOGS)(
+    '$dialog: the end is read out under it, the line waits for it',
+    async ({ open, close }) => {
+      vi.useFakeTimers()
+      try {
+        await mount(true)
+        await press(byId('meet-timer'))
+        await press(byId('meet-timer-start'))
+        await open()
+        await vi.advanceTimersByTimeAsync(5 * 60_000)
+        await settle()
+        // The dialog made the call inert; the live region stands outside of it.
+        expect(byId('meet-call')?.closest('[inert]')).not.toBeNull()
+        const region = document.querySelector('body > [role="status"]')
+        expect(region?.textContent?.trim()).toBe('user.screens.meetCall.timer.done')
+        expect(region?.closest('[inert]')).toBeNull()
+        expect(byId('meet-timer-done')).toBeNull()
+
+        await close()
+        // The words are said already: the line is for the eye alone.
+        expect(byId('meet-timer-done')?.getAttribute('aria-hidden')).toBe('true')
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it.each([
+    ...DIALOGS,
+    {
+      dialog: "the timer's sheet",
+      open: () => press(byId('meet-timer')),
+      close: () => press(sheet('user.screens.meetCall.timer.')),
+    },
+  ])('$dialog opened over the words: they are not drawn under it', async ({ open, close }) => {
     vi.useFakeTimers()
     try {
       await mount(true)
       await press(byId('meet-timer'))
       await press(byId('meet-timer-start'))
-      await open()
       await vi.advanceTimersByTimeAsync(5 * 60_000)
       await settle()
-      // The dialog made the call inert; the live region stands outside of it.
-      expect(byId('meet-call')?.closest('[inert]')).not.toBeNull()
-      const region = document.querySelector('body > [role="status"]')
-      expect(region?.textContent?.trim()).toBe('user.screens.meetCall.timer.done')
-      expect(region?.closest('[inert]')).toBeNull()
-      expect(byId('meet-timer-done')).toBeNull()
+      expect(byId('meet-timer-done')).not.toBeNull()
 
+      await open()
+      expect(byId('meet-timer-done')).toBeNull()
       await close()
-      // The words are said already: the line is for the eye alone.
-      expect(byId('meet-timer-done')?.getAttribute('aria-hidden')).toBe('true')
+      expect(byId('meet-timer-done')).not.toBeNull()
     } finally {
       vi.useRealTimers()
     }
