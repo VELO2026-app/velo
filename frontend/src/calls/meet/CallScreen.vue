@@ -25,10 +25,12 @@
   alone, nothing of it goes to the others. When the time is out a line says so
   in the middle of a dimmed and blurred screen for a few seconds (FE-557): the
   counter, the controls and the line about what is wrong stay above it, and
-  presses go through. It is not drawn under a dialog or a sheet of the call: a
-  line that is due waits for them to go. Beside the timer is the background
-  music (MeetMusic, FE-547), which everybody hears: useMeetMusic stands between
-  the devices and the call and puts the music into the microphone's track.
+  presses go through. It is not drawn under a dialog or a sheet of the call,
+  and a line that is due waits for them to go. The timer's own sheet is closed
+  when the time is out; opened again, it hides the line, and the seconds run on
+  under it. Beside the timer is the background music (MeetMusic, FE-547), which
+  everybody hears: useMeetMusic stands between the devices and the call and puts
+  the music into the microphone's track.
 
   Emits `close`: `attended` says whether the person was in the call, the
   practice screen decides where they go next. Emits `moved` when they go on to
@@ -626,6 +628,12 @@ onBeforeUnmount(() => {
   z-index: 2;
 }
 
+/* The wordmark stacks itself (VeloLogo): kept inside the logo, it stays under
+   the end of the host's time. */
+.meet__logo {
+  isolation: isolate;
+}
+
 .meet__header {
   display: flex;
   flex-shrink: 0;
@@ -729,6 +737,26 @@ onBeforeUnmount(() => {
   border-radius: var(--velo-radius-pill);
   font-size: var(--velo-fs-20);
   text-align: center;
+}
+
+/* Only a phone held upright has a panel under the controls (MeetBar). Anywhere
+   else their names would lie on the dimmed picture, so they get one for as long
+   as the words are up. It lies behind them and moves no button. */
+@media (min-width: 720px), (orientation: landscape) {
+  .meet:has(.meet__done) :deep(.meet-bar) {
+    position: relative;
+    width: fit-content;
+    margin-inline: auto;
+  }
+
+  .meet:has(.meet__done) :deep(.meet-bar)::before {
+    content: '';
+    position: absolute;
+    inset: calc(-1 * var(--space-2));
+    z-index: -1;
+    border-radius: var(--velo-radius-22);
+    background: var(--velo-bg-card-solid);
+  }
 }
 
 .meet__only {
