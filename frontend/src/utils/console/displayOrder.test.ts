@@ -7,7 +7,9 @@ describe('isWholeNumber', () => {
     expect(isWholeNumber(' -2 ')).toBe(true)
   })
 
-  it('refuses blank text, fractions and words', () => {
+  // A type=number field hands "1e3" over as typed (FE-550).
+  it('refuses blank text, fractions, exponents and words', () => {
+    expect(isWholeNumber('1e3')).toBe(false)
     expect(isWholeNumber('')).toBe(false)
     expect(isWholeNumber('   ')).toBe(false)
     expect(isWholeNumber('1.5')).toBe(false)

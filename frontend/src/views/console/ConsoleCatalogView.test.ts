@@ -1591,7 +1591,7 @@ describe('ConsoleCatalogView: topics tab', () => {
       host?.querySelector('.v-field-error--open')?.textContent?.trim() ?? ''
     expect([field('Порядок').min, field('Порядок').max]).toEqual(['0', '10000'])
 
-    for (const order of ['-1', '1.5', '10001', '']) {
+    for (const order of ['-1', '1.5', '1e3', '10001', '']) {
       type(field('Порядок'), order)
       await flush()
       expect(error(), `typed ${order}`).toBe('')
@@ -1607,6 +1607,20 @@ describe('ConsoleCatalogView: topics tab', () => {
 
     await click(byLabel('Сохранить'))
     expect(topicsApi.updateTopic).toHaveBeenCalledWith('t_a', { display_order: 10000 })
+  })
+
+  it('keeps the order reason while what is typed still does not fit (FE-550)', async () => {
+    await mountAndLoad('/?tab=topics')
+    await click(byLabel('Изменить тему Тревога'))
+    type(field('Порядок'), '-1')
+    await click(byLabel('Сохранить'))
+
+    type(field('Порядок'), '-2')
+    await flush()
+
+    expect(host?.querySelector('.v-field-error--open')?.textContent?.trim()).toBe(
+      'Целое число от 0 до 10000',
+    )
   })
 
   it('renames a topic whose stored order is over the bound (FE-550)', async () => {
