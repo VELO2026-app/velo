@@ -543,6 +543,20 @@ describe('the seven colors of DSGN-19 (contract 2.11, FE-496 to FE-502)', () => 
   })
 })
 
+describe("the light button's label (contract 2.13, FE-558)", () => {
+  const button = { secondary: { text: { $value: '#334d6e' } } }
+
+  it('a 2.13 package sets it', () => {
+    expect(problemsWithTokens('2.13', { velo: { button } })).toBe('')
+  })
+
+  it('a 2.12 package may not: a 2.12 reader refuses the token as unknown', () => {
+    expect(problemsWithTokens('2.12', { velo: { button } })).toBe(
+      'tokens: velo.button.secondary.text needs contract "2.13" or later, got "2.12"',
+    )
+  })
+})
+
 describe('the weight of headings and buttons (FE-278)', () => {
   const headingWeightOf = (weights: Record<string, unknown>): number | null =>
     loadSkinPackage(
@@ -774,7 +788,7 @@ describe('skin-to-dtcg: generation 1 -> package, no pixel changes', () => {
     // the brand record moved into the package's data carrier
     const brand = JSON.parse(readFileSync(join(out, 'tokens', 'brand.tokens.json'), 'utf8'))
     expect(brand.$extensions['velo-skin'].displayName).toBe('Contrast')
-    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.12"')
+    expect(readFileSync(join(out, 'primer-package.yaml'), 'utf8')).toContain('contract: "2.13"')
     expect(pkg.files).toContain('assets/bg/background.png')
   })
 

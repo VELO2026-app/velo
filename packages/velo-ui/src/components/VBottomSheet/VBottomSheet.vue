@@ -467,7 +467,7 @@ onUnmounted(() => {
    would leave dark text on the dark primary. */
 .v-sheet__cancel--secondary {
   background: var(--velo-glass-blue-60);
-  color: var(--velo-text-primary);
+  color: var(--velo-button-secondary-text);
 }
 
 .v-sheet__cancel--secondary:hover {

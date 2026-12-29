@@ -137,7 +137,7 @@ const normalizedSize = computed(() => (props.size === 'lg' ? 'md' : props.size))
 
 .v-btn--secondary {
   background: var(--velo-glass-blue-60);
-  color: var(--velo-text-primary);
+  color: var(--velo-button-secondary-text);
 }
 
 /* The danger fill is the skin's error colour (FE-245): on gold it is darker

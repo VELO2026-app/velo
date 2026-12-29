@@ -473,6 +473,8 @@
   --velo-back-button-glass-bg: var(--velo-glass-white-20); /* Back button, glass: fill */
   /* VSwitch: the track while off, paler than the on track (--velo-primary). Its own token, not --velo-border: a skin may draw borders in its primary colour, and off would then paint like on (FE-348). */
   --velo-switch-off-bg: var(--velo-blue-200);
+  /* [FE-558] Label of the light button: VButton's secondary variant and the quiet cancel of VBottomSheet. The default is the primary text, so a skin that does not set it looks as before; gold sets the DSGN-66 value that reaches 4.5:1 on the light fill. Its own token, not --velo-tg-header, though the gold value is the same. A skin sets it from contract 2.13. */
+  --velo-button-secondary-text: var(--velo-text-primary);
 
   /* === VELΘ: Border === */
   --velo-border-input-focus: var(--velo-border);
