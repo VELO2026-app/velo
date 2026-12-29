@@ -508,7 +508,7 @@ describe('WithdrawalsPanel', () => {
         ['Сумма', '682,00 €'],
         ['Комиссия провайдера', '1,50 €'],
         ['К получению', '680,50 €'],
-        ['Банк', 'IBAN DE89 •••• 3000'],
+        ['Реквизиты', 'IBAN DE89 •••• 3000'],
         ['Получатель', 'Игорь Петров'],
       ])
       expect(adminApi.approveWithdrawal).not.toHaveBeenCalled()
