@@ -166,6 +166,7 @@
     "user.screens.editProfile.methods.document.upload",
     "user.screens.editProfile.methods.document.remove",
     "user.screens.editProfile.methods.document.consentRequired",
+    "user.screens.editProfile.firstNameRequired",
     "console.companies.employees.note.label",
     "console.companies.employees.note.edit",
     "console.companies.employees.note.editName",
@@ -259,6 +260,9 @@
     "errors.series_slot_taken",
     "errors.taxonomy_label_taken",
     "errors.taxonomy_label_separator",
-    "user.screens.checkin.sentNote"
+    "user.screens.checkin.sentNote",
+    "common.fieldTooLong",
+    "masterScreens.masterNewPromocode.validation.codeTooShort",
+    "user.screens.schoolPage.edit.avatarLinkInvalid"
   ]
 }

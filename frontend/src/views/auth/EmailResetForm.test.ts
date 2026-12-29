@@ -110,6 +110,69 @@ describe('EmailResetForm -- the address', () => {
     expect(addressField(w).attributes('maxlength')).toBe('254')
   })
 
+  it('a value that is not an address is said at the field and not sent (FE-550)', async () => {
+    const w = mountForm()
+    await addressField(w).setValue('anna@example')
+    // Quiet while it is being typed.
+    expect(fieldError(w, addressField(w))).toBe('')
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('a submit of a value that is not an address puts the focus back on the field (FE-550)', async () => {
+    const w = mountForm()
+    await addressField(w).setValue('anna')
+    ;(submitButton(w).element as HTMLButtonElement).focus()
+
+    await w.find('form').trigger('submit')
+
+    expect(document.activeElement).toBe(addressField(w).element)
+  })
+
+  it('a refused start is not left beside the format error of the next try (FE-550)', async () => {
+    const w = mountForm()
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(503, 'x', 'service_unavailable'))
+    await addressField(w).setValue(ADDRESS)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(alertLine(w).exists()).toBe(true)
+
+    await addressField(w).setValue('anna')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(alertLine(w).exists()).toBe(false)
+    expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+    expect(calls(START)).toHaveLength(1)
+  })
+
+  it('the address error shows once the field is left and goes when the value is fixed', async () => {
+    const w = mountForm()
+    await addressField(w).setValue('anna')
+    await addressField(w).trigger('blur')
+    expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+
+    await addressField(w).setValue(ADDRESS)
+    expect(fieldError(w, addressField(w))).toBe('')
+
+    // A new slip is quiet until the field is left again.
+    await addressField(w).setValue('anna')
+    expect(fieldError(w, addressField(w))).toBe('')
+  })
+
+  it('a pasted code keeps its six digits: the field has no native cap (FE-550)', async () => {
+    const w = mountForm()
+    await reachCode(w)
+
+    expect(codeField(w).attributes('maxlength')).toBeUndefined()
+    await codeField(w).setValue('123 456')
+    expect((codeField(w).element as HTMLInputElement).value).toBe('123456')
+  })
+
   it('an empty address is not sent: the button is shut, and a stray submit does nothing', async () => {
     const w = mountForm()
     await addressField(w).setValue('   ')

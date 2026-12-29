@@ -33,6 +33,7 @@ import { useToast } from '@/composables/useToast'
 import { queryDocument } from '@/platform/dom'
 import { INSTANCE } from '@/platform/instance'
 import { formatMoney } from '@/utils/format'
+import { charCount } from '@/utils/inputRules'
 import {
   MAX_PRICE_CENTS,
   MIN_PRACTICE_PRICE_CENTS,
@@ -259,6 +260,9 @@ function toRecurrenceSpec(v: PracticeFormValues): RecurrenceSpec {
 /** The form's error slots; an empty string is "no error". */
 export const PRACTICE_FORM_ERROR_KEYS = [
   'title',
+  'description',
+  'contraindications',
+  'what_to_prepare',
   'direction',
   'service_kind',
   'difficulty',
@@ -276,6 +280,28 @@ export const PRACTICE_FORM_ERROR_KEYS = [
 
 /** One error message per slot of `PRACTICE_FORM_ERROR_KEYS`. */
 export type PracticeFormErrors = Record<(typeof PRACTICE_FORM_ERROR_KEYS)[number], string>
+
+// -- The texts' lengths (FE-550) ----------------------------------------------
+
+/** Longest title of a practice (core/config.py practice_title_max_length). */
+export const PRACTICE_TITLE_MAX_CHARS = 200
+
+/**
+ * Longest description, contraindications and "what to bring"
+ * (core/config.py practice_description_max_length). The fields carry no native
+ * maxlength: it would cut a pasted text in silence.
+ */
+export const PRACTICE_TEXT_MAX_CHARS = 5000
+
+const TEXT_LIMITS = {
+  title: PRACTICE_TITLE_MAX_CHARS,
+  description: PRACTICE_TEXT_MAX_CHARS,
+  contraindications: PRACTICE_TEXT_MAX_CHARS,
+  what_to_prepare: PRACTICE_TEXT_MAX_CHARS,
+} as const
+
+/** The form's free texts, the ones with a longest length. */
+export type PracticeTexts = Pick<PracticeFormValues, keyof typeof TEXT_LIMITS>
 
 // -- The instance's bounds (FE-436) -------------------------------------------
 
@@ -356,6 +382,11 @@ export interface PracticeFormRules {
   addresseeOptional?: boolean
   /** The instance's bounds (FE-436); the server refuses a value outside them. */
   limits?: PracticeFormLimits
+  /**
+   * The texts as stored. Edit sets it: a text not typed over is not sent, so a
+   * stored one longer than the field takes does not block the save.
+   */
+  storedTexts?: PracticeTexts | undefined
 }
 
 function noErrors(): PracticeFormErrors {
@@ -396,6 +427,13 @@ export function validatePracticeForm(
 ): PracticeFormErrors {
   const e = noErrors()
   if (!v.title.trim()) e.title = t('masterScreens.createPractice.validation.enterTitle')
+  // Counted as sent (trimmed) and as the backend counts: a template or a draft
+  // may bring more than the field takes.
+  for (const [key, max] of Object.entries(TEXT_LIMITS) as [keyof PracticeTexts, number][]) {
+    if (v[key] === rules.storedTexts?.[key]) continue
+    const have = charCount(v[key].trim())
+    if (have > max) e[key] = t('common.fieldTooLong', { have, max })
+  }
   if (!v.direction && !rules.directionOptional) {
     e.direction = t('masterScreens.createPractice.validation.chooseDirection')
   }
@@ -426,7 +464,9 @@ export function validatePracticeForm(
   }
   // A personal practice has one place, set by the server: the field is not drawn.
   if (v.max_participants_raw && !v.is_personal) {
-    const n = parseInt(v.max_participants_raw, 10)
+    // Whole digits only: parseInt would read "1e3" or "1.5" of an old draft as 1.
+    const raw = v.max_participants_raw.trim()
+    const n = /^\d+$/.test(raw) ? Number(raw) : NaN
     if (isNaN(n) || n < 1) {
       e.max_participants = t('masterScreens.createPractice.validation.positiveNumber')
     } else if (maxParticipants !== undefined && n > maxParticipants) {
@@ -447,9 +487,10 @@ export function validatePracticeForm(
     e.recurrence_end_date = t('masterScreens.createPractice.validation.chooseEndDate')
   }
   if (recurring && v.recurrence_end === 'after_count') {
-    if (!v.recurrence_count || v.recurrence_count < 1) {
+    const count = v.recurrence_count
+    if (!count || count < 1 || !Number.isInteger(count)) {
       e.recurrence_count = t('masterScreens.createPractice.validation.repeatMin1')
-    } else if (maxRepeats !== undefined && v.recurrence_count > maxRepeats) {
+    } else if (maxRepeats !== undefined && count > maxRepeats) {
       e.recurrence_count = t('masterScreens.createPractice.validation.repeatMax', {
         max: maxRepeats,
       })
@@ -520,7 +561,10 @@ export function usePracticeForm(
     () => validatePracticeForm(form, rules(form)),
     (fresh) => {
       if (!attempted.value) return
-      for (const k of PRACTICE_FORM_ERROR_KEYS) if (errors[k] && !fresh[k]) errors[k] = ''
+      for (const k of PRACTICE_FORM_ERROR_KEYS) {
+        // A length error on show keeps its count true while the text is cut down.
+        if (errors[k] && (!fresh[k] || k in TEXT_LIMITS)) errors[k] = fresh[k]
+      }
     },
   )
 

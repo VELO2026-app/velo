@@ -325,12 +325,37 @@ describe('TelegramPendingView -- "I have an account by email"', () => {
     vi.mocked(api.post).mockRejectedValue(new ApiResponseError(422, 'x', 'address_invalid'))
     const w = mountView()
     await toAddress(w)
+    await addressField(w).setValue(ADDRESS)
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+  })
+
+  it('a value that is not an address is said at the field and not sent (FE-550)', async () => {
+    const w = mountView()
+    await toAddress(w)
     await addressField(w).setValue('anna')
 
     await w.find('form').trigger('submit')
     await flushPromises()
 
     expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('says it once the address is left, and a submit puts the focus back there (FE-550)', async () => {
+    const w = mountView()
+    await toAddress(w)
+    await addressField(w).setValue('anna')
+
+    await addressField(w).trigger('blur')
+    expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+
+    ;(button(w, 'Назад').element as HTMLButtonElement).focus()
+    await w.find('form').trigger('submit')
+    expect(document.activeElement).toBe(addressField(w).element)
   })
 
   it('too many starts says how long to wait, when the server names it', async () => {

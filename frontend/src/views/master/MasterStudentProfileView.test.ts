@@ -1266,6 +1266,9 @@ describe('MasterStudentProfileView', () => {
       await nextTick()
       const textarea = sheetOverlay()?.querySelector<HTMLTextAreaElement>('textarea')
       typeInto(textarea, 'x'.repeat(2000))
+      await nextTick()
+      // FE-550: said under the field before any tap.
+      expect(sheetOverlay()?.textContent).toContain('сократите комментарий')
       sheetButtonWith('Отправить')?.click()
       await flush()
 
@@ -1339,6 +1342,18 @@ describe('MasterStudentProfileView', () => {
       expect(host?.querySelector('.profile__dots')?.classList.contains('profile__dots--open')).toBe(
         true,
       )
+    })
+
+    it('FE-550: a tag takes at most 100 characters', async () => {
+      mount()
+      await flush()
+
+      menuTrigger()?.click()
+      await flush()
+      menuItems()[0]?.click()
+      await flush()
+
+      expect(sheetOverlay()?.querySelector<HTMLInputElement>('input')?.maxLength).toBe(100)
     })
 
     it('"Добавить тег" opens AddTagSheet; saving calls setStudentTag against THIS profile\'s student', async () => {

@@ -1031,3 +1031,61 @@ describe('MasterGroupDetailView', () => {
     })
   })
 })
+
+describe('MasterGroupDetailView: what its fields take (FE-550)', () => {
+  async function open(): Promise<void> {
+    routeParams.id = 'g1'
+    vi.mocked(groupsApi.getGroupMembers).mockResolvedValue(page([member('s1')]))
+    vi.mocked(groupsApi.getGroups).mockResolvedValue(
+      customGroups([
+        { id: 'g1', kind: 'custom', name: 'Старое', description: 'Было', members_count: 1 },
+      ]),
+    )
+    mount()
+    await flush()
+  }
+
+  async function openRename(): Promise<void> {
+    host?.querySelector<HTMLElement>('.v-header__right .v-menu__trigger')?.click()
+    await flush()
+    Array.from(host?.querySelectorAll<HTMLElement>('.v-menu-item') ?? [])[1]?.click()
+    await flush()
+  }
+
+  const nameField = (): HTMLInputElement | null | undefined =>
+    sheetOverlay()?.querySelector<HTMLInputElement>('input')
+  const nameError = (): string =>
+    sheetOverlay()?.querySelector('.v-field-error--open')?.textContent?.trim() ?? ''
+
+  it('holds the search and the two rename fields to their limits', async () => {
+    await open()
+    expect(host?.querySelector<HTMLInputElement>('input')?.maxLength).toBe(100)
+
+    await openRename()
+    expect(nameField()?.maxLength).toBe(100)
+    expect(sheetOverlay()?.querySelector<HTMLTextAreaElement>('textarea')?.maxLength).toBe(500)
+  })
+
+  it('says at the name that it is needed, and stops saying it once there is one', async () => {
+    await open()
+    await openRename()
+
+    typeInto(nameField(), '   ')
+    await flush()
+    expect(nameError()).toBe('')
+
+    sheetOverlay()?.querySelector<HTMLElement>('.v-sheet__save')?.click()
+    await flush()
+    expect(nameError()).toBe('Введите название группы')
+    expect(groupsApi.renameGroup).not.toHaveBeenCalled()
+
+    // Spaces are still no name: the words stay.
+    typeInto(nameField(), ' ')
+    await flush()
+    expect(nameError()).toBe('Введите название группы')
+
+    typeInto(nameField(), 'Новое')
+    await flush()
+    expect(nameError()).toBe('')
+  })
+})

@@ -23,7 +23,12 @@
   >
     <p class="add-tag__name">{{ studentName }}</p>
 
-    <VInput v-model="tag" :label="t('tags.newLabel')" :placeholder="t('tags.newPlaceholder')" />
+    <VInput
+      v-model="tag"
+      maxlength="100"
+      :label="t('tags.newLabel')"
+      :placeholder="t('tags.newPlaceholder')"
+    />
 
     <template v-if="palette.length">
       <p class="add-tag__label">{{ t('tags.existing') }}</p>

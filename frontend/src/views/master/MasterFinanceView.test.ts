@@ -387,7 +387,6 @@ describe('MasterFinanceView', () => {
       await flush()
 
       expect(text()).toContain('Минимальная сумма вывода 200,00 €')
-      expect(amountField()?.getAttribute('min')).toBe('200')
       expect(button('Запросить вывод')?.disabled).toBe(true)
     })
 
@@ -1005,5 +1004,273 @@ describe('MasterFinanceView', () => {
       expect(replace.mock.calls).toEqual(goes === 'home' ? [[{ name: 'master-dashboard' }]] : [])
       expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
     })
+  })
+})
+
+describe('MasterFinanceView: what the payout fields take (FE-550)', () => {
+  function withStored(payout: PayoutDetails | null): void {
+    masterState.profile = { available_cents: 100000, frozen_cents: 0, payout }
+  }
+
+  async function openForm(payout: PayoutDetails | null): Promise<void> {
+    withStored(payout)
+    mount()
+    await flush()
+    host?.querySelector<HTMLElement>('.finance-view__add')?.click()
+    await flush()
+  }
+
+  const inputs = (): HTMLInputElement[] =>
+    Array.from(host?.querySelectorAll<HTMLInputElement>('.finance-view__payout-form input') ?? [])
+
+  function input(index = 0): HTMLInputElement {
+    const el = inputs()[index]
+    if (!el) throw new Error(`no payout input ${index}`)
+    return el
+  }
+
+  async function type(el: HTMLInputElement | null, value: string): Promise<void> {
+    if (!el) throw new Error('field not rendered')
+    el.value = value
+    el.dispatchEvent(new Event('input'))
+    await flush()
+  }
+
+  async function chooseMethod(value: string): Promise<void> {
+    const select = host?.querySelector<HTMLSelectElement>('select.v-select__field')
+    if (!select) throw new Error('no method select')
+    select.value = value
+    select.dispatchEvent(new Event('change'))
+    await flush()
+  }
+
+  async function save(): Promise<void> {
+    button('Сохранить')?.click()
+    await flush()
+  }
+
+  function sentDetails(): Record<string, unknown> {
+    const call = vi.mocked(mastersApi.updatePayoutDetails).mock.calls[0]
+    if (!call) throw new Error('nothing was saved')
+    return call[0].details as Record<string, unknown>
+  }
+
+  const formError = (): string =>
+    Array.from(host?.querySelectorAll('.finance-view__payout-form .v-field-error--open') ?? [])
+      .map((el) => el.textContent?.trim())
+      .join('|')
+
+  const NOT_AN_ADDRESS = 'Это не похоже на адрес почты.'
+
+  describe('bank transfer', () => {
+    const IBAN = 'DE89370400440532013000'
+    const bank = (details: Record<string, string>): PayoutDetails => ({
+      method: 'bank_transfer',
+      details,
+    })
+
+    it('keeps the stored bank name with its account, however the IBAN is spelled', async () => {
+      await openForm(bank({ iban: IBAN, bank_name: 'N26' }))
+
+      await type(input(), 'de89 3704 0044 0532 0130 00')
+      await save()
+
+      expect(sentDetails()).toEqual({ iban: 'de89 3704 0044 0532 0130 00', bank_name: 'N26' })
+    })
+
+    it('keeps a bank name stored without an IBAN', async () => {
+      await openForm(bank({ bank_name: 'N26' }))
+
+      await type(input(), IBAN)
+      await save()
+
+      expect(sentDetails()).toEqual({ iban: IBAN, bank_name: 'N26' })
+    })
+
+    it('drops the bank name when the account changes: it belongs to the old one', async () => {
+      await openForm(bank({ iban: IBAN, bank_name: 'N26' }))
+
+      await type(input(), 'GB29NWBK60161331926819')
+      await save()
+
+      expect(sentDetails()).toEqual({ iban: 'GB29NWBK60161331926819' })
+    })
+
+    it('does not carry a bank name over from another method', async () => {
+      await openForm({ method: 'paypal', details: { email: 'm@example.com', bank_name: 'N26' } })
+
+      await chooseMethod('bank_transfer')
+      await type(input(), IBAN)
+      await save()
+
+      expect(sentDetails()).toEqual({ iban: IBAN })
+    })
+
+    it('spares the IBAN and the BIC the keyboard help that rewrites codes', async () => {
+      await openForm(bank({ iban: IBAN }))
+
+      for (const el of [input(0), input(2)]) {
+        expect(el.getAttribute('autocomplete')).toBe('off')
+        expect(el.getAttribute('autocapitalize')).toBe('characters')
+        expect(el.getAttribute('autocorrect')).toBe('off')
+        expect(el.getAttribute('spellcheck')).toBe('false')
+      }
+    })
+  })
+
+  describe('PayPal', () => {
+    it('stops the address at 254 characters and judges it when the field is left', async () => {
+      await openForm(null)
+      await chooseMethod('paypal')
+      expect(input().maxLength).toBe(254)
+
+      await type(input(), 'anna')
+      expect(formError()).toBe('')
+
+      input().dispatchEvent(new FocusEvent('blur'))
+      await flush()
+      expect(formError()).toBe(NOT_AN_ADDRESS)
+    })
+
+    it('does not save an address that is not one, and saves a corrected one', async () => {
+      await openForm(null)
+      await chooseMethod('paypal')
+
+      await type(input(), 'anna@nowhere')
+      await save()
+      expect(mastersApi.updatePayoutDetails).not.toHaveBeenCalled()
+      expect(formError()).toBe(NOT_AN_ADDRESS)
+      expect(document.activeElement).toBe(input())
+
+      await type(input(), 'anna@nowhere.org')
+      await save()
+      expect(sentDetails()).toEqual({ email: 'anna@nowhere.org' })
+    })
+
+    it('asks for an address when the field is empty, and stops asking once one is typed', async () => {
+      await openForm(null)
+      await chooseMethod('paypal')
+
+      await save()
+      expect(formError()).not.toBe('')
+      expect(mastersApi.updatePayoutDetails).not.toHaveBeenCalled()
+
+      await type(input(), 'a')
+      expect(formError()).toBe('')
+    })
+
+    it('opens a stored value as it is, without an error, and forgets one after «Отмена»', async () => {
+      await openForm({ method: 'paypal', details: { email: 'old-value' } })
+      expect(input().value).toBe('old-value')
+      expect(formError()).toBe('')
+
+      input().dispatchEvent(new FocusEvent('blur'))
+      await flush()
+      expect(formError()).toBe(NOT_AN_ADDRESS)
+
+      button('Отмена')?.click()
+      await flush()
+      host?.querySelector<HTMLElement>('.finance-view__add')?.click()
+      await flush()
+      expect(input().value).toBe('old-value')
+      expect(formError()).toBe('')
+    })
+
+    it('forgets the error when the method is switched away and back', async () => {
+      await openForm(null)
+      await chooseMethod('paypal')
+      await type(input(), 'anna')
+      input().dispatchEvent(new FocusEvent('blur'))
+      await flush()
+      expect(formError()).toBe(NOT_AN_ADDRESS)
+
+      await chooseMethod('revolut')
+      await chooseMethod('paypal')
+
+      expect(input().value).toBe('anna')
+      expect(formError()).toBe('')
+    })
+  })
+
+  describe('Revolut', () => {
+    it('cleans a pasted phone number and leaves a tag as typed', async () => {
+      await openForm(null)
+      await chooseMethod('revolut')
+
+      await type(input(), '+49 (170) 123-45-67')
+      expect(input().value).toBe('+491701234567')
+
+      await type(input(), '@anna.k-7')
+      expect(input().value).toBe('@anna.k-7')
+      await save()
+      expect(sentDetails()).toEqual({ tag: '@anna.k-7' })
+    })
+
+    it('spares the tag the keyboard help', async () => {
+      await openForm(null)
+      await chooseMethod('revolut')
+
+      expect(input().getAttribute('autocomplete')).toBe('off')
+      expect(input().getAttribute('autocapitalize')).toBe('none')
+      expect(input().getAttribute('autocorrect')).toBe('off')
+      expect(input().getAttribute('spellcheck')).toBe('false')
+    })
+  })
+
+  describe('card', () => {
+    it('takes digits and spaces only, on a keypad of digits', async () => {
+      await openForm(null)
+      await chooseMethod('card')
+      expect(input().getAttribute('inputmode')).toBe('numeric')
+      expect(input().getAttribute('autocomplete')).toBe('cc-number')
+
+      await type(input(), '4111-1111 1111x1111')
+      expect(input().value).toBe('41111111 11111111')
+    })
+  })
+
+  describe('the amount to withdraw', () => {
+    it('is a text field: a minus, a letter and an exponent stay out of it', async () => {
+      mount()
+      await flush()
+      expect(amountField()?.type).toBe('text')
+      expect(amountField()?.getAttribute('inputmode')).toBe('decimal')
+
+      await type(amountField(), '100')
+      for (const refused of ['-100', '1e3', '100€']) {
+        await type(amountField(), refused)
+        expect(amountField()?.value).toBe('100')
+      }
+    })
+
+    it('takes a comma as the decimal mark', async () => {
+      mount()
+      await flush()
+
+      await type(amountField(), '123,45')
+      button('Запросить вывод')?.click()
+      await flush()
+
+      expect(mastersApi.createWithdrawal).toHaveBeenCalledWith(12345, expect.any(String))
+    })
+
+    // The parser alone would cut "250.555" to 250.55 and send that, and read
+    // "1.000" as one unit of money below the minimum.
+    it.each(['1,000.50', '250.555', '1.000'])(
+      'leaves %j on show, says it is not an amount, and does not send it',
+      async (typed) => {
+        mount()
+        await flush()
+
+        await type(amountField(), typed)
+        button('Запросить вывод')?.click()
+        await flush()
+
+        expect(amountField()?.value).toBe(typed)
+        expect(pick('#err-amount')).toContain('Введите корректную сумму')
+        expect(button('Запросить вывод')?.disabled).toBe(true)
+        expect(mastersApi.createWithdrawal).not.toHaveBeenCalled()
+      },
+    )
   })
 })

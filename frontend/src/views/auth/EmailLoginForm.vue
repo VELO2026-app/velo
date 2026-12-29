@@ -38,8 +38,9 @@
       autocomplete="username"
       :maxlength="ADDRESS_MAX_CHARS"
       :label="t('auth.email.address')"
-      :error="notice === 'address_invalid' ? emailNoticePhrase(notice) : ''"
+      :error="formatError || (notice === 'address_invalid' ? emailNoticePhrase(notice) : '')"
       :disabled="pending"
+      @blur="onAddressBlur"
     />
     <VInput
       ref="passwordField"
@@ -49,6 +50,7 @@
       type="password"
       autocomplete="current-password"
       enterkeyhint="go"
+      :maxlength="PASSWORD_BODY_MAX_CHARS"
       :label="t('auth.email.password')"
       :disabled="pending"
     />
@@ -67,8 +69,10 @@ import { t } from '@/locales'
 import { VButton, VInput } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { loginDestination } from '@/composables/useAuth'
+import { useEmailCheck } from '@/composables/useEmailCheck'
 import {
   ADDRESS_MAX_CHARS,
+  PASSWORD_BODY_MAX_CHARS,
   emailLoginNoticeFor,
   emailNoticePhrase,
   type EmailLoginNotice,
@@ -91,6 +95,7 @@ const notice = ref<EmailLoginNotice | null>(null)
 const refusal = ref<unknown>(null)
 const addressField = ref<{ focus: () => void } | null>(null)
 const passwordField = ref<{ focus: () => void } | null>(null)
+const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address, addressField)
 
 const filled = computed(() => address.value.trim() !== '' && password.value !== '')
 
@@ -100,6 +105,7 @@ onMounted(() => (props.initialAddress ? passwordField : addressField).value?.foc
 async function onSubmit(): Promise<void> {
   if (pending.value || !filled.value) return
   notice.value = null
+  if (!checkFormat()) return
   pending.value = true
   try {
     await authStore.loginViaEmail(

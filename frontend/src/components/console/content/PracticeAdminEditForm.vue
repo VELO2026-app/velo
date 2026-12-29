@@ -160,6 +160,7 @@
       v-model="form.description"
       :label="t('masterScreens.editPractice.fields.description')"
       :rows="4"
+      :error="errors.description"
       autogrow
     />
     <VTextarea
@@ -167,6 +168,7 @@
       :label="t('masterScreens.editPractice.fields.contraindications')"
       :placeholder="t('masterScreens.editPractice.placeholder.healthConditions')"
       :rows="2"
+      :error="errors.contraindications"
       autogrow
     />
     <VTextarea
@@ -174,6 +176,7 @@
       :label="t('masterScreens.editPractice.fields.whatToBring')"
       :placeholder="t('masterScreens.editPractice.placeholder.whatToBring')"
       :rows="3"
+      :error="errors.what_to_prepare"
       autogrow
     />
 
@@ -353,6 +356,7 @@ const { form, errors, validate } = usePracticeForm(formOf(props.record), (v) => 
   directionOptional: !props.record.direction,
   addresseeOptional: !props.record.addressee_user_id,
   priceUntouched: !priceChanged(v, baseline),
+  storedTexts: baseline,
 }))
 const durationChoices = computed(() =>
   durationOptions(practiceLimits(appSettings.value).duration, form.duration_minutes),

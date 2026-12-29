@@ -597,3 +597,12 @@ describe('MasterGroupsView create control', () => {
     expect(labelled()).toBeUndefined()
   })
 })
+
+describe('MasterGroupsView: the search field (FE-550)', () => {
+  it('takes at most 100 characters, the search limit of the backend', async () => {
+    mount()
+    await flush()
+
+    expect(host?.querySelector<HTMLInputElement>('input')?.maxLength).toBe(100)
+  })
+})
