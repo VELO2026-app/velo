@@ -10,7 +10,7 @@
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { effectScope, type EffectScope } from 'vue'
+import { effectScope, ref, type EffectScope } from 'vue'
 import { ApiResponseError } from '@/api/client'
 import type { MeetPerson, MeetSessionEvents } from '@/platform/meet-call'
 import { MeetUnavailableError } from '@/platform/meet-lib'
@@ -31,6 +31,7 @@ interface FakeSession {
   endForAll: ReturnType<typeof vi.fn>
   swapTrack: ReturnType<typeof vi.fn>
   setPicture: ReturnType<typeof vi.fn>
+  setVoice: ReturnType<typeof vi.fn>
   canEndForAll: () => boolean
 }
 const sessions: FakeSession[] = []
@@ -50,6 +51,7 @@ const {
 
 let scope: EffectScope
 let call: MeetCall
+const ownLevel = ref<number | null>(null)
 const last = (): FakeSession => {
   const session = sessions.at(-1)
   if (!session) throw new Error('no session was opened')
@@ -78,6 +80,7 @@ const person = (id: string, over: Partial<MeetPerson> = {}): MeetPerson => ({
   audio: { attach: vi.fn(), detach: vi.fn() },
   video: { attach: vi.fn(), detach: vi.fn() },
   micOn: true,
+  mixed: false,
   ...over,
 })
 
@@ -105,12 +108,14 @@ beforeEach(() => {
           endForAll: vi.fn(),
           swapTrack: vi.fn().mockResolvedValue(undefined),
           setPicture: vi.fn(),
+          setVoice: vi.fn(),
           canEndForAll: () => true,
         }
         sessions.push(session)
         return session
       },
     )
+  ownLevel.value = null
   scope = effectScope()
   scope.run(() => {
     call = useMeetCall({
@@ -119,6 +124,7 @@ beforeEach(() => {
       isHost: false,
       name: () => 'Vera',
       tracks: () => ['mic' as never],
+      ownLevel: () => ownLevel.value,
     })
   })
 })
@@ -520,6 +526,70 @@ it('calls cannot be made here: said so without spending an entry', () => {
   call.giveUp('unsupported')
   expect(call.phase.value).toBe('unsupported')
   expect(enterMeeting).not.toHaveBeenCalled()
+})
+
+describe('music in the track of the voice (FE-547)', () => {
+  it('over a microphone that is off is not speech', async () => {
+    await entered()
+    last().events.people([person('h', { micOn: false }), person('a')])
+    last().events.level('h', 0.5)
+    last().events.level('a', 0.5)
+    expect([...call.speaking.value]).toEqual(['a'])
+  })
+
+  it('with the microphone on too: a silent host does not look speaking', async () => {
+    await entered()
+    last().events.people([person('h', { mixed: true })])
+    last().events.level('h', 0.3)
+    expect(call.speaking.value.size).toBe(0)
+    // The music is over: loud means the voice again.
+    last().events.people([person('h')])
+    last().events.level('h', 0.3)
+    expect([...call.speaking.value]).toEqual(['h'])
+  })
+
+  it('the music heard before the word of it: taken back at once', async () => {
+    await entered()
+    last().events.people([person('h'), person('a')])
+    last().events.level('h', 0.3)
+    last().events.level('a', 0.3)
+    last().events.people([person('h', { mixed: true }), person('a')])
+    expect([...call.speaking.value]).toEqual(['a'])
+  })
+
+  // The library measures the tracks it opened itself: of a mix no level comes.
+  it('this person speaks by their microphone, without a word from the conference', async () => {
+    await entered()
+    ownLevel.value = 0.01
+    await settle()
+    expect(call.selfSpeaking.value).toBe(false)
+    ownLevel.value = 0.5
+    await settle()
+    expect(call.selfSpeaking.value).toBe(true)
+    ownLevel.value = 0
+    await wait(SPEECH_HOLD_MS)
+    expect(call.selfSpeaking.value).toBe(false)
+  })
+
+  it('nor does this person speak to a call that is broken', async () => {
+    await entered()
+    enterMeeting.mockReturnValue(new Promise(() => undefined))
+    last().events.lost()
+    ownLevel.value = 0.5
+    await settle()
+    expect(call.phase.value).toBe('reconnecting')
+    expect(call.selfSpeaking.value).toBe(false)
+  })
+
+  it('what the sound carries is told again after a reconnection', async () => {
+    await entered()
+    call.setVoice('mixed')
+    expect(last().setVoice).toHaveBeenCalledWith('mixed')
+    last().events.lost()
+    await wait(0)
+    expect(sessions).toHaveLength(2)
+    expect(last().setVoice).toHaveBeenCalledWith('mixed')
+  })
 })
 
 describe('too early', () => {
