@@ -209,10 +209,6 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
     // scope below (composables/queries/setup.ts, useQueryScopeStore).
     clearPersisted()
     setPersistOwner(null)
-    // The diary's device memory (draft, recent searches; FE-473): a sign-out
-    // removes it, the next account on this device may be someone else. A
-    // dropped session keeps it under its owner's id for the same person.
-    if (reason === 'logout') forgetDiaryMemory()
     // W-1 / FE-157: every other store goes back to its initial state, and
     // answers still in flight for this account land nowhere. Synchronous:
     // on a 401 it runs before the failing request's own catch.
@@ -755,6 +751,9 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
     // useRoleFreshness stops its poll (T21-4/T21-5) through onSessionEnd when
     // _clearSession('logout') announces the end -- before anything is cleared.
     const inTelegram = platform.name === 'telegram'
+    // Read before the request: a 401 answer ends the session first
+    // (api/client.ts), and the store then holds no user.
+    const leaving = user.value?.id ?? null
 
     try {
       await api.post('/api/v1/auth/logout')
@@ -762,6 +761,10 @@ export const useAuthStore = defineStore(AUTH_STORE_ID, () => {
       // Ignore -- logging out anyway.
     } finally {
       _clearSession('logout')
+      // The diary's device memory (draft, recent searches; FE-473): a sign-out
+      // removes this account's, the next person on this device may be someone
+      // else. A dropped session keeps it for the same person.
+      forgetDiaryMemory(leaving)
       if (inTelegram) {
         // close() returns the user to the chat. Wrapped in try/catch so a
         // missing SDK (getWebApp throws) degrades to the previous behaviour

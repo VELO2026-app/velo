@@ -162,11 +162,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useMasterProfile } from '@/composables/queries/master'
 import { withdrawMasterApplication } from '@/api/masters'
 import { extractApiError } from '@/composables/useApiError'
-import {
-  MASTER_APPLIED_KEY,
-  masterApprovedSeenKey,
-  masterRejectionSeenKey,
-} from '@/utils/constants'
+import { masterAppliedKey, masterApprovedSeenKey, masterRejectionSeenKey } from '@/utils/constants'
 
 const router = useRouter()
 const toast = useToast()
@@ -297,7 +293,9 @@ async function onWithdraw(): Promise<void> {
     await withdrawMasterApplication()
     // Drop the applicant marker so a future load of this route (or the
     // guard) doesn't mistake a stale session for a still-pending applicant.
-    sessionStorage.removeItem(MASTER_APPLIED_KEY)
+    if (authStore.user?.id) {
+      sessionStorage.removeItem(masterAppliedKey(authStore.user.id))
+    }
     await authStore.fetchMe()
     toast.success(t('masterScreens.masterPending.toast.withdrawn'))
     void router.replace({ name: 'user-dashboard' })
