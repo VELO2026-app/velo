@@ -99,6 +99,14 @@ VELO -- экран практики берёт у сервера парамет�
 и экран практики узнают из `stores/meetOutage.ts`. Перенос meet показывает так же, как конец встречи,
 поэтому экран звонка спрашивает `GET /practices/{id}/entry`: `platform: "zoom"` -- сессия продолжается в Zoom.
 
+Фоновая музыка ведущего (FE-547): файл с устройства или звук вкладки браузера сводится с голосом на
+устройстве ведущего (`platform/meet-music.ts`, Web Audio) и уходит вместо дорожки микрофона. Второй
+аудиодорожки у участника библиотека звонка не принимает. `composables/useMeetMusic.ts` стоит между
+устройствами и звонком: выключенный микрофон музыку не останавливает, и наоборот. Дорожка при этом
+не заглушена, а её громкость включает музыку, поэтому остальным об этом говорит свойство участника
+`velo_voice`: `off` -- музыка без микрофона, `mixed` -- музыка и микрофон, по громкости о речи не судят
+(`platform/meet-call.ts`).
+
 Тексты экрана живут только в пакетах брендов (`locales/brand-keys.json`).
 
 ### 1.3. Структура проекта
@@ -269,7 +277,7 @@ frontend/
 | `masterStatusGuard`   | v1.11: сперва общий чек no-profile (`master.profileMissing` по 403-коду `master_profile_not_found` → `/master/apply`); дальше как раньше — не-verified → `/master/pending` |
 | `masterNoProfileGuard` | v1.11 (№257): на `/master/dashboard` — подтверждённый no-profile мастер → `/master/apply` (честный вход вместо немого дашборда); pending/rejected остаются на дашборде байт-идентично |
 | `applyGuard`          | Верифицированный мастер не может повторно подать заявку (также на `/master/invite/:token`). (Превью-ветка удалена — №260) |
-| `masterPendingGuard`  | Гейтит standalone `/master/pending`: admin → `/admin/dashboard`; master → пропуск; user с маркером `MASTER_APPLIED_KEY` → пропуск; иначе → `/user/dashboard`. (Превью-ветка удалена — №260) |
+| `masterPendingGuard`  | Гейтит standalone `/master/pending`: admin → `/admin/dashboard`; master → пропуск; user с маркером своего аккаунта (`masterAppliedKey(userId)`) → пропуск; иначе → `/user/dashboard`. (Превью-ветка удалена — №260) |
 
 **`beforeEach` (global guard):**
 
@@ -601,7 +609,7 @@ Per-session гард — `master.onboardingShownThisSession` (быстрый п�
 | `calendar`  | `weekAnchor`, `selectedDate`, `weekPractices[]`, `filters` (facets); computed `days`, `daysWithPractices`, `selectedDayPractices`; actions `loadWeek`, `selectDay`, `prevWeek`, `nextWeek`, `applyFilters`, `init`. Экспортит `CalendarFacetFilters`, `localDateKey`                                                                                                                                                                                                                                                                                                                                                                         |
 | `bookings`  | `bookings[]`, `total`, `loading`; `selectedBooking`, `selectedLoading`, `selectedError`; методы `fetchBooking(id)` (через `getBooking` → `BookingDetailResponse`), `joinBooking`/`leaveBooking` (возвращают `{ ok, error }` через `extractApiError`)                                                                                                                                                                                                                                                                                                                                                                                         |
 | `balance`   | `balance_cents`, `operations[]`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `master`    | `profile` (MasterProfile), `practices[]` (пагинация), `profileLoaded`/`practicesLoaded`, `onboardingShownThisSession` (per-session гард пост-апрув онбординга §3.8); `$reset` на логауте чистит и `MASTER_APPLIED_KEY`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `master`    | `profile` (MasterProfile), `practices[]` (пагинация), `profileLoaded`/`practicesLoaded`, `onboardingShownThisSession` (per-session гард пост-апрув онбординга §3.8); конец сессии чистит и маркер `masterAppliedKey(userId)` (router/guards.ts)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `diary`     | Клиентское состояние дневника и его мутации (FE-182): фильтры ленты `feedFilters`, `feedScrollTop`, цель прыжка из поиска `jumpTarget`, очередь оптимистичных отправок (`sendEntry`/`retryEntry`/`pendingEntries`/`feedItemKey`), `updateEntry`/`deleteEntry`/`restoreEntry`, отправки check-in/feedback/reflection/внешней активности, `$reset`. Серверные данные — лента (`useDiaryFeed`, `useInfiniteQuery`), окно прыжка, запись, инсайты практик — в `composables/queries/diary.ts`; мутации перечитывают первую страницу ленты через `diaryFeedChanged()` |
 
 **`ui`-store (TD-FE-ROLE-SWITCH; №260 ужат).** Только `uiMode` (`'default' | 'user'` —

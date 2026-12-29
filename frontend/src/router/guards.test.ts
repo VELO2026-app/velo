@@ -44,7 +44,7 @@ import {
   loginDestination,
 } from '@/composables/useAuth'
 import { ROOT_ROUTE } from '@/router/routes/public'
-import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
+import { masterAppliedKey, masterRejectionSeenKey } from '@/utils/constants'
 import type { UserResponse } from '@/api/types'
 import { phoneWindow } from '@/platform/testing'
 
@@ -535,7 +535,7 @@ describe('router/guards', () => {
     it('pending applicant in a new session can see and withdraw their application', async () => {
       __setReadyForTest(true)
       setAuthUser({ role: 'user', master_application: { status: 'pending' } })
-      expect(sessionStorage.getItem(MASTER_APPLIED_KEY)).toBeNull()
+      expect(sessionStorage.getItem(masterAppliedKey('user_1'))).toBeNull()
       expect(await call(masterPendingGuard)).toBe(true)
     })
 
@@ -561,8 +561,18 @@ describe('router/guards', () => {
     it('user with the fresh-submit session marker -> allowed', async () => {
       __setReadyForTest(true)
       setAuthUser({ role: 'user' })
-      sessionStorage.setItem(MASTER_APPLIED_KEY, '1')
+      sessionStorage.setItem(masterAppliedKey('user_1'), '1')
       expect(await call(masterPendingGuard)).toBe(true)
+    })
+
+    // FE-552: the sign-out happened in another tab, so this tab never saw its
+    // session end -- the marker is still there for the next account.
+    it('the marker of one account does not let the next one in', async () => {
+      __setReadyForTest(true)
+      setAuthUser({ role: 'user' })
+      sessionStorage.setItem(masterAppliedKey('user_1'), '1')
+      setAuthUser({ id: 'user_2', role: 'user' })
+      expect(await call(masterPendingGuard)).toEqual({ path: '/user/dashboard' })
     })
 
     // FE-532: no store of the master zone exists here, as for an applicant who
@@ -570,23 +580,21 @@ describe('router/guards', () => {
     it.each([
       ['a logout', 204, (store: ReturnType<typeof useAuthStore>) => store.logout()],
       ['a 401', 401, (store: ReturnType<typeof useAuthStore>) => store.fetchMe()],
-    ])(
-      'the marker ends with the session (%s): the next user is not an applicant',
-      async (_name, status, end) => {
-        __setReadyForTest(true)
-        setAuthUser({ role: 'user' })
-        sessionStorage.setItem(MASTER_APPLIED_KEY, '1')
-        vi.stubGlobal(
-          'fetch',
-          vi.fn(async () => new Response(null, { status })),
-        )
+    ])('the marker ends with the session (%s)', async (_name, status, end) => {
+      __setReadyForTest(true)
+      setAuthUser({ role: 'user' })
+      sessionStorage.setItem(masterAppliedKey('user_1'), '1')
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(null, { status })),
+      )
 
-        await end(useAuthStore())
-        setAuthUser({ id: 'user_2', role: 'user' })
+      await end(useAuthStore())
+      setAuthUser({ role: 'user' })
 
-        expect(await call(masterPendingGuard)).toEqual({ path: '/user/dashboard' })
-      },
-    )
+      expect(sessionStorage.getItem(masterAppliedKey('user_1'))).toBeNull()
+      expect(await call(masterPendingGuard)).toEqual({ path: '/user/dashboard' })
+    })
 
     it('user with master in allowedRoles (approved capability) -> allowed', async () => {
       __setReadyForTest(true)
