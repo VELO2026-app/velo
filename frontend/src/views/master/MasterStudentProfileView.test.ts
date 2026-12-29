@@ -309,12 +309,12 @@ describe('MasterStudentProfileView', () => {
       mount()
       await flush()
 
-      expect(text()).toContain('Пока нет check-ins')
+      expect(text()).toContain('Пока нет Check-ins')
       expect(text()).toContain('Пока нет отзывов')
       expect(ciRows()).toHaveLength(0)
       expect(fbRows()).toHaveLength(0)
       // The section headings stay -- the empties live INSIDE the loaded content.
-      expect(text()).toContain('Последние check-ins')
+      expect(text()).toContain('Последние Check-ins')
       expect(text()).toContain('Feedbacks')
       expect(showMorePills()).toHaveLength(0)
     })
@@ -341,7 +341,7 @@ describe('MasterStudentProfileView', () => {
       expect(stats[1]?.querySelector('.v-stat__label')?.textContent?.trim()).toBe('Часов')
       expect(text()).toContain('Было классно')
       expect(text()).toContain('Спасибо!')
-      expect(text()).not.toContain('Пока нет check-ins')
+      expect(text()).not.toContain('Пока нет Check-ins')
       expect(text()).not.toContain('Пока нет отзывов')
     })
   })
@@ -441,7 +441,7 @@ describe('MasterStudentProfileView', () => {
         h.textContent?.trim(),
       )
       expect(titles.indexOf('Цели')).toBeGreaterThanOrEqual(0)
-      expect(titles.indexOf('Цели')).toBeLessThan(titles.indexOf('Последние check-ins'))
+      expect(titles.indexOf('Цели')).toBeLessThan(titles.indexOf('Последние Check-ins'))
       const block = host?.querySelector('.profile__request')
       expect(block?.textContent).toContain('Сон, Тревога')
       expect(block?.textContent).toContain('Плохо сплю')

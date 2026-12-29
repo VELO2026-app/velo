@@ -1007,7 +1007,7 @@ describe('CheckinView', () => {
       submitBtn()?.click()
       await flush()
 
-      expect(toastError).toHaveBeenCalledWith('Не удалось отправить check-in')
+      expect(toastError).toHaveBeenCalledWith('Не удалось отправить Check-in')
       expect(successTitle()).toBe('')
       expect(text()).toContain('Как вы себя чувствуете?')
     })
@@ -1032,7 +1032,7 @@ describe('CheckinView', () => {
       submitBtn()?.click()
       await flush()
 
-      expect(toastError).toHaveBeenCalledWith('Не удалось отправить check-in')
+      expect(toastError).toHaveBeenCalledWith('Не удалось отправить Check-in')
       expect(successTitle()).toBe('')
     })
 

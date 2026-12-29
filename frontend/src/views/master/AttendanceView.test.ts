@@ -488,7 +488,7 @@ describe('AttendanceView', () => {
       expect(row?.querySelector('.checkins__meta')).toBeNull()
     })
 
-    it('checked in WITHOUT a comment: "Без комментария", not "Ожидает check-in"', async () => {
+    it('checked in WITHOUT a comment: "Без комментария", not "Ожидает Check-in"', async () => {
       vi.mocked(practicesApi.getAttendance).mockResolvedValue(
         attendanceResponse({
           items: [
@@ -520,7 +520,7 @@ describe('AttendanceView', () => {
       expect(row?.querySelector('.checkins__meta')?.textContent?.trim()).toBe('Не пришёл')
     })
 
-    it('pending (no checkin, not no_show): "Ожидает check-in" + initials face', async () => {
+    it('pending (no checkin, not no_show): "Ожидает Check-in" + initials face', async () => {
       vi.mocked(practicesApi.getAttendance).mockResolvedValue(
         attendanceResponse({
           items: [
@@ -533,7 +533,7 @@ describe('AttendanceView', () => {
 
       const row = rowByName('Ждёт')
       expect(row?.querySelector('.checkins__face--pending')).not.toBeNull()
-      expect(row?.querySelector('.checkins__meta')?.textContent?.trim()).toBe('Ожидает check-in')
+      expect(row?.querySelector('.checkins__meta')?.textContent?.trim()).toBe('Ожидает Check-in')
     })
   })
 })

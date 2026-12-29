@@ -188,7 +188,7 @@
         "loadFailed": "Не вдалося завантажити щоденник",
         "empty": {
           "title": "Щоденник порожній",
-          "text": "Тут з'являться ваші записи, практики, check-ins і відгуки"
+          "text": "Тут з'являться ваші записи, практики, Check-ins і відгуки"
         },
         "toast": {
           "deleted": "Запис видалено"
@@ -934,7 +934,7 @@
       },
       "userDashboard": {
         "checkinBanner": {
-          "title": "Час на check-in!"
+          "title": "Час на Check-in!"
         },
         "sections": {
           "upcoming": "Найближчі практики"
