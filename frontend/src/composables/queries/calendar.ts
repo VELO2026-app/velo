@@ -11,13 +11,16 @@
 // mutations and the master's practice changes refetch the week on screen
 // (./invalidation.ts) -- the legacy `calendar.loadWeek(true)` lines are gone.
 //
+// The month sheet (FE-402) reads the same feed over one month, with the same
+// facets and scope, so its dots match the day lists (useCalendarMonthMarks).
+//
 // Window moves keep the previous week on screen while the next one loads
 // (placeholderData, same scope only): the selected day's list stays, and a
 // skeleton shows only where there is nothing to show -- except after a ribbon
 // scroll, whose reload is a quiet marker refresh (store.quietWindow).
 // =============================================================================
 
-import { computed, shallowRef, watch } from 'vue'
+import { computed, shallowRef, watch, type Ref } from 'vue'
 import {
   defineQueryOptions,
   useQuery,
@@ -33,6 +36,8 @@ import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import {
   calendarDateInTz,
   homeWeekParams,
+  localDateKey,
+  parseLocalDateKey,
   useCalendarStore,
   type CalendarWeekParams,
 } from '@/stores/calendar'
@@ -47,10 +52,11 @@ import type { PracticeFilters, PracticeResponse } from '@/api/types'
 const SCHOOL_FEED_PAGE = 100
 const SCHOOL_FEED_MAX_PAGES = 2
 
-// Week feed pagination (FE-529): a week bigger than one page takes further
-// requests, at most this many in all.
+// Feed pagination (FE-529): a range bigger than one page takes further
+// requests, at most this many in all -- a week, or a month of it (FE-402).
 const WEEK_FEED_PAGE = 100
 const WEEK_FEED_MAX_PAGES = 5
+const MONTH_FEED_MAX_PAGES = 20
 
 /** What Colada hands a query function (its context type is not exported by name). */
 type QueryContext = Parameters<UseQueryOptions<PracticeResponse[]>['query']>[0]
@@ -73,7 +79,7 @@ function isHomeWeek(params: CalendarFeedParams): boolean {
 }
 
 /**
- * The practices of a week's range, read a page at a time.
+ * The practices of a date range, read a page at a time.
  *
  * @remarks
  * A further page starts at the last row's time, not at an offset: the feed
@@ -86,13 +92,14 @@ function isHomeWeek(params: CalendarFeedParams): boolean {
  * week, Colada aborts the signal but still stores the answer, so a read cut
  * short there would be shown as the whole week on the way back.
  */
-async function readWeek(
+async function readRange(
   query: PracticeFilters & { date_from: string },
+  maxPages: number,
 ): Promise<PracticeResponse[]> {
   const rows = new Map<string, PracticeResponse>()
   let from = query.date_from
   let offset = 0
-  for (let page = 0; page < WEEK_FEED_MAX_PAGES; page++) {
+  for (let page = 0; page < maxPages; page++) {
     const res = await getPractices({ ...query, date_from: from }, WEEK_FEED_PAGE, offset)
     for (const p of res.items) rows.set(p.id, p)
     const last = res.items.at(-1)?.scheduled_at
@@ -108,8 +115,40 @@ async function readWeek(
 }
 
 /**
+ * The request of a range of the viewer's feed, or of a master's public feed
+ * (`GET /practices` with the range, the facets and the scope).
+ */
+function feedQuery(params: CalendarFeedParams): PracticeFilters & { date_from: string } {
+  return {
+    ...params.filters,
+    // Master scope (owner 2026-09-30): the stacked master calendar reads the
+    // PUBLIC feed for one master, scheduled only -- never the viewer's own
+    // practices, never drafts/past ones.
+    ...(params.master ? { master_id: params.master, status: 'scheduled' as const } : {}),
+    date_from: params.from,
+    date_to: params.to,
+    sort_by: 'scheduled_at' as const,
+    sort_order: 'asc' as const,
+  }
+}
+
+/**
+ * School-context master scope (owner 2026-10-03): keep only the master's
+ * practices in THAT school; personal ones (school_id null) and other schools'
+ * ones are not the curator's business here.
+ */
+function inSchoolContext(
+  items: PracticeResponse[],
+  params: CalendarFeedParams,
+): PracticeResponse[] {
+  return params.master && params.schoolFilter
+    ? items.filter((p) => p.school_id === params.schoolFilter)
+    : items
+}
+
+/**
  * Query options for one week of the viewer's feed, or of a master's public
- * feed (`GET /practices` with the range, the facets and the scope).
+ * feed (feedQuery).
  *
  * @remarks
  * Only the home week (today, no facets, no scope) is persisted: a cold start
@@ -128,33 +167,65 @@ async function readWeek(
 export const calendarWeekQuery = defineQueryOptions((params: CalendarFeedParams) => ({
   key: keys.practices.calendarWeek(params),
   query: async ({ signal, entry }: QueryContext): Promise<PracticeResponse[]> => {
-    const query = {
-      ...params.filters,
-      // Master scope (owner 2026-09-30): the stacked master calendar reads the
-      // PUBLIC feed for one master, scheduled only -- never the viewer's own
-      // practices, never drafts/past ones.
-      ...(params.master ? { master_id: params.master, status: 'scheduled' as const } : {}),
-      date_from: params.from,
-      date_to: params.to,
-      sort_by: 'scheduled_at' as const,
-      sort_order: 'asc' as const,
-    }
-    const items = await readWeek(query)
+    const items = await readRange(feedQuery(params), WEEK_FEED_MAX_PAGES)
     const onePage = items.length <= WEEK_FEED_PAGE
     entry.meta.persist = isHomeWeek(params) && onePage
     if (!onePage) removePersisted(persistSlot(entry.keyHash))
     if (!signal.aborted) seedPractices(items)
-    // School-context master scope (owner 2026-10-03): keep only the master's
-    // practices in THAT school; personal ones (school_id null) and other
-    // schools' ones are not the curator's business here.
-    return params.master && params.schoolFilter
-      ? items.filter((p) => p.school_id === params.schoolFilter)
-      : items
+    return inSchoolContext(items, params)
   },
   refetchOnWindowFocus: false,
   gcTime: CALENDAR_WEEK_GC_MS,
   meta: { persist: isHomeWeek(params) },
 }))
+
+/**
+ * Query options for one month of the same feed, for the month sheet's dots. It
+ * sits under `keys.practices.lists()` like the week, so a booking refetches it.
+ */
+export const calendarMonthQuery = defineQueryOptions((params: CalendarFeedParams) => ({
+  key: keys.practices.calendarMonth(params),
+  query: async (): Promise<PracticeResponse[]> => {
+    const items = await readRange(feedQuery(params), MONTH_FEED_MAX_PAGES)
+    return inSchoolContext(items, params)
+  },
+  refetchOnWindowFocus: false,
+  gcTime: CALENDAR_WEEK_GC_MS,
+}))
+
+/**
+ * The range to fetch for a month ('YYYY-MM'): its days in the browser's zone,
+ * a day wider on each side, as the week's range is (stores/calendar.ts, W-2).
+ */
+function monthRange(month: string): { from: string; to: string } {
+  const from = parseLocalDateKey(`${month}-01`)
+  const to = new Date(from)
+  to.setMonth(to.getMonth() + 1)
+  to.setHours(23, 59, 59, 999)
+  from.setDate(from.getDate() - 1)
+  return { from: from.toISOString(), to: to.toISOString() }
+}
+
+/** The feed without the sessions somebody else has taken (FE-453). */
+function notTaken(feed: PracticeResponse[], userId: string | undefined): PracticeResponse[] {
+  return feed.filter((p) => !isTakenByAnother(p, userId))
+}
+
+/** Day keys (viewer timezone) with at least one practice not yet started. */
+function upcomingDayKeys(
+  practices: readonly PracticeResponse[],
+  nowMs: number,
+  timeZone: string,
+): Set<string> {
+  const set = new Set<string>()
+  for (const p of practices) {
+    // Skip already-started practices so a day's dot matches its (filtered)
+    // list -- a day whose practices have all started shows no dot.
+    if (new Date(p.scheduled_at).getTime() <= nowMs) continue
+    set.add(calendarDateInTz(p.scheduled_at, timeZone))
+  }
+  return set
+}
 
 /**
  * Query options for a school's whole upcoming feed (`GET /schools/{id}/practices`,
@@ -213,9 +284,8 @@ export function useCalendarWeek() {
   const viewerTz = useViewerTimezone()
   const auth = useAuthStore()
 
-  /** The feed without the sessions somebody else has taken (FE-453): the list, the dots and the school snap read this. */
-  const listed = (feed: PracticeResponse[]): PracticeResponse[] =>
-    feed.filter((p) => !isTakenByAnother(p, auth.user?.id))
+  /** The list, the dots and the school snap read this (notTaken). */
+  const listed = (feed: PracticeResponse[]): PracticeResponse[] => notTaken(feed, auth.user?.id)
 
   const query = useQuery<PracticeResponse[]>(() => {
     const { school, ...feed } = store.weekParams
@@ -303,15 +373,7 @@ export function useCalendarWeek() {
    *   `computed` keeps the markers live as practices start.
    */
   function daysWithPractices(nowMs: number): Set<string> {
-    const tz = viewerTz.value ?? 'UTC'
-    const set = new Set<string>()
-    for (const p of weekPractices.value) {
-      // Skip already-started practices so a day's dot matches its (filtered)
-      // list -- a day whose practices have all started shows no dot.
-      if (new Date(p.scheduled_at).getTime() <= nowMs) continue
-      set.add(calendarDateInTz(p.scheduled_at, tz))
-    }
-    return set
+    return upcomingDayKeys(weekPractices.value, nowMs, viewerTz.value ?? 'UTC')
   }
 
   /**
@@ -334,6 +396,8 @@ export function useCalendarWeek() {
 
   return {
     weekPractices,
+    /** The answer as it came: in the school scope, the school's whole upcoming feed. */
+    feed: query.data,
     loading,
     fetching,
     failed,
@@ -344,5 +408,64 @@ export function useCalendarWeek() {
     refetch: () => query.refetch(),
     /** Refresh if stale (a return to the kept-alive tab). */
     refresh: () => query.refresh(),
+  }
+}
+
+/**
+ * The dots of the month sheet (FE-402): the days of `month` ('YYYY-MM', null
+ * while the sheet is closed) that hold a practice, under the calendar's facets
+ * and scope.
+ *
+ * @remarks
+ * Call in the screen's setup, with the screen's useCalendarWeek. A school's
+ * calendar has its whole feed in that query, and the marks read it from there:
+ * a second useQuery on the same key must not be added. Colada counts observers
+ * per component, so the one that moved to another key would take the screen
+ * off the entry (no refetch on a reset, then garbage collection), and a
+ * disabled one would hand the entry its own `enabled: false`.
+ */
+export function useCalendarMonthMarks(
+  month: Readonly<Ref<string | null>>,
+  week: Pick<ReturnType<typeof useCalendarWeek>, 'feed' | 'fetching' | 'error' | 'refetch'>,
+) {
+  const store = useCalendarStore()
+  const viewerTz = useViewerTimezone()
+  const auth = useAuthStore()
+
+  const query = useQuery<PracticeResponse[]>(() => {
+    const { school, ...feed } = store.weekParams
+    const shown = month.value ?? localDateKey(new Date()).slice(0, 7)
+    return {
+      ...calendarMonthQuery({ ...feed, ...monthRange(shown) }),
+      enabled: !school && month.value !== null,
+    }
+  })
+
+  const inSchool = computed(() => !!store.weekParams.school)
+  const data = computed(() => (inSchool.value ? week.feed.value : query.data.value))
+  const error = computed(() => (inSchool.value ? week.error.value : query.error.value))
+  const fetching = computed(() =>
+    inSchool.value ? week.fetching.value : query.asyncStatus.value === 'loading',
+  )
+  const loading = computed(() => data.value === undefined && fetching.value)
+  /** Nothing to mark and the request failed: the sheet says so and offers a retry. */
+  const failed = computed(() => data.value === undefined && error.value != null && !loading.value)
+
+  /**
+   * Day keys with a practice not yet started.
+   *
+   * @param nowMs - The caller's reactive clock (epoch ms).
+   */
+  function markedDays(nowMs: number): Set<string> {
+    const practices = notTaken(data.value ?? [], auth.user?.id)
+    return upcomingDayKeys(practices, nowMs, viewerTz.value ?? 'UTC')
+  }
+
+  return {
+    loading,
+    failed,
+    error,
+    markedDays,
+    refetch: () => (inSchool.value ? week.refetch() : query.refetch()),
   }
 }

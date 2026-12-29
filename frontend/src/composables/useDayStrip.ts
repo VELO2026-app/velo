@@ -20,10 +20,14 @@
 import { computed, ref, type ComputedRef, type Ref } from 'vue'
 import { DateTime } from 'luxon'
 import { localDateKey } from '@/stores/calendar'
-import { clampToToday, daysBetweenKeys, isDayKey, shiftDayKey } from '@/utils/dayKeys'
-
-/** Day pills the strip shows besides its stationary month chip (WeekStrip: six columns). */
-export const STRIP_VISIBLE_DAYS = 5
+import {
+  clampToToday,
+  daysBetweenKeys,
+  isDayKey,
+  shiftDayKey,
+  stripAnchorFor,
+  STRIP_VISIBLE_DAYS,
+} from '@/utils/dayKeys'
 
 /** The state a WeekStrip needs from its screen. */
 export interface DayStrip {
@@ -39,6 +43,8 @@ export interface DayStrip {
   maxBackDays: ComputedRef<number>
   /** Select a day by its key. */
   selectDay: (key: string) => void
+  /** Select a day picked outside the strip (the month sheet) and bring the strip to it. */
+  showDay: (key: string) => void
   /** Move the ribbon by `delta` days (never before today); the selection keeps its date. */
   shiftDays: (delta: number) => void
 }
@@ -83,11 +89,25 @@ export function useDayStrip(
     selected.value = key
   }
 
+  function showDay(key: string): void {
+    selected.value = key
+    anchor.value = stripAnchorFor(key, todayKey.value)
+  }
+
   function shiftDays(delta: number): void {
     // Counted from the effective anchor, which is never before today: a shift
     // back past today lands on today, and the next shift starts from there.
     anchor.value = shiftDayKey(anchorKey.value, delta)
   }
 
-  return { days, selectedDate, todayKey, visibleEndKey, maxBackDays, selectDay, shiftDays }
+  return {
+    days,
+    selectedDate,
+    todayKey,
+    visibleEndKey,
+    maxBackDays,
+    selectDay,
+    showDay,
+    shiftDays,
+  }
 }

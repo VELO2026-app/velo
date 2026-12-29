@@ -47,6 +47,7 @@ import { ref, reactive, computed } from 'vue'
 import type { PracticeFilters, PracticeResponse } from '@/api/types'
 import { isDifficultyShown } from '@/utils/sessionDifficulty'
 import { appSettings } from '@/utils/appSettings'
+import { clampToToday, stripAnchorFor } from '@/utils/dayKeys'
 
 // Calendar-specific facet filters (excludes pagination/sort/date-range,
 // which the store manages itself). Mirrors the facet subset of
@@ -322,6 +323,18 @@ export const useCalendarStore = defineStore('calendar', () => {
     selectedDate.value = dateKey
   }
 
+  /**
+   * A day picked in the month sheet: select it and bring the window to it. A
+   * real reload, like the arrows (not the quiet one of a ribbon scroll).
+   */
+  function showDay(dateKey: string): void {
+    const todayKey = localDateKey(todayMidnight())
+    const key = clampToToday(dateKey, todayKey)
+    weekAnchor.value = parseLocalDateKey(stripAnchorFor(key, todayKey))
+    selectedDate.value = key
+    quietWindow.value = false
+  }
+
   /** Shift the window by ±7 days; also shift selectedDate so its position
    *  in the strip (and weekday) is preserved. */
   function shiftWindow(deltaDays: number): void {
@@ -456,6 +469,7 @@ export const useCalendarStore = defineStore('calendar', () => {
     weekParams,
     // actions
     selectDay,
+    showDay,
     prevWeek,
     nextWeek,
     shiftDays,
