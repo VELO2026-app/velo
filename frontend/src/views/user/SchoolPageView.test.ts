@@ -1169,14 +1169,19 @@ describe('SchoolPageView -- what the edit fields take (FE-550)', () => {
     },
   )
 
-  it('says how far over 500 characters a link is, counted as the server keeps it', async () => {
+  // The server limits both the link it gets and the link it keeps, normalised.
+  it.each([
+    // 120 characters typed, 20 + 100 * 6 once percent-encoded.
+    { side: 'kept', link: `https://example.com/${'я'.repeat(100)}`, have: 620 },
+    // 525 characters typed, 25 once the dot segments are gone.
+    { side: 'typed', link: `https://example.com/${'./'.repeat(250)}a.png`, have: 525 },
+  ])('says how far over 500 characters a link is, as $side', async ({ link, have }) => {
     await openSheet()
 
-    const link = `https://example.com/${'a'.repeat(500)}.png`
     typeInto(field(2), link)
     await save()
 
-    expect(shownError()).toBe(`${link.length}/500`)
+    expect(shownError()).toBe(`${have}/500`)
     expect(cgApi.updateSchool).not.toHaveBeenCalled()
   })
 

@@ -1079,6 +1079,11 @@ describe('MasterGroupDetailView: what its fields take (FE-550)', () => {
     expect(nameError()).toBe('Введите название группы')
     expect(groupsApi.renameGroup).not.toHaveBeenCalled()
 
+    // Spaces are still no name: the words stay.
+    typeInto(nameField(), ' ')
+    await flush()
+    expect(nameError()).toBe('Введите название группы')
+
     typeInto(nameField(), 'Новое')
     await flush()
     expect(nameError()).toBe('')

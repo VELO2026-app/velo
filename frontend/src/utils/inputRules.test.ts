@@ -148,6 +148,16 @@ describe('revolutText', () => {
     expect(revolutText(typed)).toBe(kept)
   })
 
+  // A number copied from contacts or a chat can carry invisible direction
+  // marks; one before the "+" must not turn the phone into a tag.
+  it.each([
+    ['U+202A', '\u202a+49 170 1234567\u202c'],
+    ['U+200E', '\u200e+49 170 1234567'],
+    ['U+2066', '\u2066(+49) 170 1234567\u2069'],
+  ])('cleans a phone behind the mark %s', (_mark, typed) => {
+    expect(revolutText(typed)).toBe('+491701234567')
+  })
+
   it.each(['@anna', 'anna.k-7', '170 1234567', 'a+b', ''])('leaves the tag %j as typed', (tag) => {
     expect(revolutText(tag)).toBe(tag)
   })

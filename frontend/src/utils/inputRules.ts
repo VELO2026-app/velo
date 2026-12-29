@@ -79,10 +79,11 @@ export function cardNumberText(value: string): string {
 
 /**
  * A Revolut field holds a tag or a phone number. One that starts with "+" is a
- * phone and is cleaned as a phone; a tag stays as typed.
+ * phone and is cleaned as a phone; a tag stays as typed. A number copied from
+ * contacts or a chat can carry invisible direction marks, also before the "+".
  */
 export function revolutText(value: string): string {
-  return /^[\s(]*\+/.test(value) ? phoneText(value, PHONE_MAX_CHARS) : value
+  return /^[\s(\p{Bidi_Control}]*\+/u.test(value) ? phoneText(value, PHONE_MAX_CHARS) : value
 }
 
 /**

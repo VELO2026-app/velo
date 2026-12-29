@@ -1175,6 +1175,21 @@ describe('MasterFinanceView: what the payout fields take (FE-550)', () => {
       expect(input().value).toBe('old-value')
       expect(formError()).toBe('')
     })
+
+    it('forgets the error when the method is switched away and back', async () => {
+      await openForm(null)
+      await chooseMethod('paypal')
+      await type(input(), 'anna')
+      input().dispatchEvent(new FocusEvent('blur'))
+      await flush()
+      expect(formError()).toBe(NOT_AN_ADDRESS)
+
+      await chooseMethod('revolut')
+      await chooseMethod('paypal')
+
+      expect(input().value).toBe('anna')
+      expect(formError()).toBe('')
+    })
   })
 
   describe('Revolut', () => {
@@ -1239,14 +1254,23 @@ describe('MasterFinanceView: what the payout fields take (FE-550)', () => {
       expect(mastersApi.createWithdrawal).toHaveBeenCalledWith(12345, expect.any(String))
     })
 
-    it('leaves what does not read as one amount on show, and does not send it', async () => {
-      mount()
-      await flush()
+    // The parser alone would cut "250.555" to 250.55 and send that, and read
+    // "1.000" as one unit of money below the minimum.
+    it.each(['1,000.50', '250.555', '1.000'])(
+      'leaves %j on show, says it is not an amount, and does not send it',
+      async (typed) => {
+        mount()
+        await flush()
 
-      await type(amountField(), '1,000.50')
+        await type(amountField(), typed)
+        button('Запросить вывод')?.click()
+        await flush()
 
-      expect(amountField()?.value).toBe('1,000.50')
-      expect(button('Запросить вывод')?.disabled).toBe(true)
-    })
+        expect(amountField()?.value).toBe(typed)
+        expect(pick('#err-amount')).toContain('Введите корректную сумму')
+        expect(button('Запросить вывод')?.disabled).toBe(true)
+        expect(mastersApi.createWithdrawal).not.toHaveBeenCalled()
+      },
+    )
   })
 })

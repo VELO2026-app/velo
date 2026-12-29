@@ -613,7 +613,8 @@ describe('MasterNewPromocodeView: what the code field takes (FE-550)', () => {
     expect(code().getAttribute('spellcheck')).toBe('false')
   })
 
-  it('does not send a code shorter than 3 characters, spaces not counted', async () => {
+  // "a🙂" is two characters to the server and three UTF-16 units.
+  it.each(['  ab  ', 'a🙂'])('does not send %j: under 3 characters, spaces off', async (short) => {
     // The word is the brand packages'.
     i18n.global.mergeLocaleMessage('ru', {
       masterScreens: { masterNewPromocode: { validation: { codeTooShort: 'min {min}' } } },
@@ -621,7 +622,7 @@ describe('MasterNewPromocodeView: what the code field takes (FE-550)', () => {
     mount()
     await flush()
 
-    typeCode('  ab  ')
+    typeCode(short)
     await flush()
     button('Создать')?.click()
     await flush()
