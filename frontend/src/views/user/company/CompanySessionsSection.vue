@@ -8,14 +8,14 @@
 
   The section is drawn only when there is something to say: nothing for a
   person who is no company's employee. A failed read is an error with Retry,
-  never a silent "no company", and a failed refresh over a held answer says it
+  never a silent "no company", and a failed refresh over a held company says it
   may be out of date. Without the payments option nobody pays for a booking, so
   there is no section and nothing is asked.
 -->
 
 <template>
   <section
-    v-if="failed || refreshFailed || companies.length > 0"
+    v-if="failed || companies.length > 0"
     class="company-sessions"
     data-testid="company-sessions"
   >

@@ -214,6 +214,23 @@ export interface PurchaseBookingVars {
 }
 
 /**
+ * Refresh what a new booking changes: called by the purchase that made it, and
+ * by the popup that learns of one only afterwards (FE-387). Call in setup.
+ */
+export function useBookingMade(): () => void {
+  const queryCache = useQueryCache()
+  // The filters the diary screen reads with: that feed is kept and reloaded.
+  const diary = useDiaryStore()
+  return () => {
+    void invalidateAfter(queryCache, 'purchaseBooking')
+    // The booking projects a "booking_confirmed" event onto the diary
+    // timeline. Not awaited: the screen's toast and navigation do not wait
+    // for it (the popup's double tap is closed by its own flag).
+    void diaryFeedChanged(queryCache, diary.feedFilters)
+  }
+}
+
+/**
  * Mutation that books a practice (purchase, or plain booking when payments
  * are off) and refreshes everything that showed its seats.
  *
@@ -224,10 +241,8 @@ export interface PurchaseBookingVars {
  * may have changed it).
  */
 export function usePurchaseBooking() {
-  const queryCache = useQueryCache()
   const scope = useQueryScopeStore()
-  // The filters the diary screen reads with: that feed is kept and reloaded.
-  const diary = useDiaryStore()
+  const bookingMade = useBookingMade()
   return useMutation({
     onMutate: () => ({ sessionGeneration: scope.generation() }),
     // Resolves with the purchase (the popup tells which money paid it), or
@@ -244,11 +259,7 @@ export function usePurchaseBooking() {
     },
     onSuccess(_data, _vars, { sessionGeneration }) {
       if (sessionGeneration !== scope.generation()) return
-      void invalidateAfter(queryCache, 'purchaseBooking')
-      // The booking projects a "booking_confirmed" event onto the diary
-      // timeline. Not awaited: the screen's toast and navigation do not wait
-      // for it (the popup's double tap is closed by its own flag).
-      void diaryFeedChanged(queryCache, diary.feedFilters)
+      bookingMade()
     },
   })
 }

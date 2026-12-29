@@ -22,7 +22,10 @@
   money would go. So a quote that named the company is asked again right before
   the purchase: a changed one is shown and waits for a second tap. What still
   slips through (between that read and the server's own decision) is said by
-  the toast. With the limit used up (`companyLimitSpent`) the popup says the
+  the toast. The preview does not count the person's own booking in, so after a
+  lost answer it would ask for money for what the company already has: the
+  practice (is_booked) is read first, and a booking found there ends the popup
+  as booked. With the limit used up (`companyLimitSpent`) the popup says the
   person pays, shows their balance and names the price on the button.
 
   F5 review fixes:
@@ -160,8 +163,9 @@ import { VModal, VButton } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
 import { useBalanceStore } from '@/stores/balance'
 import { previewPurchase } from '@/api/bookings'
+import { getPractice } from '@/api/practices'
 import { createOneOnOneRequest } from '@/api/oneOnOne'
-import { usePurchaseBooking } from '@/composables/queries/bookings'
+import { useBookingMade, usePurchaseBooking } from '@/composables/queries/bookings'
 import { ApiResponseError } from '@/api/client'
 import { isOptionEnabled } from '@/platform/instance'
 import { extractApiError } from '@/composables/useApiError'
@@ -204,6 +208,7 @@ const router = useRouter()
 const toast = useToast()
 const balanceStore = useBalanceStore()
 const purchaseBooking = usePurchaseBooking()
+const bookingMade = useBookingMade()
 const queryCache = useQueryCache()
 // tz-i18n phase 2 (2.2a): template labels + CTA + toasts via booking.* keys.
 
@@ -218,6 +223,9 @@ const quoting = ref(false)
 const unchecked = ref(false)
 /** The second read found that the company no longer pays (FE-387). */
 const coverageLost = ref(false)
+/** A company-paid purchase got no answer, so it may be booked. Outlives a
+ *  close of the popup, as the booking does (FE-387). */
+let unanswered = false
 /** Bumps on every read and reset; a superseded answer is dropped. */
 let quoteEpoch = 0
 
@@ -349,7 +357,6 @@ function resetState(): void {
   quoteEpoch++
   quoting.value = false
   unchecked.value = false
-  coverageLost.value = false
   promoCode.value = ''
   preview.value = null
   previewing.value = false
@@ -411,6 +418,21 @@ async function sendRequest(): Promise<void> {
 }
 
 /**
+ * FE-387: an earlier tap may have booked although the popup never heard. True
+ * -- the practice is booked, and the popup has finished as a booking. Rejects
+ * when the practice cannot be read.
+ */
+async function finishIfBooked(): Promise<boolean> {
+  const { is_booked } = await getPractice(props.practice.id)
+  if (!is_booked) return false
+  bookingMade()
+  toast.success(t('booking.toast.booked'))
+  resetState()
+  emit('purchased')
+  return true
+}
+
+/**
  * FE-387: ask again who pays, right before sending what the company was to
  * pay. True -- it still does. Otherwise nothing is sent: either the new
  * figures are on screen and wait for a second tap, or the read failed (said by
@@ -420,6 +442,8 @@ async function companyStillPays(): Promise<boolean> {
   try {
     const answer = await previewPurchase(props.practice.id)
     if (answer.company_school_id) return true
+    // The limit may be used up by this person's own booking.
+    if (await finishIfBooked()) return false
     preview.value = answer
     coverageLost.value = true
     toast.info(t('user.screens.companyDue.changed'))
@@ -433,6 +457,19 @@ async function companyStillPays(): Promise<boolean> {
 async function onPurchase(): Promise<void> {
   // C-2: Guard against double tap / rapid clicks.
   if (purchasing.value) return
+  purchasing.value = true
+
+  // FE-387: after an unanswered company-paid purchase, ask the practice before
+  // anything is sent or paid for.
+  if (unanswered) {
+    try {
+      if (await finishIfBooked()) return
+    } catch (e) {
+      toast.error(extractApiError(e, t('booking.toast.bookingError')))
+      purchasing.value = false
+      return
+    }
+  }
 
   // Redirect to topup if insufficient balance (tz-whitelabel §4: only when
   // the payments option is on, FE-151; otherwise the attempt falls through
@@ -442,7 +479,6 @@ async function onPurchase(): Promise<void> {
     return
   }
 
-  purchasing.value = true
   const promisedPackage = packagePays.value
   const promisedCompany = companyPays.value
   if (promisedCompany && !(await companyStillPays())) {
@@ -475,6 +511,13 @@ async function onPurchase(): Promise<void> {
     resetState()
     emit('purchased')
   } catch (e) {
+    // FE-387: no answer about a booking the company was to pay (network,
+    // timeout, a gateway) -- it may be made.
+    if (promisedCompany && !(e instanceof ApiResponseError && e.status < 500)) {
+      unanswered = true
+      // A practice that cannot be read now is asked again on the next tap.
+      if (await finishIfBooked().catch(() => false)) return
+    }
     if (e instanceof ApiResponseError) {
       // F-03: switch on machine-readable code instead of string-matching message.
       // Backend sets unique codes via BadRequestError("...", code="...").

@@ -148,6 +148,7 @@ vi.mock('@/composables/queries/bookings', async () => {
     useCancelBooking: () => ({ mutateAsync: cancelBooking }),
     // The booking popup (a child) books through this one; not exercised here.
     usePurchaseBooking: () => ({ mutateAsync: vi.fn() }),
+    useBookingMade: () => vi.fn(),
   }
 })
 
@@ -677,9 +678,16 @@ describe('PracticeDetailView', () => {
     })
 
     // The packages block under the actions still asks who pays here.
-    it('a session the viewer missed: the company is not spoken of', async () => {
-      practicesState.selected = practice(own)
-      bookingsState.bookings = [booking({ status: 'no_show' })]
+    it.each([
+      ['a session the viewer missed', {}, [booking({ status: 'no_show' })]],
+      [
+        'a one-on-one session meant for someone else',
+        { practice_type: 'one_on_one' as const, addressee_user_id: 'user_2' },
+        [],
+      ],
+    ])('%s: the company is not spoken of', async (_what, overrides, bookings) => {
+      practicesState.selected = practice({ ...own, ...overrides })
+      bookingsState.bookings = bookings
       previewPurchase.mockResolvedValue(quote({ company_school_id: 's1' }))
       mount()
       await settle()

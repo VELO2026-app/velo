@@ -11,7 +11,7 @@
 // =============================================================================
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, type App } from 'vue'
+import { createApp, h, KeepAlive, nextTick, ref, type App } from 'vue'
 import { createPinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import CompanySessionsSection from '@/views/user/company/CompanySessionsSection.vue'
@@ -97,6 +97,28 @@ async function mount(): Promise<void> {
   app.use(createTestI18n()).use(createPinia()).use(PiniaColada, coladaOptions)
   app.mount(host)
   await flush()
+}
+
+/** The section as the profile has it: kept alive, left and returned to. */
+async function mountKeptAlive(): Promise<() => Promise<void>> {
+  const shown = ref(true)
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  app = createApp({
+    render: () =>
+      h(KeepAlive, null, {
+        default: () => (shown.value ? h(CompanySessionsSection) : h('div')),
+      }),
+  })
+  app.use(createTestI18n()).use(createPinia()).use(PiniaColada, coladaOptions)
+  app.mount(host)
+  await flush()
+  return async () => {
+    shown.value = false
+    await flush()
+    shown.value = true
+    await flush()
+  }
 }
 
 const section = (): Element | null => document.querySelector('[data-testid="company-sessions"]')
@@ -211,6 +233,39 @@ describe('CompanySessionsSection', () => {
 
     expect(cardText()).toContain('2 консультации')
     expect(section()?.textContent).toContain('остаток мог измениться')
+  })
+
+  it('nor after a failed refresh: there was nothing to be out of date', async () => {
+    harness.getMyCompanySessions.mockResolvedValueOnce([])
+    await mount()
+    harness.getMyCompanySessions.mockRejectedValue(new Error('offline'))
+
+    document.dispatchEvent(new Event('visibilitychange'))
+    await flush()
+
+    expect(harness.getMyCompanySessions).toHaveBeenCalledTimes(2)
+    expect(section()).toBeNull()
+  })
+
+  it('a return to the profile asks again: the admin may have changed the limit', async () => {
+    harness.getMyCompanySessions.mockResolvedValueOnce([item()])
+    harness.getMyCompanySessions.mockResolvedValue([item({ session_limit: 5, remaining: 4 })])
+    const comeBack = await mountKeptAlive()
+    expect(harness.getMyCompanySessions).toHaveBeenCalledTimes(1)
+
+    await comeBack()
+
+    expect(harness.getMyCompanySessions).toHaveBeenCalledTimes(2)
+    expect(cardText()).toContain('4 консультации')
+  })
+
+  it('a return without payments asks nothing', async () => {
+    applyInstanceConfig({ options: { payments: 'false' } })
+    const comeBack = await mountKeptAlive()
+
+    await comeBack()
+
+    expect(harness.getMyCompanySessions).not.toHaveBeenCalled()
   })
 
   it('without payments there is nothing to ask', async () => {

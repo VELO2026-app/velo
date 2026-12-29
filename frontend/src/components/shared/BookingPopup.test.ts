@@ -20,7 +20,7 @@ import { createApp, h, nextTick, ref, type App } from 'vue'
 import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import BookingPopup from '@/components/shared/BookingPopup.vue'
 import { applyInstanceConfig } from '@/platform/instance'
-import { ApiResponseError } from '@/api/client'
+import { ApiNetworkError, ApiResponseError, ApiTimeoutError } from '@/api/client'
 import type { PracticeResponse } from '@/api/types'
 
 // Mutable harness state the mocked factories close over -- reset per test in
@@ -38,6 +38,9 @@ const harness = vi.hoisted(() => ({
   ),
   createBooking: vi.fn<(practiceId: string) => Promise<unknown>>(() => Promise.resolve({})),
   previewPurchase: vi.fn<(practiceId: string, promoCode?: string) => Promise<unknown>>(),
+  getPractice: vi.fn<(id: string) => Promise<{ is_booked: boolean }>>(),
+  bookingMade: vi.fn(),
+  invalidateAfter: vi.fn(() => Promise.resolve()),
 }))
 
 /** `POST /practices/{id}/preview-purchase` for a 50 € practice paid from the balance. */
@@ -72,10 +75,19 @@ vi.mock('@/api/bookings', () => ({
   previewPurchase: harness.previewPurchase,
 }))
 
+vi.mock('@/api/practices', () => ({ getPractice: harness.getPractice }))
+
+// What it refreshes is composables/queries/invalidation.test.ts's business; which
+// row the popup asks for is this file's.
+vi.mock('@/composables/queries/invalidation', () => ({
+  invalidateAfter: harness.invalidateAfter,
+}))
+
 // The purchase mutation (dependency, FE-166 step 1): what it refreshes is
 // composables/queries/bookings.test.ts's business; the popup owns the choice
 // of endpoint and the error mapping. mutateAsync passes through to the API.
 vi.mock('@/composables/queries/bookings', () => ({
+  useBookingMade: () => harness.bookingMade,
   usePurchaseBooking: () => ({
     mutateAsync: ({
       practiceId,
@@ -705,8 +717,10 @@ describe('BookingPopup · a company pays, or has stopped paying (FE-387)', () =>
     return button as HTMLButtonElement
   }
 
+  /** A tap, then every answer it was waiting for: up to three reads in a row. */
   async function press(label: string): Promise<void> {
     buttonOf(label).click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
     await flush()
   }
 
@@ -723,6 +737,9 @@ describe('BookingPopup · a company pays, or has stopped paying (FE-387)', () =>
     harness.previewPurchase.mockReset().mockResolvedValue(company)
     harness.purchasePractice.mockReset().mockResolvedValue({ company_school_id: 's1' })
     harness.createRequest.mockReset().mockResolvedValue({})
+    harness.getPractice.mockReset().mockResolvedValue({ is_booked: false })
+    harness.bookingMade.mockClear()
+    harness.invalidateAfter.mockClear()
     harness.toastSuccess.mockClear()
     harness.toastInfo.mockClear()
     harness.toastError.mockClear()
@@ -759,6 +776,11 @@ describe('BookingPopup · a company pays, or has stopped paying (FE-387)', () =>
 
     expect(harness.purchasePractice).not.toHaveBeenCalled()
     expect(harness.toastInfo).toHaveBeenCalledExactlyOnceWith(`${DUE}.changed`)
+    // The screen and the profile under the popup hold the old answer.
+    expect(harness.invalidateAfter).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      'companyCoverageLost',
+    )
     expect(document.querySelector('.popup__total-value')?.textContent).toContain('50,00')
     expect(text()).toContain(`${DUE}.selfPays`)
 
@@ -822,6 +844,8 @@ describe('BookingPopup · a company pays, or has stopped paying (FE-387)', () =>
       'Вы уже записаны на эту практику',
     ])
     expect(harness.toastSuccess).not.toHaveBeenCalled()
+    // The person's own money was to pay: no company preview to correct.
+    expect(harness.getPractice).not.toHaveBeenCalled()
   })
 
   it('charged to the balance although the company was to pay: the toast says so', async () => {
@@ -908,5 +932,169 @@ describe('BookingPopup · a company pays, or has stopped paying (FE-387)', () =>
 
     expect(text()).not.toContain(`${DUE}.selfPays`)
     expect(balanceRow()).toBeNull()
+  })
+
+  // -- A lost answer: the booking may be made, the preview does not count it in --
+
+  /** The popup with a switch for `open` and `practice`, and what it emits. */
+  function mountLive() {
+    const open = ref(true)
+    const shown = ref(practice(paid))
+    const purchased = vi.fn()
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    app = createApp({
+      render: () =>
+        h(BookingPopup, { practice: shown.value, open: open.value, onPurchased: purchased }),
+    }).use(createTestI18n())
+    if (pinia === null) throw new Error('pinia is not set up')
+    app.use(pinia)
+    app.mount(host)
+    return {
+      purchased,
+      async reopen(p: PracticeResponse = shown.value): Promise<void> {
+        open.value = false
+        await flush()
+        shown.value = p
+        open.value = true
+        await flush()
+      },
+    }
+  }
+
+  /** The company pays up to the lost answer; after it the limit reads as used up. */
+  function companyUntilTheLostAnswer(lost: unknown): void {
+    harness.previewPurchase
+      .mockResolvedValueOnce(company)
+      .mockResolvedValueOnce(company)
+      .mockResolvedValue(quote())
+    harness.purchasePractice.mockRejectedValue(lost)
+    // The last session of the limit and an empty balance: the worst case.
+    harness.hasEnough = false
+    harness.balanceCents = 0
+  }
+
+  function expectBooked(purchased: ReturnType<typeof vi.fn>): void {
+    expect(purchased).toHaveBeenCalledTimes(1)
+    expect(harness.toastSuccess).toHaveBeenCalledTimes(1)
+    expect(harness.bookingMade).toHaveBeenCalledTimes(1)
+    expect(harness.purchasePractice).toHaveBeenCalledTimes(1)
+    expect(harness.routerPush).not.toHaveBeenCalled()
+    expect(text()).not.toContain(`${DUE}.selfPays`)
+  }
+
+  it.each([
+    ['the network drops', new ApiNetworkError()],
+    ['the request times out', new ApiTimeoutError()],
+    ['a gateway answers', new ApiResponseError(502, 'Bad gateway')],
+  ])('%s after a company booking was made: it is told as booked', async (_how, lost) => {
+    companyUntilTheLostAnswer(lost)
+    harness.getPractice.mockResolvedValue({ is_booked: true })
+    const popup = mountLive()
+    await flush()
+
+    await press('Записаться')
+
+    expect(harness.getPractice).toHaveBeenCalledExactlyOnceWith('p1')
+    expect(harness.toastError).not.toHaveBeenCalled()
+    expectBooked(popup.purchased)
+  })
+
+  it('the practice is unread too: the next tap finds the booking, no money is asked', async () => {
+    companyUntilTheLostAnswer(new ApiNetworkError())
+    harness.getPractice
+      .mockRejectedValueOnce(new ApiNetworkError())
+      .mockResolvedValue({ is_booked: true })
+    const popup = mountLive()
+    await flush()
+
+    await press('Записаться')
+    expect(harness.toastError).toHaveBeenCalledExactlyOnceWith('Ошибка при бронировании')
+    expect(popup.purchased).not.toHaveBeenCalled()
+
+    await press('Записаться')
+
+    expectBooked(popup.purchased)
+  })
+
+  it('reopened after an unread practice: the tap finds the booking, not the top-up', async () => {
+    companyUntilTheLostAnswer(new ApiNetworkError())
+    harness.getPractice
+      .mockRejectedValueOnce(new ApiNetworkError())
+      .mockResolvedValue({ is_booked: true })
+    const popup = mountLive()
+    await flush()
+    await press('Записаться')
+
+    await popup.reopen()
+    await press('Пополнить баланс')
+
+    expectBooked(popup.purchased)
+  })
+
+  it('still unread on the next tap: nothing is sent and nothing is asked for', async () => {
+    companyUntilTheLostAnswer(new ApiNetworkError())
+    harness.getPractice.mockRejectedValue(new ApiNetworkError())
+    const popup = mountLive()
+    await flush()
+    await press('Записаться')
+
+    await popup.reopen()
+    await press('Пополнить баланс')
+
+    expect(harness.routerPush).not.toHaveBeenCalled()
+    expect(harness.purchasePractice).toHaveBeenCalledTimes(1)
+    expect(harness.toastError).toHaveBeenCalledTimes(2)
+    expect(buttonOf('Пополнить баланс').disabled).toBe(false)
+  })
+
+  it('a lost answer that booked nothing: the tap can be repeated', async () => {
+    harness.purchasePractice.mockRejectedValueOnce(new ApiNetworkError())
+    mount()
+    await flush()
+
+    await press('Записаться')
+    expect(harness.toastError).toHaveBeenCalledExactlyOnceWith('Ошибка при бронировании')
+    await press('Записаться')
+
+    expect(harness.purchasePractice).toHaveBeenCalledTimes(2)
+    expect(harness.toastSuccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('a refusal is an answer: the practice is not read', async () => {
+    harness.purchasePractice.mockRejectedValue(new ApiResponseError(409, 'booked', 'conflict'))
+    mount()
+    await flush()
+
+    await press('Записаться')
+
+    expect(harness.getPractice).not.toHaveBeenCalled()
+  })
+
+  it('booked elsewhere while the popup was open: no price is asked', async () => {
+    harness.previewPurchase.mockResolvedValueOnce(company).mockResolvedValue(quote())
+    harness.getPractice.mockResolvedValue({ is_booked: true })
+    const popup = mountLive()
+    await flush()
+
+    await press('Записаться')
+
+    expect(popup.purchased).toHaveBeenCalledTimes(1)
+    expect(harness.purchasePractice).not.toHaveBeenCalled()
+    expect(harness.toastInfo).not.toHaveBeenCalled()
+  })
+
+  it('opened again for another practice: its own price is not called a limit overrun', async () => {
+    harness.previewPurchase.mockResolvedValueOnce(company).mockResolvedValue(quote())
+    const popup = mountLive()
+    await flush()
+    await press('Записаться')
+    expect(text()).toContain(`${DUE}.selfPays`)
+
+    await popup.reopen(practice({ ...paid, id: 'p2' }))
+
+    expect(text()).not.toContain(`${DUE}.selfPays`)
+    expect(balanceRow()).toBeNull()
+    expect(buttonOf('Оплатить').disabled).toBe(false)
   })
 })
