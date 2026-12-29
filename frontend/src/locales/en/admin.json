@@ -5,7 +5,6 @@
     "amount": "Amount",
     "fee": "Provider fee",
     "net": "To receive",
-    "bank": "Bank",
     "master": "Master",
     "approve": "Approve the payout"
   },

@@ -9,6 +9,9 @@
 import { describe, expect, it } from 'vitest'
 import { payoutHolder, payoutMethodLabel } from '@/components/console/finance/payoutMethod'
 
+// The word for a card is the brand's: with no texts package its key stands for it.
+const CARD = 'console.finance.withdrawals.card'
+
 describe('payoutMethodLabel', () => {
   it.each([
     {
@@ -38,6 +41,21 @@ describe('payoutMethodLabel', () => {
       name: 'a bank transfer with nothing known says "Bank"',
       payout: { method: 'bank_transfer' },
       label: 'Банк',
+    },
+    {
+      name: 'a card shows its last four digits, never the whole number',
+      payout: { method: 'card', details: { card_number: '4111111111111234' } },
+      label: `${CARD} •••• 1234`,
+    },
+    {
+      name: 'a card number written in groups still ends in its last four digits',
+      payout: { method: 'card', details: { card_number: '4111 1111 1111 12 34' } },
+      label: `${CARD} •••• 1234`,
+    },
+    {
+      name: 'a card with no number says "Card"',
+      payout: { method: 'card', details: { account_holder: 'IVAN IVANOV' } },
+      label: CARD,
     },
     {
       name: 'PayPal shows the e-mail',
