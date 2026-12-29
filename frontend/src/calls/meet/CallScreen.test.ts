@@ -8,10 +8,13 @@ import { createPinia, setActivePinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EntryResolveResponse } from '@/api/types'
-import type { MeetPhase } from '@/composables/useMeetCall'
+import type { MeetPhase, useMeetCall } from '@/composables/useMeetCall'
+import type { useMeetMedia } from '@/composables/useMeetMedia'
+import type { useMeetMusic } from '@/composables/useMeetMusic'
 import { createTestI18n } from '@/locales/testing'
 import { useCallOutageStore } from '@/stores/callOutage'
 import MeetCall from '@/calls/meet/CallScreen.vue'
+import { FakeTrack } from '@/platform/meet-lib.testing'
 
 const moveMeeting = vi.fn<(id: string, generation: number) => Promise<EntryResolveResponse>>()
 vi.mock('@/api/practices', () => ({
@@ -35,9 +38,22 @@ const call = {
   canEndForAll: () => false,
   setPicture: vi.fn(),
   swapTrack: vi.fn(),
+  setVoice: vi.fn(),
 }
-vi.mock('@/composables/useMeetCall', () => ({ useMeetCall: () => call }))
+/** What the screen gave to each of the three: how they are joined is its business. */
+const given = {} as {
+  call: Parameters<typeof useMeetCall>[0]
+  media: Parameters<typeof useMeetMedia>[0]
+  music: Parameters<typeof useMeetMusic>[0]
+}
+vi.mock('@/composables/useMeetCall', () => ({
+  useMeetCall: (options: typeof given.call) => {
+    given.call = options
+    return call
+  },
+}))
 
+let own: FakeTrack[] = []
 const kind = () => ({ on: ref(true), problem: ref(null) })
 const media = {
   mic: kind(),
@@ -45,13 +61,43 @@ const media = {
   picture: ref(null),
   devices: ref({ mic: [], camera: [], speaker: [] }),
   speakerId: ref('default'),
-  tracks: () => [],
+  level: ref(0),
+  tracks: (): FakeTrack[] => own,
   open: () => Promise.resolve(),
   reopen: () => Promise.resolve(),
   rest: vi.fn(),
   close: vi.fn(),
 }
-vi.mock('@/composables/useMeetMedia', () => ({ useMeetMedia: () => media }))
+vi.mock('@/composables/useMeetMedia', () => ({
+  useMeetMedia: (swap: typeof given.media) => {
+    given.media = swap
+    return media
+  },
+}))
+const music = {
+  source: ref(null),
+  on: ref(false),
+  mixed: ref(false),
+  busy: ref(false),
+  playing: ref(false),
+  silent: ref(false),
+  problem: ref<string | null>(null),
+  level: ref(0),
+  volume: ref(0.5),
+  repeat: ref(false),
+  stop: vi.fn(),
+  dismiss: vi.fn(),
+  route: vi.fn(),
+  swap: vi.fn(),
+  tracks: vi.fn(),
+  close: vi.fn(),
+}
+vi.mock('@/composables/useMeetMusic', () => ({
+  useMeetMusic: (options: typeof given.music) => {
+    given.music = options
+    return music
+  },
+}))
 vi.mock('@/platform/meet-media', () => ({ keepScreenAwake: () => () => undefined }))
 vi.mock('./MeetLobby.vue', () => ({ default: { render: () => null } }))
 vi.mock('./MeetStage.vue', () => ({ default: { render: () => null } }))
@@ -136,6 +182,14 @@ beforeEach(() => {
   call.phase.value = 'idle'
   call.lostLong.value = false
   call.wasInCall.value = true
+  music.on.value = false
+  music.mixed.value = false
+  music.playing.value = false
+  music.silent.value = false
+  own = []
+  media.speakerId.value = 'default'
+  music.problem.value = null
+  media.mic.on.value = true
 })
 afterEach(() => {
   app?.unmount()
@@ -372,6 +426,12 @@ describe('MeetCall: the host has a timer (FE-517)', () => {
     }
   })
 
+  /** The backdrop of the sheet with these words: the timer's own may still be fading. */
+  const sheet = (words: string) =>
+    Array.from(document.querySelectorAll<HTMLElement>('.v-sheet__overlay')).find((overlay) =>
+      overlay.textContent?.includes(words),
+    )
+
   it.each([
     {
       dialog: 'the question of leaving',
@@ -381,13 +441,12 @@ describe('MeetCall: the host has a timer (FE-517)', () => {
     {
       dialog: 'the settings',
       open: () => press(byId('settings')),
-      // A tap on the backdrop of that sheet: the timer's own may still be fading.
-      close: () =>
-        press(
-          Array.from(document.querySelectorAll<HTMLElement>('.v-sheet__overlay')).find((sheet) =>
-            sheet.textContent?.includes('user.screens.meetCall.devices'),
-          ),
-        ),
+      close: () => press(sheet('user.screens.meetCall.devices')),
+    },
+    {
+      dialog: "the music's sheet",
+      open: () => press(byId('meet-music')),
+      close: () => press(sheet('user.screens.meetCall.music.')),
     },
     {
       dialog: 'the question of moving',
@@ -421,5 +480,148 @@ describe('MeetCall: the host has a timer (FE-517)', () => {
   it('a participant has none', async () => {
     await mount(false)
     expect(byId('meet-timer')).toBeNull()
+  })
+})
+
+describe('MeetCall: the host has background music (FE-547)', () => {
+  it('on the stage only, and a participant has none', async () => {
+    await mount(true)
+    expect(byId('meet-music')).not.toBeNull()
+    await go('idle')
+    expect(byId('meet-music')).toBeNull()
+    app?.unmount()
+    await mount(false)
+    expect(byId('meet-music')).toBeNull()
+  })
+
+  it('while it is on, the line above the stage stops it in one press', async () => {
+    await mount(true)
+    expect(byId('meet-music-strip')).toBeNull()
+    music.on.value = true
+    music.playing.value = true
+    await settle()
+    expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.forAll')
+    await press(byId('meet-music-strip-stop'))
+    expect(music.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('a broken call: not said to be heard', async () => {
+    await mount(true)
+    music.on.value = true
+    await go('reconnecting')
+    expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.notHeard')
+  })
+
+  it('what the sound carries is told to the others only under the music', async () => {
+    await mount(true)
+    media.mic.on.value = false
+    await settle()
+    expect(call.setVoice).not.toHaveBeenCalled()
+    // On its way into the call, not on yet: told already.
+    music.mixed.value = true
+    music.playing.value = true
+    await settle()
+    expect(call.setVoice).toHaveBeenLastCalledWith('off')
+    media.mic.on.value = true
+    await settle()
+    expect(call.setVoice).toHaveBeenLastCalledWith('mixed')
+    music.on.value = true
+    await settle()
+    // On a pause only the voice is left to be loud.
+    music.playing.value = false
+    await settle()
+    expect(call.setVoice).toHaveBeenLastCalledWith('on')
+    music.playing.value = true
+    await settle()
+    expect(call.setVoice).toHaveBeenLastCalledWith('mixed')
+    // The same pause made in the tab.
+    music.silent.value = true
+    await settle()
+    expect(call.setVoice).toHaveBeenLastCalledWith('on')
+    music.silent.value = false
+    await settle()
+    // Stopped, but not out of the call yet: the others still hear it.
+    call.setVoice.mockClear()
+    music.on.value = false
+    music.playing.value = false
+    await settle()
+    expect(call.setVoice).not.toHaveBeenCalled()
+    music.mixed.value = false
+    await settle()
+    expect(call.setVoice).toHaveBeenCalledExactlyOnceWith('on')
+  })
+
+  it('a changed microphone goes through the music, and the music changes the call', async () => {
+    await mount(true)
+    const [old, next] = [new FakeTrack('audio'), new FakeTrack('audio')]
+    void given.media(old as never, next as never)
+    expect(music.swap).toHaveBeenCalledExactlyOnceWith(old, next)
+    expect(call.swapTrack).not.toHaveBeenCalled()
+    void given.music.swap(old as never, next as never)
+    expect(call.swapTrack).toHaveBeenCalledExactlyOnceWith(old, next)
+  })
+
+  it('the music mixes the open microphone, not the camera', async () => {
+    await mount(true)
+    expect(given.music.voice()).toBeNull()
+    const mic = new FakeTrack('audio')
+    own = [new FakeTrack('video'), mic]
+    expect(given.music.voice()).toBe(mic)
+  })
+
+  it('every entry, a reconnection too, brings the tracks as the music has them', async () => {
+    await mount(true)
+    own = [new FakeTrack('audio')]
+    const mixed = [new FakeTrack('audio', null, 'mix')]
+    music.tracks.mockReturnValue(mixed)
+    expect(given.call.tracks()).toBe(mixed)
+    expect(music.tracks).toHaveBeenCalledExactlyOnceWith(own)
+  })
+
+  it("the host's own ring is about the microphone while the mix is in its place", async () => {
+    await mount(true)
+    media.level.value = 0.4
+    expect(given.call.ownLevel?.()).toBeNull()
+    music.mixed.value = true
+    expect(given.call.ownLevel?.()).toBe(0.4)
+  })
+
+  it('the music plays where the call does', async () => {
+    media.speakerId.value = 'out-1'
+    await mount(true)
+    expect(given.music.speakerId()).toBe('out-1')
+    media.speakerId.value = 'out-2'
+    await settle()
+    expect(music.route).toHaveBeenCalledExactlyOnceWith('out-2')
+  })
+
+  it('why it stopped is on screen, and leads to the sheet that tells it', async () => {
+    await mount(true)
+    music.problem.value = 'ended'
+    await settle()
+    expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.problem.ended')
+    await press(byId('meet-music-strip-more'))
+    expect(byId('meet-music-trouble')?.textContent).toContain('meetCall.music.problem.ended')
+  })
+
+  it('the call is over: the music with it, and its sheet', async () => {
+    await mount(true)
+    await press(byId('meet-music'))
+    expect(byId('meet-music-sheet')).not.toBeNull()
+    await go('ended')
+    expect(music.close).toHaveBeenCalled()
+    await vi.waitFor(() => expect(byId('meet-music-sheet')).toBeNull())
+    // Nor does the sheet come back by itself with the next call.
+    await go('inCall')
+    expect(byId('meet-music')).not.toBeNull()
+    expect(byId('meet-music-sheet')).toBeNull()
+  })
+
+  it('its sheet makes way for the question about the move', async () => {
+    await mount(true)
+    await press(byId('meet-music'))
+    await go('reconnecting', true)
+    expect(asked()).toBe(true)
+    await vi.waitFor(() => expect(byId('meet-music-sheet')).toBeNull())
   })
 })
