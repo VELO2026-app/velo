@@ -204,7 +204,13 @@ test('the call page tells PostHog nothing: the mark is on while it is open', asy
 
 test("the host's time is out: the words take the middle of the screen, a press goes through", async ({
   page,
+  crashes,
 }) => {
+  crashes.allow({
+    reason: 'the end of the time rings, and the machine of the run may have no audio device',
+    browsers: ['chromium'],
+    console: [/The AudioContext encountered an error from the audio device/],
+  })
   await page.clock.install()
   await openCall(page, { people: [ANNA, IGOR] }, 'host')
   await enter(page)
