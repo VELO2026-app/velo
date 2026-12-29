@@ -125,7 +125,8 @@
       :amount="target ? gross(target) : ''"
       :fee="target ? money(target, target.fee_cents) : ''"
       :net="target ? net(target) : ''"
-      :bank="target ? methodLabel(target) : ''"
+      :details="target ? methodLabel(target) : ''"
+      :details-label="t('console.finance.withdrawals.columns.details')"
       :master="target ? holder(target) || '—' : ''"
       :master-label="t('console.finance.withdrawals.columns.recipient')"
       :loading="approving"
@@ -279,7 +280,7 @@ const columns = computed<ConsoleTableColumn[]>(() => [
         { key: 'requested', label: t('console.finance.withdrawals.columns.requested'), width: 110 },
       ]),
   status.value === 'pending' && canManage.value
-    ? { key: 'decision', label: t('console.finance.withdrawals.columns.actions'), width: 220 }
+    ? { key: 'decision', label: t('console.finance.withdrawals.columns.actions'), width: 240 }
     : { key: 'decision', label: t('console.finance.withdrawals.columns.decision'), width: 190 },
 ])
 
