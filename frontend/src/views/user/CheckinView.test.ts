@@ -697,6 +697,42 @@ describe('CheckinView', () => {
       expect(successTitle()).toBe('')
     })
 
+    // FE-551: check-in sent, booking cancelled, booked again. The server keeps
+    // the check-in on the cancelled row, and the new row has none.
+    it('a check-in of a CANCELLED booking does not lock the new one', async () => {
+      getPracticeMock.mockResolvedValue(practice({ is_booked: true }))
+      getMyBookingsMock.mockResolvedValue(
+        bookingsPage([
+          booking({ id: 'b2' }),
+          booking({ id: 'b1', status: 'cancelled', has_checkin: true }),
+        ]),
+      )
+      mount()
+      await flush()
+
+      expect(successTitle()).toBe('')
+      submitBtn()?.click()
+      await flush()
+
+      expect(upsertCheckinMock).toHaveBeenCalledWith('p1', { mood: 5, comment: null })
+    })
+
+    it('a list that does not hold the new booking yet keeps the form up', async () => {
+      // A cached list read before the rebooking: the success screen it raised
+      // here would stay after the refetch brought the new booking.
+      const cancelled = booking({ id: 'b1', status: 'cancelled', has_checkin: true })
+      getMyBookingsMock.mockResolvedValue(bookingsPage([cancelled]))
+      mount()
+      await flush()
+      expect(successTitle()).toBe('')
+
+      setBookingsList([booking({ id: 'b2' }), cancelled])
+      await flush()
+
+      expect(successTitle()).toBe('')
+      expect(submitBtn()).toBeDefined()
+    })
+
     it('a check-in landing AFTER mount swaps the form out (the .vue:196 watch)', async () => {
       mount()
       await flush()
@@ -1186,6 +1222,17 @@ describe('CheckinView', () => {
       expect(skipCheckinMock).not.toHaveBeenCalled()
       expect(useBookingsStore().dismissedCheckins).toContain('p1')
       expect(push).toHaveBeenCalledWith({ name: 'user-dashboard' })
+    })
+
+    it('a CANCELLED booking is not the one to skip', async () => {
+      getMyBookingsMock.mockResolvedValue(bookingsPage([booking({ status: 'cancelled' })]))
+      mount()
+      await flush()
+
+      button('Пропустить')?.click()
+      await flush()
+
+      expect(skipCheckinMock).not.toHaveBeenCalled()
     })
   })
 
