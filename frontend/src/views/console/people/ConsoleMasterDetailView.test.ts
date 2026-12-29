@@ -611,9 +611,11 @@ describe('ConsoleMasterDetailView: the profile editor', () => {
 
     row('Телефон')?.querySelector<HTMLButtonElement>('.field-row__pen')?.click()
     await vi.waitFor(() => expect(row('Телефон')?.querySelector('input')).not.toBeNull())
+    setValue(row('Телефон')?.querySelector('input'), '+49 (000) 000-000')
     inside(row('Телефон'), 'Сохранить')?.click()
 
     await vi.waitFor(() => expect(row('Телефон')?.querySelector('[role="alert"]')).not.toBeNull())
+    expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', { phone: '+49000000000' })
     expect(row('Телефон')?.querySelector('input')).not.toBeNull()
   })
 

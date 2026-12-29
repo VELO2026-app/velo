@@ -15,6 +15,7 @@
       <VInput
         v-model="draft"
         type="search"
+        kind="search"
         :label="searchLabel"
         hide-label
         :placeholder="searchLabel"
@@ -43,6 +44,8 @@
       <div v-for="edge in EDGES" :key="edge" class="console-filters__date">
         <VInput
           type="date"
+          :min="FILTER_DAY_MIN"
+          :max="FILTER_DAY_MAX"
           :model-value="days[edge]"
           :label="t(`console.search.${edge}`)"
           hide-label
@@ -67,7 +70,11 @@ import { t } from '@/locales'
 import { reactive, ref, watch } from 'vue'
 import { VButton, VInput, VSelect } from '@/components/ui'
 import { SEARCH_TEXT_MAX } from '@/api/adminListFilters'
-import { isFilterDay } from '@/components/console/filters/listFilters'
+import {
+  FILTER_DAY_MAX,
+  FILTER_DAY_MIN,
+  isFilterDay,
+} from '@/components/console/filters/listFilters'
 import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
 
 /** One filter select of the bar; the value '' is "any". */

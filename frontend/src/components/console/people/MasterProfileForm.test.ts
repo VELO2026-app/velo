@@ -12,7 +12,7 @@
 import { setLocale } from '@/locales'
 import { createTestI18n } from '@/locales/testing'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, type App, type Component } from 'vue'
+import { createApp, h, nextTick, type App, type Component } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
@@ -371,5 +371,170 @@ describe('MasterProfileForm', () => {
       '',
       '',
     ])
+  })
+})
+
+// FE-550: what each typed field takes, and when it says it is wrong.
+describe('MasterProfileForm fields (FE-550)', () => {
+  const inputs = (label: string): HTMLInputElement[] =>
+    Array.from(row(label).querySelectorAll('input'))
+  const said = (label: string): string =>
+    row(label).querySelector('.v-field-error--open')?.textContent?.trim() ?? ''
+  const BAD_ADDRESS = 'Это не похоже на адрес почты.'
+
+  async function open(label: string): Promise<HTMLInputElement> {
+    pen(label)
+    await vi.waitFor(() => expect(inputs(label)).not.toHaveLength(0))
+    return inputs(label)[0] as HTMLInputElement
+  }
+
+  function leave(input: HTMLInputElement): Promise<void> {
+    input.dispatchEvent(new FocusEvent('focus'))
+    input.dispatchEvent(new FocusEvent('blur'))
+    return nextTick()
+  }
+
+  const sent = (body: Record<string, unknown>): Promise<void> =>
+    vi.waitFor(() => expect(adminApi.editMasterProfile).toHaveBeenCalledWith('m1', body))
+
+  it.each([
+    ['Имя-визитка', 1],
+    ['Имя аккаунта', 2],
+  ])('takes «%s» as long as the API does, with no autofill', async (label, count) => {
+    mount()
+    await open(label)
+
+    expect(inputs(label)).toHaveLength(count)
+    for (const input of inputs(label)) {
+      expect(input.getAttribute('maxlength')).toBe('100')
+      expect(input.getAttribute('autocomplete')).toBe('off')
+      expect(input.getAttribute('autocapitalize')).toBe('words')
+    }
+  })
+
+  it('takes an about text as long as the API does', async () => {
+    mount()
+    pen('О себе')
+    await vi.waitFor(() => expect(row('О себе').querySelector('textarea')).not.toBeNull())
+
+    expect(row('О себе').querySelector('textarea')?.getAttribute('maxlength')).toBe('2000')
+  })
+
+  it('says an address is wrong once the field is left, not while it is typed', async () => {
+    mount()
+    const email = await open('Почта')
+    expect(email.getAttribute('maxlength')).toBe('254')
+    expect(email.getAttribute('enterkeyhint')).toBe('next')
+
+    email.dispatchEvent(new FocusEvent('focus'))
+    fill(email, 'anna@')
+    await nextTick()
+    expect(said('Почта')).toBe('')
+
+    email.dispatchEvent(new FocusEvent('blur'))
+    await nextTick()
+    expect(said('Почта')).toBe(BAD_ADDRESS)
+  })
+
+  it('does not save an address that does not read as one', async () => {
+    mount()
+    const email = await open('Почта')
+    fill(email, 'anna@localhost')
+    press('Почта', 'Сохранить')
+
+    await vi.waitFor(() => expect(said('Почта')).toBe(BAD_ADDRESS))
+    expect(document.activeElement).toBe(email)
+    expect(adminApi.editMasterProfile).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Почта', 'email'],
+    ['Телефон', 'phone'],
+  ])('clears «%s» with an emptied field', async (label, key) => {
+    mount()
+    fill(await open(label), '')
+    press(label, 'Сохранить')
+
+    await sent({ [key]: null })
+  })
+
+  it.each([
+    ['Почта', 'email', 'anna@localhost'],
+    ['Телефон', 'phone', '8 (912) 345-67-89, доб. 2'],
+  ])('leaves an untouched «%s» of an old shape as stored', async (label, key, stored) => {
+    mount(master({ [key]: stored }))
+    const input = await open(label)
+    expect(input.value).toBe(stored)
+
+    await leave(input)
+    expect(said(label)).toBe('')
+
+    press(label, 'Сохранить')
+    await vi.waitFor(() => expect(inputs(label)).toHaveLength(0))
+    expect(adminApi.editMasterProfile).not.toHaveBeenCalled()
+    expect(toastSuccess).toHaveBeenCalled()
+  })
+
+  it('opens the address again with nothing said', async () => {
+    mount(master({ email: 'anna@localhost' }))
+    fill(await open('Почта'), 'nope')
+    press('Почта', 'Сохранить')
+    await vi.waitFor(() => expect(said('Почта')).toBe(BAD_ADDRESS))
+
+    press('Почта', 'Отмена')
+    await vi.waitFor(() => expect(inputs('Почта')).toHaveLength(0))
+    await open('Почта')
+
+    expect(said('Почта')).toBe('')
+  })
+
+  it('takes a pasted number with spaces and brackets as the number', async () => {
+    mount()
+    const phone = await open('Телефон')
+    expect(phone.type).toBe('tel')
+    expect(phone.getAttribute('inputmode')).toBe('tel')
+    expect(phone.getAttribute('maxlength')).toBeNull()
+
+    fill(phone, '+7 (999) 123-45-67')
+    await nextTick()
+    expect(phone.value).toBe('+79991234567')
+
+    press('Телефон', 'Сохранить')
+    await sent({ phone: '+79991234567' })
+  })
+
+  it('stops the number at what the API stores', async () => {
+    mount()
+    const phone = await open('Телефон')
+    fill(phone, `+${'1'.repeat(40)}`)
+    await nextTick()
+
+    expect(phone.value).toBe(`+${'1'.repeat(29)}`)
+  })
+
+  it('takes digits alone for the experience', async () => {
+    mount()
+    const years = await open('Опыт')
+    expect(years.type).toBe('text')
+    expect(years.getAttribute('inputmode')).toBe('numeric')
+
+    for (const refused of ['5.5', '-5', '1e1']) {
+      fill(years, refused)
+      await nextTick()
+      expect(years.value).toBe('5')
+    }
+
+    fill(years, '12')
+    press('Опыт', 'Сохранить')
+    await sent({ experience_years: 12 })
+  })
+
+  it('does not take an emptied experience for zero years', async () => {
+    mount()
+    fill(await open('Опыт'), '')
+    press('Опыт', 'Сохранить')
+
+    await vi.waitFor(() => expect(row('Опыт').textContent).toContain('Опыт: целое число 0–50'))
+    expect(adminApi.editMasterProfile).not.toHaveBeenCalled()
   })
 })

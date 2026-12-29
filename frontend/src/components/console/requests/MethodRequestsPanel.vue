@@ -115,6 +115,7 @@
         </h2>
         <VTextarea
           v-model="rejectReason"
+          :maxlength="REASON_MAX_CHARS"
           :label="t('adminScreens.adminMethodRequests.rejectionReason')"
           hide-label
           :placeholder="t('adminScreens.adminMethodRequests.rejectionReasonPlaceholder')"
@@ -187,6 +188,9 @@ import {
   newDirectionCandidates,
 } from '@/utils/methodTaxonomy'
 import { useConsoleAccess } from '@/composables/console/useConsoleAccess'
+
+/** A reason shown to the master (core/config.py admin_action_note_max_length). */
+const REASON_MAX_CHARS = 1000
 
 const toast = useToast()
 const { manages } = useConsoleAccess()

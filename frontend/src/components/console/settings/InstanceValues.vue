@@ -60,7 +60,7 @@
               :label="settingLabel(field.name)"
               :error="form[field.name].error"
               :data-testid="`value-${field.name}`"
-              @update:model-value="(value: string) => type(field.name, value)"
+              @update:model-value="(value: string) => enter(field, value)"
               @blur="settle(field)"
             >
               <template v-if="settingSuffix(field)" #suffix>{{ settingSuffix(field) }}</template>
@@ -140,6 +140,7 @@ import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { SUPPORTED_LOCALES } from '@/platform/instance'
 import { consoleHasPayments } from '@/utils/console/options'
+import { amountDraft, countDraft } from '@/utils/inputRules'
 
 defineProps<{
   /** The role may change the settings; another reads them. */
@@ -218,6 +219,18 @@ function settle(field: SettingField): void {
   const { error } = form[field.name]
   take(field, current)
   form[field.name].error = error
+}
+
+/**
+ * What is typed into a number or an amount: the rest stays out, and a refused
+ * key changes nothing. A list of percents takes what is typed.
+ */
+function enter(field: SettingField, value: string): void {
+  const held = form[field.name].text
+  let next = value
+  if (field.kind === 'int') next = countDraft(value, held)
+  else if (field.kind === 'money') next = amountDraft(value, held)
+  if (next !== held) type(field.name, next)
 }
 
 /** A select has no typing to interrupt: a choice put back settles at once. */

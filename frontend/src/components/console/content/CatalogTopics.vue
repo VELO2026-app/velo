@@ -70,7 +70,10 @@
             :label="t('console.catalog.topics.order')"
             hide-label
             type="number"
+            min="0"
+            :max="MAX_ORDER"
             step="1"
+            :error="orderError"
             @keydown.enter.prevent="saveEdit(row)"
             @keydown.esc="cancelEdit"
           />
@@ -124,7 +127,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useQuery } from '@pinia/colada'
 import { VButton, VEmptyState, VInput, VSwitch } from '@/components/ui'
 import { IconCheck, IconClose, IconPen } from '@/components/icons'
@@ -257,18 +260,27 @@ const draftOrder = ref('')
 // One write at a time: a switch and an edit of a row never overlap.
 const busyId = ref<string | null>(null)
 
-const editValid = computed(
-  () =>
-    draftLabel.value.trim() !== '' &&
-    isWholeNumber(draftOrder.value) &&
-    Number(draftOrder.value) >= 0 &&
-    Number(draftOrder.value) <= MAX_ORDER,
-)
+const editValid = computed(() => draftLabel.value.trim() !== '')
+
+// -- The order's bounds (FE-550): said at the field on a save, not on a blur,
+// which would move the save button from under the pointer --
+const orderError = ref('')
+/** The API's bounds; an order nobody changed is not sent, so it is not judged. */
+function orderFits(row: TopicRow): boolean {
+  const text = draftOrder.value
+  if (text === String(row.display_order)) return true
+  return isWholeNumber(text) && Number(text) >= 0 && Number(text) <= MAX_ORDER
+}
+watch(draftOrder, () => {
+  const row = rows.value.find((r) => r.id === editingId.value)
+  if (row && orderFits(row)) orderError.value = ''
+})
 
 function startEdit(row: TopicRow): void {
   editingId.value = row.id
   draftLabel.value = row.label
   draftOrder.value = String(row.display_order)
+  orderError.value = ''
 }
 function cancelEdit(): void {
   editingId.value = null
@@ -276,6 +288,10 @@ function cancelEdit(): void {
 
 async function saveEdit(row: TopicRow): Promise<void> {
   if (!editValid.value || busyId.value !== null) return
+  if (!orderFits(row)) {
+    orderError.value = t('console.companies.limit.badCount', { max: MAX_ORDER })
+    return
+  }
   const label = draftLabel.value.trim()
   const order = Number(draftOrder.value)
   // Only what changed goes to the PATCH; nothing changed -- nothing is sent.

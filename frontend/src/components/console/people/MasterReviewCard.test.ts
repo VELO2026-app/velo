@@ -164,6 +164,15 @@ afterEach(() => {
   document.body.querySelectorAll('.v-modal__overlay, .v-modal__scrim').forEach((el) => el.remove())
 })
 
+describe('MasterReviewCard: the reason field (FE-550)', () => {
+  it('takes no more of a reason than the API takes', async () => {
+    await mount()
+    await openReject()
+
+    expect(reasonField().maxLength).toBe(1000)
+  })
+})
+
 describe('MasterReviewCard: leaving the refusal window (FE-333)', () => {
   it('an empty or blank reason closes at once, on Escape and on Отмена', async () => {
     await mount()

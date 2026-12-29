@@ -63,6 +63,17 @@ afterEach(() => {
 })
 
 describe('ConsoleFilterBar', () => {
+  // FE-550.
+  it('opens a search keyboard with no correction, and offers the days the API filters by', () => {
+    expect(input().getAttribute('enterkeyhint')).toBe('search')
+    expect(input().getAttribute('autocorrect')).toBe('off')
+    expect(input().getAttribute('autocapitalize')).toBe('none')
+    for (const edge of ['from', 'to']) {
+      const date = root?.querySelector<HTMLInputElement>(`[data-testid="filter-${edge}"]`)
+      expect([date?.min, date?.max]).toEqual(['2000-01-01', '2100-12-31'])
+    }
+  })
+
   it('tells the trimmed text after a pause, once, and leaves the field as typed', async () => {
     await type('anna ')
     expect(onSearch).not.toHaveBeenCalled()

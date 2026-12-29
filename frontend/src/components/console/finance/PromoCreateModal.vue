@@ -19,15 +19,19 @@
     @dismiss-attempt="guard.ask"
     @close="onClose"
   >
-    <form class="promo-form" novalidate @submit.prevent="onSubmit">
+    <form ref="formEl" class="promo-form" novalidate @submit.prevent="onSubmit">
       <h2 class="promo-form__title">{{ t('console.finance.promos.createModal.title') }}</h2>
       <VInput
         v-model="code"
         :label="t('console.finance.promos.createModal.code')"
         :placeholder="t('console.finance.promos.createModal.codePlaceholder')"
         :error="codeError"
+        :maxlength="CODE_MAX"
         required
         autocomplete="off"
+        autocapitalize="characters"
+        autocorrect="off"
+        spellcheck="false"
       />
       <div class="promo-form__pair">
         <VSelect
@@ -36,20 +40,22 @@
           :options="DISCOUNT_OPTIONS"
           :error="discountError"
         />
+        <!-- Not type=number: a mistype there reads '' and goes as "no limit". -->
         <VInput
-          v-model="maxUses"
-          type="number"
+          :model-value="maxUses"
           kind="numeric"
-          min="1"
+          data-testid="promo-max-uses"
           :label="t('console.finance.promos.createModal.maxUses')"
           :placeholder="t('console.finance.promos.createModal.maxUsesPlaceholder')"
           :error="maxUsesError"
+          @update:model-value="onMaxUses"
         />
       </div>
       <div class="promo-form__pair">
         <VInput
           v-model="from"
           type="date"
+          data-date="from"
           :min="today"
           :label="t('console.finance.promos.createModal.from')"
           :error="fromError"
@@ -57,6 +63,7 @@
         <VInput
           v-model="until"
           type="date"
+          data-date="until"
           :min="from || today"
           :label="t('console.finance.promos.createModal.until')"
           :error="untilError"
@@ -102,6 +109,7 @@ import { extractApiError } from '@/composables/useApiError'
 import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import { useToast } from '@/composables/useToast'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
+import { charCount, countDraft, isDateCutShort } from '@/utils/inputRules'
 
 const props = defineProps<{
   open: boolean
@@ -141,6 +149,7 @@ const DISCOUNT_OPTIONS = computed(() =>
 const CODE_MIN = 3
 const CODE_MAX = 50
 
+const formEl = ref<HTMLFormElement | null>(null)
 const code = ref('')
 const maxUses = ref('')
 const from = ref('')
@@ -175,6 +184,10 @@ watch(
   { immediate: true },
 )
 
+function onMaxUses(typed: string): void {
+  maxUses.value = countDraft(typed, maxUses.value)
+}
+
 // A field's error goes as soon as the field is fixed; typing never adds one.
 watch(code, (v) => {
   if (codeError.value && validCode(v)) codeError.value = ''
@@ -191,7 +204,7 @@ watch([from, until], () => {
 })
 
 function validCode(value: string): boolean {
-  const n = value.trim().length
+  const n = charCount(value.trim())
   return n >= CODE_MIN && n <= CODE_MAX
 }
 /** An empty limit is no limit; otherwise a whole number from 1. */
@@ -263,10 +276,14 @@ async function onSubmit(): Promise<void> {
   maxUsesError.value = validMaxUses(maxUses.value)
     ? ''
     : t('console.finance.promos.createModal.errors.maxUses')
+  // A date typed in part reads as empty: that would be "from now", "no end".
+  const noDate = t('console.finance.prices.editor.noDate')
   fromError.value = validFrom(from.value) ? '' : t('console.finance.promos.createModal.errors.from')
+  if (isDateCutShort(formEl.value, 'from')) fromError.value = noDate
   const problem = untilProblem()
   untilError.value =
     problem === null ? '' : t(`console.finance.promos.createModal.errors.${problem}`)
+  if (isDateCutShort(formEl.value, 'until')) untilError.value = noDate
   if (codeError.value || discountError.value || maxUsesError.value) return
   if (fromError.value || untilError.value) return
 

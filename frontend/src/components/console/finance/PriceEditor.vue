@@ -62,6 +62,7 @@ import { useQueryCache } from '@pinia/colada'
 import { VButton, VInput } from '@/components/ui'
 import ConsoleTable, { type ConsoleTableColumn } from '@/components/console/ConsoleTable.vue'
 import { formatDay } from '@/components/console/finance/financeFormat'
+import { amountDraft } from '@/utils/inputRules'
 import { MAX_PRICE_CENTS, amountText, parseAmount } from '@/utils/priceInput'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import { currencySign } from '@/utils/currency'
@@ -118,7 +119,10 @@ watch(
 )
 
 function typeAmount(value: string): void {
-  amount.value = value
+  // A minus or an "e" stays out; a refused key leaves the field as it was.
+  const next = amountDraft(value, amount.value)
+  if (next === amount.value) return
+  amount.value = next
   amountProblem.value = null
   touched.value = true
 }

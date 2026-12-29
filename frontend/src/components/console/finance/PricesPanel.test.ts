@@ -309,7 +309,7 @@ describe('PriceEditor', () => {
 
   it('drops the reason of a field as soon as the field is typed in', async () => {
     await mount()
-    await type(field('prices-b2c', 'Цена практики'), 'abc')
+    await type(field('prices-b2c', 'Цена практики'), '5,555')
     await type(field('prices-b2c', 'Действует с'), '2026-06-01')
     await save()
     expect(errors('prices-b2c')).toHaveLength(1)
@@ -323,6 +323,28 @@ describe('PriceEditor', () => {
     expect(errors('prices-b2c')).toEqual([])
   })
 
+  // FE-550.
+  it('keeps a minus, an "e" and letters out of the amount', async () => {
+    await mount()
+    const stored = field('prices-b2c', 'Цена практики').value
+
+    for (const refused of ['-5', '1e3', 'abc']) {
+      await type(field('prices-b2c', 'Цена практики'), refused)
+      expect(field('prices-b2c', 'Цена практики').value).toBe(stored)
+    }
+  })
+
+  it('goes on following the server after a refused key', async () => {
+    await mount()
+    const stored = field('prices-b2c', 'Цена практики').value
+
+    await type(field('prices-b2c', 'Цена практики'), `${stored}-`)
+    data.default_practice_price = priced(2_600_00)
+    await refetch()
+
+    expect(field('prices-b2c', 'Цена практики').value).toBe('2600')
+  })
+
   it('forgets "already set" when the day changes, but not a bad amount', async () => {
     await mount()
     await save()
@@ -331,7 +353,7 @@ describe('PriceEditor', () => {
     await type(field('prices-b2c', 'Действует с'), '2026-05-01')
     expect(errors('prices-b2c')).toEqual([])
 
-    await type(field('prices-b2c', 'Цена практики'), '-5')
+    await type(field('prices-b2c', 'Цена практики'), '5,555')
     await save()
     await type(field('prices-b2c', 'Действует с'), '2026-05-02')
     expect(errors('prices-b2c')).toEqual([
@@ -341,7 +363,7 @@ describe('PriceEditor', () => {
 
   it.each([
     ['', '2026-11-20', 'Сумма не меньше нуля, не более двух знаков после запятой'],
-    ['-5', '2026-11-20', 'Сумма не меньше нуля, не более двух знаков после запятой'],
+    ['1,000.50', '2026-11-20', 'Сумма не меньше нуля, не более двух знаков после запятой'],
     ['2400', '2026-11-20', 'Это значение уже задано'],
     // The value in force on that day, not the latest one.
     ['2300', '2025-07-01', 'Это значение уже задано'],

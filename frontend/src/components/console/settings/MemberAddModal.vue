@@ -21,6 +21,7 @@
       <VInput
         v-model="draft"
         type="search"
+        kind="search"
         :label="t('console.settings.addMember.search')"
         @keydown.enter.prevent
       />

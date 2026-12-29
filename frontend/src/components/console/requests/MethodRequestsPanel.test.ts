@@ -264,6 +264,16 @@ describe('MethodRequestsPanel: leaving the catalog question (FE-450)', () => {
   })
 })
 
+describe('MethodRequestsPanel: the reason field (FE-550)', () => {
+  it('takes no more of a reason than the API takes', async () => {
+    await mount()
+    button('Отклонить с причиной', card(0)).click()
+    await flush()
+
+    expect(rejectWindow().querySelector('textarea')?.maxLength).toBe(1000)
+  })
+})
+
 describe('MethodRequestsPanel: leaving the refusal window (FE-333)', () => {
   it('an empty or blank reason closes at once, on Escape and on Отмена', async () => {
     await mount()

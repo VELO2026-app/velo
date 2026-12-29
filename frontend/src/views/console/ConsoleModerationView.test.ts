@@ -333,6 +333,14 @@ describe('ConsoleModerationView: complaints', () => {
   })
 })
 
+describe('ConsoleModerationView: the verdict field (FE-550)', () => {
+  it('takes no more of a verdict than the API takes', async () => {
+    await mount()
+
+    expect(textarea()?.maxLength).toBe(2000)
+  })
+})
+
 describe('ConsoleModerationView: decided tab', () => {
   it('shows the resolved complaints first, the dismissed ones through the chips, and no decision form', async () => {
     server.reports.dismissed = [

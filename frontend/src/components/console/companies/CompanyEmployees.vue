@@ -23,14 +23,18 @@
       <!-- A wrapper: the kit field passes a class on to its input. -->
       <div class="company-employees__email">
         <VInput
+          ref="emailField"
           v-model="email"
           type="email"
+          kind="email"
           hide-label
           autocomplete="off"
+          :maxlength="EMAIL_MAX_CHARS"
           :label="t('console.companies.employees.email')"
           :placeholder="t('console.companies.employees.email')"
-          :error="emailError"
+          :error="emailError || emailFormatError"
           :disabled="binding"
+          @blur="onEmailBlur"
         />
       </div>
       <VButton
@@ -210,8 +214,10 @@ import { lastPageOf } from '@/composables/console/useRouteListState'
 import { useClampedPage } from '@/composables/console/useUrlPage'
 import { extractApiError } from '@/composables/useApiError'
 import { useDebouncedSearch } from '@/composables/useDebouncedSearch'
+import { useEmailCheck } from '@/composables/useEmailCheck'
 import { useToast } from '@/composables/useToast'
 import { consoleHasPayments } from '@/utils/console/options'
+import { EMAIL_MAX_CHARS } from '@/utils/inputRules'
 
 const props = defineProps<{
   /** The company. */
@@ -324,6 +330,12 @@ function contacts(person: CompanyEmployee): string[] {
 const email = ref('')
 const emailError = ref('')
 watch(email, () => (emailError.value = ''))
+const emailField = ref<{ focus: () => void } | null>(null)
+const {
+  formatError: emailFormatError,
+  checkFormat: checkEmail,
+  onAddressBlur: onEmailBlur,
+} = useEmailCheck(email, emailField)
 const target = ref<CompanyEmployee | null>(null)
 // Without payments nobody pays for a booking, so nothing is promised back.
 const payments = consoleHasPayments()
@@ -352,6 +364,7 @@ async function bind(): Promise<void> {
   const address = email.value.trim()
   if (binding.value || !address) return
   emailError.value = ''
+  if (!checkEmail()) return
   try {
     const { outcome } = await bindMutation.mutateAsync(address)
     email.value = ''

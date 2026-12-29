@@ -177,11 +177,67 @@ describe('InstanceValues', () => {
     mount()
     await loaded()
 
-    await type('checkin_window_hours', '1.5')
+    await type('checkin_window_hours', '')
     await save('diary')
 
     expect(errorAt('checkin_window_hours')).toBe('Введите целое число')
     expect(changeAdminSettings).not.toHaveBeenCalled()
+  })
+
+  // FE-550: what a number or an amount cannot hold does not get into it.
+  it('keeps everything but digits out of a whole number', async () => {
+    mount()
+    await loaded()
+    const held = input('checkin_window_hours').value
+
+    for (const refused of ['1.5', '1e3', '-2', 'ten']) {
+      await type('checkin_window_hours', refused)
+      expect(input('checkin_window_hours').value).toBe(held)
+    }
+    expect(saveButton('diary').disabled).toBe(true)
+  })
+
+  it('keeps a minus and letters out of an amount, and leaves a comma', async () => {
+    mount()
+    await loaded()
+
+    for (const refused of ['-5', '1e3', 'ten']) {
+      await type('min_withdrawal_cents', refused)
+      expect(input('min_withdrawal_cents').value).toBe('50')
+    }
+    await type('min_withdrawal_cents', '60,5')
+    expect(input('min_withdrawal_cents').value).toBe('60,5')
+  })
+
+  it('leaves a list of percents as typed', async () => {
+    mount()
+    await loaded()
+
+    await type('promo_allowed_discounts', '5; 10')
+
+    expect(input('promo_allowed_discounts').value).toBe('5; 10')
+  })
+
+  it('keeps the reason of the server through a refused key', async () => {
+    vi.mocked(changeAdminSettings).mockRejectedValue(
+      new ApiResponseError(422, 'x', 'validation_error', [
+        {
+          loc: ['body', 'session_ttl_days'],
+          msg: 'x',
+          type: 'less_than_equal',
+          ctx: { le: 365 },
+        } as never,
+      ]),
+    )
+    mount()
+    await loaded()
+    await type('session_ttl_days', '900')
+    await save('access')
+    await vi.waitFor(() => expect(errorAt('session_ttl_days')).toBe('Не больше 365'))
+
+    await type('session_ttl_days', '900-')
+
+    expect(errorAt('session_ttl_days')).toBe('Не больше 365')
   })
 
   it('says as a whole a failure that names no field', async () => {

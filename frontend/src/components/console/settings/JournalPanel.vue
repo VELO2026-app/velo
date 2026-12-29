@@ -15,6 +15,7 @@
         <VInput
           v-model="search"
           type="search"
+          kind="search"
           :aria-label="t('console.settings.journal.searchLabel')"
           :placeholder="t('console.settings.journal.search')"
           autocomplete="off"

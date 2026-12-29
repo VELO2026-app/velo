@@ -77,6 +77,7 @@
     <template v-if="report.status === 'pending' && canManage">
       <VTextarea
         v-model="note"
+        :maxlength="NOTE_MAX_CHARS"
         :label="t('console.moderation.decision')"
         :placeholder="t('adminScreens.adminReportDetail.resolutionPlaceholder')"
         :rows="4"
@@ -140,6 +141,9 @@ const emit = defineEmits<{
   /** A verdict landed (resolved or dismissed): the id of the decided complaint. */
   decided: [reportId: string]
 }>()
+
+/** The verdict's text (core/config.py admin_report_note_max_length). */
+const NOTE_MAX_CHARS = 2000
 
 const router = useRouter()
 const toast = useToast()

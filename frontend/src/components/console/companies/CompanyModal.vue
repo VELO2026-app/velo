@@ -15,15 +15,18 @@
     @dismiss-attempt="guard.ask"
     @close="onClose"
   >
-    <form class="company-form" novalidate @submit.prevent="submit">
+    <form ref="formEl" class="company-form" novalidate @submit.prevent="submit">
       <h2 class="company-form__title">{{ t('console.companies.form.editTitle') }}</h2>
       <VInput
+        ref="emailField"
         v-model="form.email"
         type="email"
+        kind="email"
         :label="t('console.companies.card.contact')"
-        :error="errors.email"
+        :error="errors.email || emailFormatError"
         :maxlength="CONTACT_EMAIL_MAX_LENGTH"
         autocomplete="off"
+        @blur="onContactBlur"
       />
       <div class="company-form__pair">
         <VInput
@@ -35,7 +38,9 @@
         <VInput
           v-model="form.contractDate"
           type="date"
+          data-date="contract"
           :label="t('console.companies.form.contractDate')"
+          :error="errors.contractDate"
         />
       </div>
       <div class="company-form__actions">
@@ -58,7 +63,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { reactive, ref, watch } from 'vue'
+import { reactive, ref, toRef, watch } from 'vue'
 import { useQueryCache } from '@pinia/colada'
 import { VButton, VInput, VModal } from '@/components/ui'
 import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
@@ -74,7 +79,9 @@ import { useAdminMutation } from '@/composables/queries/admin'
 import { adminKeys } from '@/composables/queries/adminKeys'
 import { extractApiError } from '@/composables/useApiError'
 import { useDiscardGuard } from '@/composables/useDiscardGuard'
+import { useEmailCheck } from '@/composables/useEmailCheck'
 import { useToast } from '@/composables/useToast'
+import { isDateCutShort } from '@/utils/inputRules'
 
 const props = defineProps<{
   open: boolean
@@ -106,10 +113,24 @@ function opening(): Form {
 }
 
 const form = reactive<Form>(opening())
-const errors = reactive({ email: '' })
+const errors = reactive({ email: '', contractDate: '' })
+const formEl = ref<HTMLFormElement | null>(null)
 // What the form opened with: a background refetch of the card does not count as typing.
 const initial = ref<Form>(opening())
 const saving = ref(false)
+
+const emailField = ref<{ focus: () => void } | null>(null)
+const {
+  formatError: emailFormatError,
+  checkFormat: checkEmail,
+  onAddressBlur: onEmailBlur,
+  resetFormat: resetEmailCheck,
+} = useEmailCheck(toRef(form, 'email'), emailField)
+/** A stored address nobody touched is not judged: it is sent as it is. */
+const addressTouched = (): boolean => form.email !== initial.value.email
+function onContactBlur(): void {
+  if (addressTouched()) onEmailBlur()
+}
 
 watch(
   () => props.open,
@@ -118,12 +139,18 @@ watch(
     initial.value = opening()
     Object.assign(form, initial.value)
     errors.email = ''
+    errors.contractDate = ''
+    resetEmailCheck()
   },
 )
 
 watch(
   () => form.email,
   () => (errors.email = ''),
+)
+watch(
+  () => form.contractDate,
+  () => (errors.contractDate = ''),
 )
 
 function onClose(): void {
@@ -158,11 +185,12 @@ const mutation = useAdminMutation(
 
 /** Whether the form can be sent; the reason goes next to the field. */
 function check(): boolean {
-  const email = form.email.trim()
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    errors.email = t('console.companies.form.badEmail')
-  }
-  return !errors.email
+  const emailOk = !form.email.trim() || !addressTouched() || checkEmail()
+  // A date typed in part reads as empty: sent so, it would erase the stored one.
+  errors.contractDate = isDateCutShort(formEl.value, 'contract')
+    ? t('console.finance.prices.editor.noDate')
+    : ''
+  return emailOk && !errors.email && !errors.contractDate
 }
 
 async function submit(): Promise<void> {

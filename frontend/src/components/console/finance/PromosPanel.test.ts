@@ -696,12 +696,6 @@ describe('PromosPanel', () => {
         error: 'Укажите целое число от 1 или оставьте пустым',
       },
       {
-        name: 'a fractional limit',
-        label: 'Лимит',
-        value: '2.5',
-        error: 'Укажите целое число от 1 или оставьте пустым',
-      },
-      {
         name: 'a last day in the past',
         label: 'Действует до',
         value: '2026-11-24',
@@ -719,6 +713,71 @@ describe('PromosPanel', () => {
       expect(adminApi.createCompanyPromo).not.toHaveBeenCalled()
       expect(shownErrors()).toEqual([error])
     })
+
+    // FE-550: the fields of the form take only what they hold.
+    it('keeps everything but digits out of the limit', async () => {
+      await mount()
+      await openForm()
+      expect(field('Лимит').getAttribute('inputmode')).toBe('numeric')
+      fill('Лимит', '12')
+      await flush()
+
+      for (const refused of ['2.5', '1e3', '-1', 'ten']) {
+        fill('Лимит', refused)
+        await flush()
+        expect(field('Лимит').value).toBe('12')
+      }
+
+      fill('Код', 'WELCOME')
+      submit()
+      await flush()
+      expect(adminApi.createCompanyPromo).toHaveBeenCalledWith(
+        expect.objectContaining({ max_uses: 12 }),
+      )
+    })
+
+    it('asks for a code in capitals with no correction, up to fifty characters', async () => {
+      await mount()
+      await openForm()
+      const code = field('Код') as HTMLInputElement
+
+      expect(code.maxLength).toBe(50)
+      expect(code.getAttribute('autocapitalize')).toBe('characters')
+      expect(code.getAttribute('autocorrect')).toBe('off')
+      expect(code.getAttribute('spellcheck')).toBe('false')
+    })
+
+    // As the server counts: an emoji is one character, not two.
+    it('counts the code in characters', async () => {
+      await mount()
+      await openForm()
+
+      fill('Код', 'a😀')
+      submit()
+      await flush()
+
+      expect(shownErrors()).toEqual(['Код: от 3 до 50 символов'])
+      expect(adminApi.createCompanyPromo).not.toHaveBeenCalled()
+    })
+
+    it.each(['from', 'until'])(
+      'says at the date typed in part (%s) that there is no date, and sends nothing',
+      async (name) => {
+        await mount()
+        await openForm()
+        fill('Код', 'WELCOME')
+        const date = dialog().querySelector<HTMLInputElement>(`input[data-date="${name}"]`)
+        if (!date) throw new Error(`no date ${name}`)
+        // A real browser gives '' and badInput for a date missing a part.
+        Object.defineProperty(date, 'validity', { value: { badInput: true }, configurable: true })
+
+        submit()
+        await flush()
+
+        expect(shownErrors()).toEqual(['Укажите дату'])
+        expect(adminApi.createCompanyPromo).not.toHaveBeenCalled()
+      },
+    )
 
     it('accepts the edges: a code of three, a limit of one, today as the last day', async () => {
       await mount()

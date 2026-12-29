@@ -88,6 +88,7 @@ import { computed, reactive, watch } from 'vue'
 import { useQuery, useQueryCache } from '@pinia/colada'
 import { VButton, VEmptyState, VInput } from '@/components/ui'
 import ConsoleCard from '@/components/console/ConsoleCard.vue'
+import { amountDraft } from '@/utils/inputRules'
 import { MAX_PRICE_CENTS, amountText, parseAmount } from '@/utils/priceInput'
 import { formatReportMoney } from '@/components/console/finance/reportFormat'
 import { ApiResponseError } from '@/api/client'
@@ -154,7 +155,10 @@ watch(
 )
 
 function type(field: Field, value: string): void {
-  field.text = value
+  // A minus or an "e" stays out; a refused key leaves the field as it was.
+  const next = amountDraft(value, field.text)
+  if (next === field.text) return
+  field.text = next
   field.touched = true
   field.error = ''
 }
