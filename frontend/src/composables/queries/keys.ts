@@ -40,6 +40,8 @@ export const keys = {
      * master scope (composables/queries/calendar.ts).
      */
     calendarWeek: (params: object) => ['practices', 'list', { calendar: params }] as const,
+    /** `GET /practices` for one month of the calendar's month sheet, with the week's facets and scope. */
+    calendarMonth: (params: object) => ['practices', 'list', { month: params }] as const,
     /** `GET /schools/{id}/practices`, every page -- the stacked school calendar's whole feed. */
     schoolUpcoming: (schoolId: string) => ['practices', 'list', { schoolId, all: true }] as const,
     /** `GET /schools/{id}/practices` -- the school's upcoming practices, first `limit`. */

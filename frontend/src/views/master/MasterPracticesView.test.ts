@@ -54,15 +54,12 @@
 // that cannot fail -- SC-14's shape without SC-14's cause. Which tab is live is
 // read off aria-selected and off the rendered list, never off host text.
 //
-// NO OVERLAY, so no SC-13 reap -- and this was verified, not assumed: the
-// children are VHeader / VButton / VLoader / VEmptyState / VSegmentTrack /
-// VRatingBadges, none of which is VModal or VBottomSheet (the only two
-// overlay-teleporting DS components). VHeader DOES hold a `Teleport defer
-// to=".mobile-layout__island"`, but it is `:disabled="!floating"` and floating
-// is `inject(KEY, false)` (useFloatingHeader.ts:34-36) -- no MobileLayout
-// ancestor here, so it renders inline and the «+» button is reachable in `host`.
-// An unconditional purge would be dead code justified by a false claim; when a
-// sheet lands on this screen, add it.
+// ONE OVERLAY: the month sheet (MonthSheet in a VBottomSheet, FE-402)
+// teleports to document.body, so its queries go there and afterEach reaps it.
+// VHeader DOES hold a `Teleport defer to=".mobile-layout__island"`, but it is
+// `:disabled="!floating"` and floating is `inject(KEY, false)`
+// (useFloatingHeader.ts:34-36) -- no MobileLayout ancestor here, so it renders
+// inline and the «+» button is reachable in `host`.
 //
 // NO MONEY is formatted -- formatMoney is not imported (.vue:185), so the ru
 // NBSP trap (velo-idiom §11) cannot bite through a price. tidy() still
@@ -447,6 +444,7 @@ afterEach(() => {
   host?.remove()
   app = null
   host = null
+  document.body.querySelectorAll('.v-sheet__overlay').forEach((el) => el.remove())
   vi.useRealTimers()
   vi.clearAllMocks()
 })
@@ -1751,6 +1749,232 @@ describe('MasterPracticesView', () => {
 
         expect(cardTitles()).toEqual(['b'])
         expect(toastError).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    describe('the month sheet (FE-402)', () => {
+      // One practice per page, so every extra page is one visible request.
+      const ITEMS = [
+        ['a', '2026-07-20T15:00:00Z'],
+        ['b', '2026-07-28T10:00:00Z'],
+        ['c', '2026-08-05T10:00:00Z'],
+        ['d', '2026-08-10T10:00:00Z'],
+      ].map(([id = '', at = '']) => practice(id, { title: id, scheduled_at: at }))
+      function serve(fail: (offset: number) => boolean = () => false): void {
+        vi.mocked(mastersApi.getMyPractices).mockImplementation(
+          async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) => {
+            if (bucket !== 'upcoming') return page([])
+            if (fail(offset)) throw new ApiResponseError(503, 'Сеть недоступна', 'net_down')
+            return page(ITEMS.slice(offset, offset + 1), ITEMS.length, offset)
+          },
+        )
+      }
+      /** As `serve`, but the page at `held` waits until the test answers it. */
+      function serveHolding(held: number, items = ITEMS) {
+        const gate = { release: (): void => {}, fail: (): void => {} }
+        vi.mocked(mastersApi.getMyPractices).mockImplementation(
+          async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) => {
+            if (bucket !== 'upcoming') return page([])
+            if (offset === held) {
+              await new Promise<void>((resolve, reject) => {
+                gate.release = () => resolve()
+                gate.fail = () => reject(new ApiResponseError(503, 'Сеть недоступна', 'net_down'))
+              })
+            }
+            return page(items.slice(offset, offset + 1), items.length, offset)
+          },
+        )
+        return gate
+      }
+      const dayLoader = () => host?.querySelector('.master-practices__loader') ?? null
+      const upcomingOffsets = (): number[] =>
+        vi
+          .mocked(mastersApi.getMyPractices)
+          .mock.calls.filter(([bucket]) => bucket === 'upcoming')
+          .map(([, , offset]) => offset ?? 0)
+
+      const inSheet = <T extends HTMLElement>(selector: string): T | null =>
+        document.body.querySelector<T>(`.v-sheet__overlay:not(.v-sheet-leave-active) ${selector}`)
+      const dottedSheetDays = () =>
+        Array.from(document.body.querySelectorAll('.month-sheet__day--marked'), (el) =>
+          el.getAttribute('data-day'),
+        )
+      const foot = () => tidy(inSheet('.month-sheet__foot')?.textContent)
+      async function settlePages(): Promise<void> {
+        for (let i = 0; i < 4; i++) await flush()
+      }
+      async function tapInSheet(selector: string): Promise<void> {
+        const target = inSheet<HTMLButtonElement>(selector)
+        if (!target) throw new Error(`nothing to tap: ${selector}`)
+        target.click()
+        await settlePages()
+      }
+      async function openMonth(): Promise<void> {
+        host?.querySelector<HTMLButtonElement>('.week-strip__month-chip')?.click()
+        await settlePages()
+      }
+      async function mountSettled(): Promise<void> {
+        mount()
+        await settlePages()
+      }
+
+      it('loads pages on until they pass the end of the month on view, and dots it', async () => {
+        serve()
+        await mountSettled()
+        expect(upcomingOffsets()).toEqual([0, 1]) // the strip alone stops here
+
+        await openMonth()
+
+        expect(upcomingOffsets()).toEqual([0, 1, 2])
+        expect(dottedSheetDays()).toEqual(['2026-07-20', '2026-07-28'])
+
+        await tapInSheet('.month-sheet__next')
+
+        expect(upcomingOffsets()).toEqual([0, 1, 2, 3])
+        expect(dottedSheetDays()).toEqual(['2026-08-05', '2026-08-10'])
+      })
+
+      it('a day picked there is selected on the strip and listed', async () => {
+        serve()
+        await mountSettled()
+        await openMonth()
+
+        await tapInSheet('[data-day="2026-07-28"]')
+
+        expect(inSheet('.month-sheet')).toBeNull()
+        // Tuesday the 28th.
+        expect(tidy(host?.querySelector('.week-strip__day--active')?.textContent)).toBe('ВТ28')
+        expect(cardTitles()).toEqual(['b'])
+      })
+
+      it('shows a loader, not the legend, while the month is still coming', async () => {
+        serve()
+        await mountSettled()
+        vi.mocked(mastersApi.getMyPractices).mockReturnValue(new Promise(() => {}))
+
+        await openMonth()
+
+        expect(inSheet('.month-sheet__foot [role="status"]')).not.toBeNull()
+        expect(inSheet('.month-sheet__legend-dot')).toBeNull()
+      })
+
+      it('shows the loader while the list itself is still loading', async () => {
+        vi.mocked(mastersApi.getMyPractices).mockReturnValue(new Promise(() => {}))
+        await mountSettled()
+
+        await openMonth()
+
+        expect(inSheet('.month-sheet__foot [role="status"]')).not.toBeNull()
+      })
+
+      it('an old failed page is not said again over the next month while its pages load', async () => {
+        let down = true
+        serve((offset) => down && offset === 2)
+        await mountSettled()
+        await openMonth()
+        down = false
+        vi.mocked(mastersApi.getMyPractices).mockReturnValue(new Promise(() => {}))
+
+        await tapInSheet('.month-sheet__next')
+
+        expect(inSheet('.month-sheet__foot [role="status"]')).not.toBeNull()
+        expect(inSheet('.month-sheet__foot button')).toBeNull()
+      })
+
+      it('a page that fails under the month is said in the sheet, and «Повторить» brings it', async () => {
+        // The selected day has its practice: the screen itself only toasts.
+        let down = true
+        serve((offset) => down && offset === 2)
+        await mountSettled()
+
+        await openMonth()
+
+        expect(foot()).toContain('Проверьте соединение и попробуйте ещё раз')
+        down = false
+        await tapInSheet('.month-sheet__foot button')
+
+        expect(upcomingOffsets()).toEqual([0, 1, 2, 2])
+        expect(inSheet('.month-sheet__legend-dot')).not.toBeNull()
+      })
+
+      it('a page only the month needs leaves a day without sessions as it is, loading or failed', async () => {
+        // Nothing today, and the first page (28 July) already reaches past it.
+        const gate = serveHolding(1, ITEMS.slice(1))
+        await mountSettled()
+
+        await openMonth()
+
+        expect(upcomingOffsets()).toEqual([0, 1])
+        expect(dayLoader()).toBeNull()
+        await tapInSheet('[aria-label="Закрыть"]')
+        gate.fail()
+        await settlePages()
+        expect(text()).toContain('На этот день практик нет')
+        expect(text()).not.toContain('Не удалось загрузить практики этого дня')
+        expect(toastError).toHaveBeenCalledWith('Не удалось загрузить практики')
+      })
+
+      it('a day picked while a page is on its way waits for it', async () => {
+        const gate = serveHolding(2)
+        await mountSettled()
+        await openMonth() // July needs the third page
+
+        await tapInSheet('[data-day="2026-07-30"]')
+
+        expect(dayLoader()).not.toBeNull()
+        expect(text()).not.toContain('На этот день практик нет')
+        gate.release()
+        await settlePages()
+        expect(dayLoader()).toBeNull()
+        expect(text()).toContain('На этот день практик нет')
+      })
+
+      it('a page that fails after the sheet went back to a loaded month is not said there', async () => {
+        const gate = serveHolding(3)
+        await mountSettled()
+        await openMonth() // July: three pages
+        await tapInSheet('.month-sheet__next') // August: the fourth, held
+        await tapInSheet('.month-sheet__prev')
+
+        gate.fail()
+        await settlePages()
+
+        expect(inSheet('.month-sheet__foot button')).toBeNull()
+        expect(inSheet('.month-sheet__legend-dot')).not.toBeNull()
+      })
+
+      it('opens the month the ribbon was dragged to', async () => {
+        serve()
+        await mountSettled()
+        const viewport = host?.querySelector('.week-strip__viewport')
+        const pointer = (type: string, x: number) =>
+          viewport?.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: 10, bubbles: true }))
+        pointer('pointerdown', 1500)
+        pointer('pointermove', 100) // as far as one drag goes: 23 days, into August
+        pointer('pointerup', 100)
+        await vi.advanceTimersByTimeAsync(300)
+        await settlePages()
+
+        // The next tap is a press of its own, which ends the drag's click guard.
+        pointer('pointerdown', 100)
+        pointer('pointerup', 100)
+        await openMonth()
+
+        expect(tidy(inSheet('.month-sheet__month')?.textContent)).toBe('Август 2026')
+      })
+
+      it('a list that never loaded is said in the sheet, and «Повторить» loads it', async () => {
+        let down = true
+        serve(() => down)
+        await mountSettled()
+        await openMonth()
+        expect(dottedSheetDays()).toEqual([])
+        expect(foot()).toContain('Проверьте соединение и попробуйте ещё раз')
+
+        down = false
+        await tapInSheet('.month-sheet__foot button')
+
+        expect(dottedSheetDays()).toEqual(['2026-07-20', '2026-07-28'])
       })
     })
   })

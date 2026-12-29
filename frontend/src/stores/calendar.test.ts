@@ -177,6 +177,38 @@ describe('useCalendarStore', () => {
     })
   })
 
+  describe('showDay (a day picked in the month sheet)', () => {
+    it('selects the day and brings the window to it, the day in the middle, filters kept', () => {
+      const store = useCalendarStore()
+      store.applyFilters({ language: ['uk'] })
+      store.shiftDays(1) // a ribbon scroll first: quiet
+
+      store.showDay('2026-07-08')
+
+      expect(store.selectedDate).toBe('2026-07-08')
+      expect(store.localDateKey(store.days[0])).toBe('2026-07-06')
+      expect(store.filters.language).toEqual(['uk'])
+      expect(store.quietWindow).toBe(false)
+    })
+
+    it('takes a day that has just passed (a grid drawn before midnight) as today', () => {
+      const store = useCalendarStore()
+
+      store.showDay('2026-06-14')
+
+      expect(store.selectedDate).toBe('2026-06-15')
+    })
+
+    it('never takes the window into the past', () => {
+      const store = useCalendarStore()
+
+      store.showDay('2026-06-16')
+
+      expect(store.selectedDate).toBe('2026-06-16')
+      expect(store.localDateKey(store.days[0])).toBe('2026-06-15')
+    })
+  })
+
   describe('applyFilters', () => {
     it('a saved difficulty does not reach the key while the build hides it (FE-476)', () => {
       difficulty.shown = false

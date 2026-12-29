@@ -16,6 +16,8 @@
   Day strip (FE-302, upcoming tab only): the shared WeekStrip -- five day
   pills plus the stationary month chip, dragged sideways, a dot under a day
   that holds a practice. The selected day (default: today) filters the list.
+  The month chip opens the month view (MonthSheet, FE-402): the same dots over
+  a month, pages loaded on until they reach its end while it is open.
   `GET /masters/me/practices` has no date filter, so the day is filtered HERE,
   on the pages already loaded; the next pages load on their own until the
   loaded ones reach past the selected day and the five visible pills, so a day
@@ -87,6 +89,22 @@
       :max-back-days="strip.maxBackDays.value"
       @select-day="strip.selectDay"
       @shift-days="strip.shiftDays"
+      @open-month="monthShown = $event"
+    />
+
+    <!-- The month view of the strip (FE-402) -->
+    <MonthSheet
+      :open="monthShown !== null"
+      :month="monthShown ?? strip.selectedDate.value.slice(0, 7)"
+      :selected-date="strip.selectedDate.value"
+      :min-date="strip.todayKey.value"
+      :marked-days="daysWithPractices"
+      :loading="monthUncovered"
+      :error="monthError"
+      @update:month="monthShown = $event"
+      @retry="retryMonth"
+      @select="strip.showDay"
+      @close="monthShown = null"
     />
 
     <!-- Loading -->
@@ -266,6 +284,7 @@ import { useDayStrip } from '@/composables/useDayStrip'
 import { useRoute, useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import WeekStrip from '@/components/shared/WeekStrip.vue'
+import MonthSheet from '@/components/shared/MonthSheet.vue'
 import {
   VBadge,
   VButton,
@@ -293,6 +312,7 @@ import { checkinLabel, recurrenceLabel, remainingSessionsLabel } from '@/utils/p
 import { relativeDayCode, formatShortDate, formatTime, dayKeyOf } from '@/utils/format'
 import { localDateKey } from '@/stores/calendar'
 import { clampToToday, shiftDayKey } from '@/utils/dayKeys'
+import { daysInMonth } from '@/utils/calendarMath'
 import {
   masterPracticeBadge,
   practiceHasEnded,
@@ -494,26 +514,44 @@ async function onLoadMore(): Promise<void> {
 // loaded page proves a day complete only when it reaches this far past it.
 const TZ_SLACK_DAYS = 2
 
-/** Day keys sort as dates: the later of the selected day and the last visible pill. */
+/** The month the month sheet shows, 'YYYY-MM'; null while it is closed (FE-402). */
+const monthShown = ref<string | null>(null)
+const monthEndKey = computed(() => {
+  const month = monthShown.value
+  if (month === null) return null
+  const days = daysInMonth(Number(month.slice(0, 4)), Number(month.slice(5, 7)))
+  return `${month}-${days}`
+})
+
+/** Day keys sort as dates: the latest of the selected day, the last visible pill
+ *  and the end of the month on view. */
 const wantedThrough = computed(() =>
-  strip.selectedDate.value > strip.visibleEndKey.value
-    ? strip.selectedDate.value
-    : strip.visibleEndKey.value,
+  [strip.selectedDate.value, strip.visibleEndKey.value, monthEndKey.value ?? ''].reduce((a, b) =>
+    a > b ? a : b,
+  ),
 )
 
-/** True while the loaded pages do not yet reach past the days on screen. */
-function needsMorePages(): boolean {
+/** True while the loaded pages do not yet reach past `dayKey`. */
+function pagesMissingThrough(dayKey: string): boolean {
   const last = upcoming.practices.value.at(-1)
   if (!upcoming.hasMore.value || !last) return false
-  return dayKeyFor(last) <= shiftDayKey(wantedThrough.value, TZ_SLACK_DAYS)
+  return dayKeyFor(last) <= shiftDayKey(dayKey, TZ_SLACK_DAYS)
 }
 
-// A page being fetched for the strip: an empty day waits for it instead of
-// reading "no practices".
-const coverPending = ref(false)
+// A page of the loop below is on its way.
+const pageInFlight = ref(false)
+// An empty day waits for a page it needs instead of reading "no practices". Only
+// the SELECTED day's need counts (the month sheet and the later pills ask for
+// pages too), read live: a day may be picked while a page is on its way.
+const coverPending = computed(
+  () => pageInFlight.value && pagesMissingThrough(strip.selectedDate.value),
+)
 // The text of a page that failed while the selected day is still unknown (empty):
 // the day shows it with «Retry» instead of "no practices".
 const coverError = ref<string | null>(null)
+// The text of the last page that failed, whatever the selected day holds: the
+// month sheet needs it for a month the loaded pages do not reach the end of.
+const pageError = ref<string | null>(null)
 let covering = false
 // The screen is gone: no more pages, no toast for one that was in flight.
 let leaving = false
@@ -526,7 +564,7 @@ onScopeDispose(() => {
  * of pages behind, by the tab or by the screen.
  */
 function pagesStillWanted(): boolean {
-  return !leaving && activeTab.value === 'upcoming' && needsMorePages()
+  return !leaving && activeTab.value === 'upcoming' && pagesMissingThrough(wantedThrough.value)
 }
 
 async function loadPagesForStrip(): Promise<void> {
@@ -535,32 +573,53 @@ async function loadPagesForStrip(): Promise<void> {
   if (covering || upcoming.fetching.value) return
   covering = true
   coverError.value = null
+  pageError.value = null
   try {
     while (pagesStillWanted()) {
       const loaded = upcoming.practices.value.length
-      coverPending.value = true
+      pageInFlight.value = true
       await upcoming.loadMore()
       // A page that adds nothing would ask again for ever.
       if (upcoming.practices.value.length === loaded) break
     }
   } catch (e) {
     if (leaving) return
-    // A day that has practices keeps them and the master is told; an empty day is
-    // unknown, not empty -- it shows the error and a way to retry.
-    if (dayPractices.value.length > 0) {
-      toast.error(extractApiError(e, t('masterScreens.masterPractices.loadFailed')))
-    } else {
+    pageError.value = extractApiError(e, t('common.checkConnection'))
+    // A day the loaded pages settle (it has practices, or they reach past it)
+    // keeps what it shows and the master is told; an unknown day shows the error
+    // and a way to retry.
+    if (dayPractices.value.length === 0 && pagesMissingThrough(strip.selectedDate.value)) {
       coverError.value = extractApiError(e, t('common.checkConnection'))
+    } else {
+      toast.error(extractApiError(e, t('masterScreens.masterPractices.loadFailed')))
     }
   } finally {
     covering = false
-    coverPending.value = false
+    pageInFlight.value = false
   }
 }
 
 /** «Retry» of a day whose pages failed. */
 function retryStripPages(): void {
   void loadPagesForStrip()
+}
+
+// -- The month sheet (FE-402) -------------------------------------------------
+
+/** The loaded pages do not hold the whole month on view yet: its dots are not all in. */
+const monthUncovered = computed(
+  () =>
+    monthEndKey.value !== null &&
+    (upcoming.loading.value || upcoming.failed.value || pagesMissingThrough(monthEndKey.value)),
+)
+const monthError = computed(() =>
+  monthUncovered.value ? (currentError.value ?? pageError.value) : null,
+)
+
+/** «Retry» in the sheet: the list's first load, or the page that failed. */
+function retryMonth(): void {
+  if (currentError.value !== null) retryCurrent()
+  else retryStripPages()
 }
 
 watch(
