@@ -158,10 +158,9 @@
           />
         </template>
 
-        <!-- Card transfer (operator SVG «8 Withdrawal (add card)»). V1=A: only the
-             card NUMBER is persisted as the payout method (no CVV, no expiry) via
-             the same freeform PATCH /me/payout the other methods use. The card
-             holder name stays a display-only field. -->
+        <!-- Card transfer (operator SVG «8 Withdrawal (add card)»). The card number
+             and, when typed, the holder's name are persisted (no CVV, no expiry)
+             via the same freeform PATCH /me/payout the other methods use. -->
         <template v-else-if="payoutForm.method === 'card'">
           <VInput
             :model-value="payoutForm.cardNumber"
@@ -173,7 +172,7 @@
             @update:model-value="onCardNumber"
           />
           <VInput
-            v-model="payoutForm.cardHolder"
+            v-model="payoutForm.accountHolder"
             :label="t('masterScreens.masterFinance.fields.cardHolderDisplay')"
             placeholder="IVAN IVANOV"
           />
@@ -405,14 +404,12 @@ const savingPayout = ref(false)
 const payoutForm = reactive({
   method: 'bank_transfer',
   iban: '',
+  /** `details.account_holder`, of a bank account and of a card alike. */
   accountHolder: '',
   swift: '',
   email: '',
   tag: '',
-  // Card transfer (M4, V1=A): only cardNumber is persisted; cardHolder is
-  // display-only.
   cardNumber: '',
-  cardHolder: '',
 })
 
 const formErrors = reactive({ iban: '', email: '', tag: '', card: '' })
@@ -476,8 +473,6 @@ function openPayoutForm(editing: boolean): void {
     payoutForm.tag = ''
     payoutForm.cardNumber = ''
   }
-  // cardHolder is display-only (never persisted — V1=A stores only the number).
-  payoutForm.cardHolder = ''
   showPayoutForm.value = true
 }
 
@@ -537,13 +532,15 @@ function buildPayoutBody(): PayoutDetails | null {
     return { method: 'revolut', details: { [key]: value } }
   }
   if (payoutForm.method === 'card') {
-    // V1=A: persist ONLY the card number (no CVV, no expiry). Digits only.
+    // The number (digits only) and the holder's name; no CVV, no expiry.
     const digits = payoutForm.cardNumber.replace(/\D/g, '')
     if (digits.length < 12 || digits.length > 19) {
       formErrors.card = t('masterScreens.masterFinance.validation.cardInvalid')
       return null
     }
-    return { method: 'card', details: { card_number: digits } }
+    const details: Record<string, string> = { card_number: digits }
+    if (payoutForm.accountHolder.trim()) details['account_holder'] = payoutForm.accountHolder.trim()
+    return { method: 'card', details }
   }
   return null
 }
@@ -595,7 +592,7 @@ function maskedDetails(payout: PayoutDetails): string {
   }
 }
 
-/** Account-holder name shown under the masked number (bank transfers only). */
+/** The holder's name shown under the masked number (bank transfers and cards). */
 function payoutHolder(payout: PayoutDetails): string {
   const d = payout.details as Record<string, string>
   return d['account_holder'] ?? ''

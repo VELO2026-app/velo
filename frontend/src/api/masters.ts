@@ -274,6 +274,7 @@ export function getMyPractices(
  *   `bank_transfer -> { iban, bank_name?, account_holder?, swift? }`
  *   `paypal        -> { email }`
  *   `revolut       -> { tag? } or { phone? }`
+ *   `card          -> { card_number, account_holder? }`
  *
  * @returns The stored PayoutDetails on success.
  */

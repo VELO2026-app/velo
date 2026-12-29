@@ -1227,6 +1227,41 @@ describe('MasterFinanceView: what the payout fields take (FE-550)', () => {
       await type(input(), '4111-1111 1111x1111')
       expect(input().value).toBe('41111111 11111111')
     })
+
+    it('keeps the name on the card with its number and shows it (FE-550)', async () => {
+      vi.mocked(mastersApi.updatePayoutDetails).mockImplementation(async (body) => body)
+      await openForm(null)
+      await chooseMethod('card')
+      await type(input(), '4111 1111 1111 1234')
+      await type(input(1), '  IVAN IVANOV  ')
+      await save()
+
+      expect(sentDetails()).toEqual({
+        card_number: '4111111111111234',
+        account_holder: 'IVAN IVANOV',
+      })
+      expect(pick('.finance-view__card-name')).toContain('IVAN IVANOV')
+    })
+
+    it('opens a stored card with its name and keeps it through a save (FE-550)', async () => {
+      const stored = { card_number: '4111111111111234', account_holder: 'IVAN IVANOV' }
+      await openForm({ method: 'card', details: stored })
+      expect(input(1).value).toBe('IVAN IVANOV')
+
+      await save()
+
+      expect(sentDetails()).toEqual(stored)
+    })
+
+    it('sends the number alone when no name is typed (FE-550)', async () => {
+      await openForm(null)
+      await chooseMethod('card')
+      await type(input(), '4111 1111 1111 1234')
+      await type(input(1), '   ')
+      await save()
+
+      expect(sentDetails()).toEqual({ card_number: '4111111111111234' })
+    })
   })
 
   describe('the amount to withdraw', () => {

@@ -469,6 +469,26 @@ describe('WithdrawalsPanel', () => {
   })
 
   describe('approving', () => {
+    it('names the holder kept with a card, in the queue and before the payout (FE-550)', async () => {
+      server.pending = [
+        request('w_a', {
+          payout_details: {
+            method: 'card',
+            details: { card_number: '4111111111111234', account_holder: 'IVAN IVANOV' },
+          },
+        }),
+      ]
+      await mount()
+
+      expect(words(mounted())).toContain('Получатель: IVAN IVANOV')
+      expect(words(mounted())).not.toContain('4111111111111234')
+      button('Одобрить выплату 682,00 €').click()
+      await flush()
+
+      expect(words(dialog())).toContain('IVAN IVANOV')
+      expect(words(dialog())).not.toContain('4111111111111234')
+    })
+
     it('shows the recap, then approves once, tells it, and the queue catches up', async () => {
       server.pending = [request('w_a'), request('w_b', { ...paidTo('Олег Ким') })]
       await mount()
