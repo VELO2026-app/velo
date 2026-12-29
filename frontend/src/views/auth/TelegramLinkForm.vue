@@ -151,7 +151,7 @@ const attempt = ref('')
 const sentTo = ref('')
 const addressField = ref<{ focus: () => void } | null>(null)
 const codeField = ref<{ focus: () => void } | null>(null)
-const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address)
+const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address, addressField)
 
 /** The form-level line: every notice not worded under a field. */
 const formNotice = computed((): string | null =>
@@ -193,10 +193,7 @@ async function sendCode(): Promise<void> {
 async function onStart(): Promise<void> {
   if (working.value || address.value.trim() === '') return
   notice.value = null
-  if (!checkFormat()) {
-    addressField.value?.focus()
-    return
-  }
+  if (!checkFormat()) return
   working.value = true
   try {
     await sendCode()

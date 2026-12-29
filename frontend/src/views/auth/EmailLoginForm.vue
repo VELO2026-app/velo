@@ -95,7 +95,7 @@ const notice = ref<EmailLoginNotice | null>(null)
 const refusal = ref<unknown>(null)
 const addressField = ref<{ focus: () => void } | null>(null)
 const passwordField = ref<{ focus: () => void } | null>(null)
-const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address)
+const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address, addressField)
 
 const filled = computed(() => address.value.trim() !== '' && password.value !== '')
 
@@ -105,10 +105,7 @@ onMounted(() => (props.initialAddress ? passwordField : addressField).value?.foc
 async function onSubmit(): Promise<void> {
   if (pending.value || !filled.value) return
   notice.value = null
-  if (!checkFormat()) {
-    addressField.value?.focus()
-    return
-  }
+  if (!checkFormat()) return
   pending.value = true
   try {
     await authStore.loginViaEmail(

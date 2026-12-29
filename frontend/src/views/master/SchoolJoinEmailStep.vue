@@ -113,7 +113,7 @@ const authStore = useAuthStore()
 const step = ref<'address' | 'code'>('address')
 const address = ref('')
 const addressField = ref<{ focus: () => void } | null>(null)
-const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address)
+const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address, addressField)
 
 const {
   pending,
@@ -150,10 +150,8 @@ async function begin(): Promise<StartedFlow> {
 
 async function onStart(): Promise<void> {
   if (address.value.trim() === '') return
-  if (!checkFormat()) {
-    addressField.value?.focus()
-    return
-  }
+  clearNotices()
+  if (!checkFormat()) return
   if (!(await sendCode())) return
   step.value = 'code'
   await focusCode()

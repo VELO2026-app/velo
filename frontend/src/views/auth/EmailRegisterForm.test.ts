@@ -157,6 +157,19 @@ describe('EmailRegisterForm -- the details', () => {
     expect(api.post).not.toHaveBeenCalled()
   })
 
+  it('says it once the address is left, and a submit puts the focus back there (FE-550)', async () => {
+    const w = mountForm()
+    await fillDetails(w)
+    await addressField(w).setValue('anna')
+
+    await addressField(w).trigger('blur')
+    expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+
+    ;(nameField(w).element as HTMLInputElement).focus()
+    await w.find('form').trigger('submit')
+    expect(document.activeElement).toBe(addressField(w).element)
+  })
+
   it('the address field takes the 254 characters the backend takes, the name 100', () => {
     const w = mountForm()
     expect(addressField(w).attributes('maxlength')).toBe('254')

@@ -133,7 +133,7 @@ const address = ref('')
 const password = ref('')
 const addressField = ref<{ focus: () => void } | null>(null)
 const doneButton = ref<{ $el: HTMLElement } | null>(null)
-const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address)
+const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address, addressField)
 
 const {
   pending,
@@ -169,10 +169,8 @@ async function begin(): Promise<StartedFlow> {
 
 async function onStart(): Promise<void> {
   if (address.value.trim() === '') return
-  if (!checkFormat()) {
-    addressField.value?.focus()
-    return
-  }
+  clearNotices()
+  if (!checkFormat()) return
   if (!(await sendCode())) return
   step.value = 'code'
   await focusCode()

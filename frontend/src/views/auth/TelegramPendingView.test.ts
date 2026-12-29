@@ -345,6 +345,19 @@ describe('TelegramPendingView -- "I have an account by email"', () => {
     expect(api.post).not.toHaveBeenCalled()
   })
 
+  it('says it once the address is left, and a submit puts the focus back there (FE-550)', async () => {
+    const w = mountView()
+    await toAddress(w)
+    await addressField(w).setValue('anna')
+
+    await addressField(w).trigger('blur')
+    expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+
+    ;(button(w, 'Назад').element as HTMLButtonElement).focus()
+    await w.find('form').trigger('submit')
+    expect(document.activeElement).toBe(addressField(w).element)
+  })
+
   it('too many starts says how long to wait, when the server names it', async () => {
     vi.mocked(api.post).mockRejectedValue(
       Object.assign(new ApiResponseError(429, 'x', 'too_many_requests'), {

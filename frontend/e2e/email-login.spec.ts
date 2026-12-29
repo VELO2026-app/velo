@@ -330,3 +330,27 @@ test('too many reset starts: the wait the server names is said', async ({ page, 
 
   await expect(page.getByText('Too many attempts. Try again in 10 min.')).toBeVisible()
 })
+
+/**
+ * FE-550: leaving an unfinished address opens its error row, and the row moves
+ * everything under it. A press that starts on the top edge of a link must
+ * still be a click on that link: the row waits for the release.
+ */
+const LINKS = [
+  { name: 'Forgot your password?', opens: 'email-reset' },
+  { name: 'Sign up', opens: 'email-register' },
+]
+
+for (const { name, opens } of LINKS) {
+  test(`the top edge of «${name}» takes a click with an unfinished address`, async ({ page }) => {
+    await mockApi(page)
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Log in with email' }).click()
+    await page.getByLabel('Email').fill('anna')
+
+    // Held longer than the row takes to open.
+    await page.getByRole('button', { name }).click({ position: { x: 12, y: 3 }, delay: 500 })
+
+    await expect(page.getByTestId(opens)).toBeVisible()
+  })
+}

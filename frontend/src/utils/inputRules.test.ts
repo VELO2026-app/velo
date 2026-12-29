@@ -1,7 +1,7 @@
 // The rules of the fields that hold more than free text (FE-550).
 
 import { describe, expect, it } from 'vitest'
-import { amountDraft, digitsOnly, isEmail, phoneText } from '@/utils/inputRules'
+import { amountDraft, digitsOnly, isAmount, isEmail, phoneText } from '@/utils/inputRules'
 
 describe('isEmail', () => {
   it.each([
@@ -68,14 +68,24 @@ describe('amountDraft', () => {
     ['1 000', '1000'],
     ['1 000,50', '1000,50'],
     ['.5', '.5'],
-  ])('takes %j', (typed, kept) => {
+    ['1,000', '1,000'],
+    ['1,000.50', '1,000.50'],
+    ['10.555', '10.555'],
+  ])('holds %j as typed', (typed, kept) => {
     expect(amountDraft(typed, '7')).toBe(kept)
   })
 
-  it.each(['-5', '1e3', '10.555', '1,000.50', '1,000', '€25', '1234567890'])(
-    'keeps the previous value over %j',
-    (typed) => {
-      expect(amountDraft(typed, '7')).toBe('7')
-    },
-  )
+  it.each(['-5', '1e3', '€25', '123456789012345'])('keeps the previous value over %j', (typed) => {
+    expect(amountDraft(typed, '7')).toBe('7')
+  })
+})
+
+describe('isAmount', () => {
+  it.each(['', '10', '10.', '10,5', '1000.50', '.5', '123456789'])('takes %j', (draft) => {
+    expect(isAmount(draft)).toBe(true)
+  })
+
+  it.each(['10.555', '1,000', '1,000.50', '1..5', '1234567890'])('refuses %j', (draft) => {
+    expect(isAmount(draft)).toBe(false)
+  })
 })

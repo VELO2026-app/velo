@@ -205,6 +205,19 @@ describe('SecurityEmailBlock -- the refusals of the start', () => {
     expect(api.post).not.toHaveBeenCalled()
   })
 
+  it('says it once the address is left, and a submit puts the focus back there (FE-550)', async () => {
+    const w = mountBlock()
+    await firstButton(w).trigger('click')
+    await addressField(w).setValue('nope')
+
+    await addressField(w).trigger('blur')
+    expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+
+    ;(w.find('button[type="submit"]').element as HTMLButtonElement).focus()
+    await w.find('form').trigger('submit')
+    expect(document.activeElement).toBe(addressField(w).element)
+  })
+
   it('too many starts is said with the wait the server named', async () => {
     const w = mountBlock()
     const limited = refusal(429, 'too_many_requests')

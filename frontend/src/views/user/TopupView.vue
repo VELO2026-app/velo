@@ -222,7 +222,7 @@ import { historyHasBack } from '@/platform/history'
 import { formatMoney } from '@/utils/format'
 import { amountStringToCents, centsToAmountString, currencySign } from '@/utils/currency'
 import { topupRefusalText } from '@/utils/topupRefusal'
-import { amountDraft } from '@/utils/inputRules'
+import { amountDraft, isAmount } from '@/utils/inputRules'
 
 const route = useRoute()
 const router = useRouter()
@@ -288,7 +288,10 @@ const visiblePresets = computed(() => {
 
 // FP-03: amountStringToCents() avoids IEEE-754 float precision trap.
 // parseFloat('0.575') * 100 = 57.499... -> rounds to 57, not 58.
-const customCents = computed(() => amountStringToCents(customValue.value.replace(',', '.')))
+// A draft that does not read as one amount counts as none: nothing is sent.
+const customCents = computed(() =>
+  isAmount(customValue.value) ? amountStringToCents(customValue.value.replace(',', '.')) : 0,
+)
 
 const effectiveCents = computed(() => (customMode.value ? customCents.value : selectedCents.value))
 
@@ -296,6 +299,7 @@ const effectiveCents = computed(() => (customMode.value ? customCents.value : se
 const amountError = computed(() => {
   const range = limits.value
   if (range === null || !customMode.value || customValue.value === '') return ''
+  if (!isAmount(customValue.value)) return t('errors.validation_error')
   if (customCents.value < range.min) {
     return t('user.screens.topup.amount.tooLow', { min: formatMoney(range.min, currency.value) })
   }
@@ -395,7 +399,7 @@ async function enableCustom(): Promise<void> {
   customInput.value?.focus()
 }
 
-/** Only an amount gets into the field: a minus, an "e" and a third decimal do not. */
+/** A minus and an "e" do not get into the field; the rest stays as typed. */
 function onCustomInput(typed: string): void {
   customValue.value = amountDraft(typed, customValue.value)
 }

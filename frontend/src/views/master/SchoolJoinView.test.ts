@@ -681,6 +681,34 @@ describe('SchoolJoinView -- the email step of a company', () => {
     expect(usersApi.startEmail).not.toHaveBeenCalled()
   })
 
+  it('says it once the address is left, and a submit puts the focus back there (FE-550)', async () => {
+    await mountStep()
+    await type('input[type="email"]', 'anna')
+
+    input('input[type="email"]')?.dispatchEvent(new Event('blur'))
+    await flush()
+    expect(text()).toContain('Это не похоже на адрес почты.')
+
+    buttonWith('Получить код')?.focus()
+    await submit('join-email-address')
+    expect(document.activeElement).toBe(input('input[type="email"]'))
+  })
+
+  it('a refused start is not left beside the format error of the next try (FE-550)', async () => {
+    await mountStep()
+    vi.mocked(usersApi.startEmail).mockRejectedValueOnce(refusal(429, 'too_many_requests'))
+    await type('input[type="email"]', 'anna@example.test')
+    await submit('join-email-address')
+    expect(alertText()).toBe('Слишком много попыток. Попробуйте позже.')
+
+    await type('input[type="email"]', 'anna')
+    await submit('join-email-address')
+
+    expect(alertText()).toBe('')
+    expect(text()).toContain('Это не похоже на адрес почты.')
+    expect(usersApi.startEmail).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
     [422, 'address_invalid', 'Это не похоже на адрес почты.'],
     [429, 'too_many_requests', 'Слишком много попыток. Попробуйте позже.'],

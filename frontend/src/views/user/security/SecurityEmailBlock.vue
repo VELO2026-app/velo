@@ -179,7 +179,7 @@ const changing = ref(false)
 const removeOpen = ref(false)
 const addressField = ref<{ focus: () => void } | null>(null)
 const codeField = ref<{ focus: () => void } | null>(null)
-const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address)
+const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address, addressField)
 
 const email = computed(() => authStore.user?.email ?? null)
 const hasTelegram = computed(() => authStore.user?.telegram_id != null)
@@ -257,10 +257,7 @@ async function sendCode(): Promise<void> {
 async function onStart(): Promise<void> {
   if (pending.value || address.value.trim() === '') return
   notice.value = null
-  if (!checkFormat()) {
-    addressField.value?.focus()
-    return
-  }
+  if (!checkFormat()) return
   pending.value = true
   try {
     await sendCode()

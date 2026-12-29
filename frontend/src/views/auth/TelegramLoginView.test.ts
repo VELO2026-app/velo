@@ -413,6 +413,8 @@ describe('TelegramLoginView', () => {
       // The longest address the backend takes (email_login.py, ADDRESS_MAX_CHARS).
       expect(address.attributes('maxlength')).toBe('254')
       expect(password.attributes('autocomplete')).toBe('current-password')
+      // The longest password a request body carries (auth/schemas.py).
+      expect(password.attributes('maxlength')).toBe('1024')
       // A form that would post by itself posts, never puts the password into a query.
       expect(w.find('form').attributes('method')).toBe('post')
       expect(document.activeElement).toBe(address.element)
@@ -428,6 +430,20 @@ describe('TelegramLoginView', () => {
 
       expect(w.text()).toContain('Это не похоже на адрес почты.')
       expect(api.post).not.toHaveBeenCalled()
+      w.unmount()
+    })
+
+    it('says it once the address is left, and a submit puts the focus back there (FE-550)', async () => {
+      const w = await emailForm()
+      const address = w.find('input[type="email"]')
+      await fill(w, 'anna', 'long enough secret')
+
+      await address.trigger('blur')
+      expect(w.text()).toContain('Это не похоже на адрес почты.')
+
+      ;(w.find('input[type="password"]').element as HTMLInputElement).focus()
+      await submit(w)
+      expect(document.activeElement).toBe(address.element)
       w.unmount()
     })
 

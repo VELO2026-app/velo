@@ -583,6 +583,15 @@ describe('EditProfileView', () => {
       expect(inputByLabel('Фамилия').getAttribute('maxlength')).toBe('100')
     })
 
+    it('About takes 2000 characters and a master name 100, as the backend does (FE-550)', async () => {
+      useAuthStore().user = user({ role: 'master' })
+      mount()
+      await flush()
+
+      expect(bioField().getAttribute('maxlength')).toBe('2000')
+      expect(inputByLabel('Имя Фамилия').getAttribute('maxlength')).toBe('100')
+    })
+
     it('a stored name longer than the limit opens whole and is not sent back (FE-550)', async () => {
       const long = 'Ж'.repeat(140)
       useAuthStore().user = user({ first_name: long })

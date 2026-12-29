@@ -123,6 +123,33 @@ describe('EmailResetForm -- the address', () => {
     expect(api.post).not.toHaveBeenCalled()
   })
 
+  it('a submit of a value that is not an address puts the focus back on the field (FE-550)', async () => {
+    const w = mountForm()
+    await addressField(w).setValue('anna')
+    ;(submitButton(w).element as HTMLButtonElement).focus()
+
+    await w.find('form').trigger('submit')
+
+    expect(document.activeElement).toBe(addressField(w).element)
+  })
+
+  it('a refused start is not left beside the format error of the next try (FE-550)', async () => {
+    const w = mountForm()
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiResponseError(503, 'x', 'service_unavailable'))
+    await addressField(w).setValue(ADDRESS)
+    await w.find('form').trigger('submit')
+    await flushPromises()
+    expect(alertLine(w).exists()).toBe(true)
+
+    await addressField(w).setValue('anna')
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    expect(alertLine(w).exists()).toBe(false)
+    expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+    expect(calls(START)).toHaveLength(1)
+  })
+
   it('the address error shows once the field is left and goes when the value is fixed', async () => {
     const w = mountForm()
     await addressField(w).setValue('anna')

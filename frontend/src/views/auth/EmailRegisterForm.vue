@@ -169,7 +169,7 @@ const acceptedDocuments = ref<AcceptedDocument[] | null>(null)
 let consent: LegalConsentsRequest | null = null
 const firstField = ref<{ focus: () => void } | null>(null)
 const addressField = ref<{ focus: () => void } | null>(null)
-const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address)
+const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address, addressField)
 
 const {
   pending,
@@ -231,10 +231,7 @@ async function begin(): Promise<StartedFlow> {
 
 function onDetails(): void {
   if (!detailsReady.value) return
-  if (!checkFormat()) {
-    addressField.value?.focus()
-    return
-  }
+  if (!checkFormat()) return
   step.value = 'documents'
 }
 
