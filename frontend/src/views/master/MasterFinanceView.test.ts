@@ -1253,6 +1253,41 @@ describe('MasterFinanceView: what the payout fields take (FE-550)', () => {
       expect(sentDetails()).toEqual(stored)
     })
 
+    it.each([
+      ['bank_transfer', { iban: 'DE89370400440532013000' }, 'card'],
+      ['card', { card_number: '4111111111111234' }, 'bank_transfer'],
+    ] as const)(
+      'does not move the stored name of %s to the other method (FE-550)',
+      async (method, details, other) => {
+        await openForm({ method, details: { ...details, account_holder: 'ACME LLC' } })
+        const holder = (): HTMLInputElement | undefined =>
+          Array.from(host?.querySelectorAll<HTMLInputElement>('input') ?? []).find(
+            (el) => el.value === 'ACME LLC',
+          )
+        expect(holder()).toBeDefined()
+
+        await chooseMethod(other)
+        expect(holder()).toBeUndefined()
+
+        await chooseMethod(method)
+        expect(holder()).toBeDefined()
+      },
+    )
+
+    it('forgets a typed name with the form it was typed in (FE-550)', async () => {
+      await openForm(null)
+      await chooseMethod('card')
+      await type(input(1), 'IVAN IVANOV')
+      button('Отмена')?.click()
+      await flush()
+
+      button('Добавить метод оплаты')?.click()
+      await flush()
+      await chooseMethod('card')
+
+      expect(input(1).value).toBe('')
+    })
+
     it('sends the number alone when no name is typed (FE-550)', async () => {
       await openForm(null)
       await chooseMethod('card')

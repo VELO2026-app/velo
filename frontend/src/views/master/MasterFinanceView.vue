@@ -172,7 +172,7 @@
             @update:model-value="onCardNumber"
           />
           <VInput
-            v-model="payoutForm.accountHolder"
+            v-model="payoutForm.cardHolder"
             :label="t('masterScreens.masterFinance.fields.cardHolderDisplay')"
             placeholder="IVAN IVANOV"
           />
@@ -404,12 +404,14 @@ const savingPayout = ref(false)
 const payoutForm = reactive({
   method: 'bank_transfer',
   iban: '',
-  /** `details.account_holder`, of a bank account and of a card alike. */
+  // Both are sent as `details.account_holder`, each by its own method: the
+  // owner of an account must not turn up as the name on a card.
   accountHolder: '',
   swift: '',
   email: '',
   tag: '',
   cardNumber: '',
+  cardHolder: '',
 })
 
 const formErrors = reactive({ iban: '', email: '', tag: '', card: '' })
@@ -459,7 +461,9 @@ function openPayoutForm(editing: boolean): void {
     payoutForm.method = p.method
     const d = p.details as Record<string, string>
     payoutForm.iban = d['iban'] ?? ''
-    payoutForm.accountHolder = d['account_holder'] ?? ''
+    const holder = d['account_holder'] ?? ''
+    payoutForm.accountHolder = p.method === 'bank_transfer' ? holder : ''
+    payoutForm.cardHolder = p.method === 'card' ? holder : ''
     payoutForm.swift = d['swift'] ?? ''
     payoutForm.email = d['email'] ?? ''
     payoutForm.tag = d['tag'] ?? d['phone'] ?? ''
@@ -472,6 +476,7 @@ function openPayoutForm(editing: boolean): void {
     payoutForm.email = ''
     payoutForm.tag = ''
     payoutForm.cardNumber = ''
+    payoutForm.cardHolder = ''
   }
   showPayoutForm.value = true
 }
@@ -539,7 +544,7 @@ function buildPayoutBody(): PayoutDetails | null {
       return null
     }
     const details: Record<string, string> = { card_number: digits }
-    if (payoutForm.accountHolder.trim()) details['account_holder'] = payoutForm.accountHolder.trim()
+    if (payoutForm.cardHolder.trim()) details['account_holder'] = payoutForm.cardHolder.trim()
     return { method: 'card', details }
   }
   return null
