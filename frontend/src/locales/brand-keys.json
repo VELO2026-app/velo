@@ -263,6 +263,7 @@
     "user.screens.checkin.sentNote",
     "common.fieldTooLong",
     "masterScreens.masterNewPromocode.validation.codeTooShort",
-    "user.screens.schoolPage.edit.avatarLinkInvalid"
+    "user.screens.schoolPage.edit.avatarLinkInvalid",
+    "console.finance.withdrawals.card"
   ]
 }

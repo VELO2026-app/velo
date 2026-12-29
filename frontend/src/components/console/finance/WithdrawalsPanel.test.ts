@@ -469,7 +469,7 @@ describe('WithdrawalsPanel', () => {
   })
 
   describe('approving', () => {
-    it('names the holder kept with a card, in the queue and before the payout (FE-550)', async () => {
+    it('names the card and its holder, in the queue and before the payout (FE-550, FE-555)', async () => {
       server.pending = [
         request('w_a', {
           payout_details: {
@@ -480,11 +480,15 @@ describe('WithdrawalsPanel', () => {
       ]
       await mount()
 
+      // The word for a card is the brand's: with no texts package its key stands for it.
+      const card = 'console.finance.withdrawals.card •••• 1234'
+      expect(words(mounted())).toContain(card)
       expect(words(mounted())).toContain('Получатель: IVAN IVANOV')
       expect(words(mounted())).not.toContain('4111111111111234')
       button('Одобрить выплату 682,00 €').click()
       await flush()
 
+      expect(words(dialog())).toContain(card)
       expect(words(dialog())).toContain('IVAN IVANOV')
       expect(words(dialog())).not.toContain('4111111111111234')
     })
