@@ -8,12 +8,14 @@
 //   - every key carries the id of the account that wrote it
 //     (`velo:diary:<user id>:...`), and no key exists while nobody is signed
 //     in -- another account on the same device reads only its own keys;
-//   - a sign-out removes every `velo:diary:` key on the device. A dropped
-//     session (401, refused restore) keeps them: the same person signs in
-//     again and finds the draft, and another account cannot read them;
+//   - a sign-out removes the keys of the account that signed out, and no
+//     other: the tabs share localStorage, and another account may have signed
+//     in since this tab did (FE-552). A dropped session (401, refused restore)
+//     keeps them: the same person signs in again and finds the draft, and
+//     another account cannot read them;
 //   - keys of older builds carry no owner (`velo:diary:draft:note`, ...). They
-//     are removed whenever an account is set (three removals; an old tab
-//     still open after a deploy may write them again), never shown to anyone.
+//     are removed whenever an account is set and on sign-out (an old tab still
+//     open after a deploy may write them again), never shown to anyone.
 //
 // stores/auth.ts drives it: `setDiaryOwner` on every user change,
 // `forgetDiaryMemory` on sign-out. The owner is reactive, so a mounted
@@ -73,13 +75,21 @@ export function diaryRecentsKey(): string | null {
   return owner.value === null ? null : `${PREFIX}${owner.value}:recent-searches`
 }
 
-/** Remove every diary key on the device, of any account or build (sign-out). */
-export function forgetDiaryMemory(): void {
+/**
+ * Remove the diary keys of the account that signed out, and the owner-less
+ * keys of older builds. Other accounts' keys stay.
+ *
+ * @param userId - The account that signed out; null when this page knew none.
+ */
+export function forgetDiaryMemory(userId: string | null): void {
+  dropUnownedKeys()
+  if (userId === null) return
+  const own = `${PREFIX}${userId}:`
   try {
     const doomed: string[] = []
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i)
-      if (key !== null && key.startsWith(PREFIX)) doomed.push(key)
+      if (key !== null && key.startsWith(own)) doomed.push(key)
     }
     for (const key of doomed) localStorage.removeItem(key)
   } catch {

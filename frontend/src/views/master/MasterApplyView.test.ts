@@ -21,9 +21,9 @@
 // directly.
 //
 // CORRECTION TO THE "localStorage side effects" FRAMING -- READ, NOT ASSUMED:
-// only ONE of the two keys is actually localStorage. `MASTER_APPLIED_KEY`
-// (.vue:410) is written via `sessionStorage.setItem`, and its OWN doc
-// comment (constants.ts:44-49) says so explicitly ("sessionStorage marker
+// only ONE of the two keys is actually localStorage. `masterAppliedKey`
+// is written via `sessionStorage.setItem`, and its OWN doc comment
+// (constants.ts) says so explicitly ("sessionStorage marker key, PER-USER,
 // set on a successful master-application submit"). `masterRejectionSeenKey`
 // (.vue:420) IS `localStorage.removeItem`. Both storages cleared in
 // beforeEach/afterEach so no test can leak into the next (the №482 isolation
@@ -33,7 +33,7 @@
 // storage writes (.vue:410, .vue:420) sit STRICTLY AFTER `await
 // applyMaster(...)` resolves, inside the try block's SUCCESS branches only --
 // never touched in `catch`. A failed submit therefore does NOT write
-// MASTER_APPLIED_KEY and does NOT touch the rejection-seen key -- asserted
+// the applicant marker and does NOT touch the rejection-seen key -- asserted
 // directly below (seed a stale rejection-seen key, force a rejection, assert
 // BOTH storages are exactly as they were before the click). This is the
 // "UI lies about saved state" class fixed twice earlier this session
@@ -44,8 +44,8 @@
 //     a forced profile refetch (loadMasterProfile), toast i18n:masterScreens.masterApply.toast.profileCreated,
 //     push master-dashboard. NEITHER storage key is touched on this path at all.
 //   anything else (normal application, stays role='user'): sessionStorage
-//     MASTER_APPLIED_KEY='1', localStorage rejection-seen key removed (only
-//     `if (authStore.user?.id)`), toast
+//     masterAppliedKey='1' and localStorage rejection-seen key removed (both
+//     only `if (authStore.user?.id)`), toast
 //     i18n:masterScreens.masterApply.toast.applicationSent, push
 //     master-pending.
 // Both covered below as genuinely different branches, not variations of one.
@@ -113,7 +113,7 @@ import { PiniaColada } from '@pinia/colada'
 import { coladaOptions, QUERY_STALE_MS } from '@/composables/queries/setup'
 import { cachedMasterProfile, loadMasterProfile } from '@/composables/queries/master'
 import { useAuthStore } from '@/stores/auth'
-import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
+import { masterAppliedKey, masterRejectionSeenKey } from '@/utils/constants'
 import type {
   MasterApplyResponse,
   MasterDocumentResponse,
@@ -1101,7 +1101,7 @@ describe('MasterApplyView', () => {
 
   // ===========================================================================
   describe('submit success -- TWO different outcomes by res.status (see banner)', () => {
-    it('normal application (status="pending"): sessionStorage MASTER_APPLIED_KEY set, stale rejection-seen key removed, toast + push to master-pending', async () => {
+    it('normal application (status="pending"): the applicant marker of this account set, stale rejection-seen key removed, toast + push to master-pending', async () => {
       localStorage.setItem(masterRejectionSeenKey('user_1'), '1')
       vi.mocked(mastersApi.applyMaster).mockResolvedValue(applyResponse({ status: 'pending' }))
       mount()
@@ -1111,7 +1111,7 @@ describe('MasterApplyView', () => {
       skipBtn().click()
       await flush()
 
-      expect(sessionStorage.getItem(MASTER_APPLIED_KEY)).toBe('1')
+      expect(sessionStorage.getItem(masterAppliedKey('user_1'))).toBe('1')
       expect(localStorage.getItem(masterRejectionSeenKey('user_1'))).toBeNull()
       expect(toastSuccess).toHaveBeenCalledWith('Заявка отправлена!')
       expect(push).toHaveBeenCalledWith({ name: 'master-pending' })
@@ -1134,7 +1134,7 @@ describe('MasterApplyView', () => {
       expect(mastersApi.getMyMasterProfile).toHaveBeenCalledTimes(1)
       expect(toastSuccess).toHaveBeenCalledWith('Профиль создан')
       expect(push).toHaveBeenCalledWith({ name: 'master-dashboard' })
-      expect(sessionStorage.getItem(MASTER_APPLIED_KEY)).toBeNull()
+      expect(sessionStorage.length).toBe(0)
       expect(localStorage.getItem(masterRejectionSeenKey('user_1'))).toBe('1') // untouched
     })
 
@@ -1161,7 +1161,7 @@ describe('MasterApplyView', () => {
       expect(cachedMasterProfile().profile).toEqual({})
     })
 
-    it('authStore.user = null: the normal-path storage write for MASTER_APPLIED_KEY still happens; the localStorage removal is safely skipped (no crash)', async () => {
+    it('authStore.user = null: there is no account to key the marker by, so nothing is stored (no crash)', async () => {
       useAuthStore().user = null
       vi.mocked(mastersApi.applyMaster).mockResolvedValue(applyResponse({ status: 'pending' }))
       mount()
@@ -1171,7 +1171,7 @@ describe('MasterApplyView', () => {
       skipBtn().click()
       await flush()
 
-      expect(sessionStorage.getItem(MASTER_APPLIED_KEY)).toBe('1')
+      expect(sessionStorage.length).toBe(0)
       expect(push).toHaveBeenCalledWith({ name: 'master-pending' })
     })
   })
@@ -1189,7 +1189,7 @@ describe('MasterApplyView', () => {
       await flush()
 
       expect(toastError).toHaveBeenCalledWith('Не удалось отправить заявку')
-      expect(sessionStorage.getItem(MASTER_APPLIED_KEY)).toBeNull()
+      expect(sessionStorage.length).toBe(0)
       expect(localStorage.getItem(masterRejectionSeenKey('user_1'))).toBe('1') // untouched, not removed
       expect(push).not.toHaveBeenCalled()
       expect(stepTitle()).toBe('Шаг 3: Документы *') // still here, not navigated away

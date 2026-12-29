@@ -32,9 +32,9 @@
 //
 // THE APPLICANT MARKER IS NOT COSMETIC. masterPendingGuard (guards.ts:230) lets
 // a role='user' onto /master/pending precisely because sessionStorage holds
-// MASTER_APPLIED_KEY. onWithdraw removes it (:232) -- if a failed withdraw
-// removed it anyway, the applicant would be bounced off their own still-live
-// pending screen.
+// the account's masterAppliedKey. onWithdraw removes it (:232) -- if a failed
+// withdraw removed it anyway, the applicant would be bounced off their own
+// still-live pending screen.
 //
 // PATTERN A-ish, degenerate: all state is read from the auth store and the
 // master-profile query, and there is no local form. Both are DEPENDENCIES, not the thing under test, so both
@@ -95,11 +95,7 @@ import { computed, createApp, nextTick, reactive, type App } from 'vue'
 import MasterPendingView from '@/views/master/MasterPendingView.vue'
 import * as mastersApi from '@/api/masters'
 import { ApiResponseError } from '@/api/client'
-import {
-  MASTER_APPLIED_KEY,
-  masterApprovedSeenKey,
-  masterRejectionSeenKey,
-} from '@/utils/constants'
+import { masterAppliedKey, masterApprovedSeenKey, masterRejectionSeenKey } from '@/utils/constants'
 import type {
   MasterApplicationInfo,
   MasterProfileResponse,
@@ -290,7 +286,7 @@ beforeEach(() => {
 
   localStorage.clear()
   sessionStorage.clear()
-  sessionStorage.setItem(MASTER_APPLIED_KEY, '1')
+  sessionStorage.setItem(masterAppliedKey('u1'), '1')
 })
 
 afterEach(() => {
@@ -654,7 +650,7 @@ describe('MasterPendingView', () => {
 
       expect(mastersApi.withdrawMasterApplication).not.toHaveBeenCalled()
       expect(replace).not.toHaveBeenCalled()
-      expect(sessionStorage.getItem(MASTER_APPLIED_KEY)).toBe('1')
+      expect(sessionStorage.getItem(masterAppliedKey('u1'))).toBe('1')
       // The overlay is never REMOVED in happy-dom -- it parks mid-leave (SC-13b).
       expect(dialogLeaving()).toBe(true)
     })
@@ -670,7 +666,7 @@ describe('MasterPendingView', () => {
       expect(mastersApi.withdrawMasterApplication).toHaveBeenCalledTimes(1)
       // guards.ts:230 -- a stale marker would keep bouncing the account back onto
       // a pending screen for an application that no longer exists.
-      expect(sessionStorage.getItem(MASTER_APPLIED_KEY)).toBeNull()
+      expect(sessionStorage.getItem(masterAppliedKey('u1'))).toBeNull()
       expect(toastSuccess).toHaveBeenCalledWith('Заявка отозвана')
       // replace, not push: the withdrawn pending screen must not be back-navigable.
       expect(replace).toHaveBeenCalledWith({ name: 'user-dashboard' })
@@ -755,7 +751,7 @@ describe('MasterPendingView', () => {
       expect(replace).not.toHaveBeenCalled()
       // NOT dropped: the application still exists, and masterPendingGuard needs
       // the marker to let this applicant back onto their own screen.
-      expect(sessionStorage.getItem(MASTER_APPLIED_KEY)).toBe('1')
+      expect(sessionStorage.getItem(masterAppliedKey('u1'))).toBe('1')
     })
 
     it('falls back to a generic message on a non-API error', async () => {

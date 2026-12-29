@@ -334,7 +334,7 @@ import type { MasterApplyRequest, MasterDocumentResponse } from '@/api/types'
 import { extractApiError } from '@/composables/useApiError'
 import { ApiResponseError } from '@/api/client'
 import { useAppSettings } from '@/composables/queries/appSettings'
-import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
+import { masterAppliedKey, masterRejectionSeenKey } from '@/utils/constants'
 import { LANGUAGES, practiceLanguageName } from '@/utils/languages'
 import EducationDocuments from '@/components/shared/EducationDocuments.vue'
 import LegalConsentBlock from '@/components/shared/LegalConsentBlock.vue'
@@ -713,10 +713,9 @@ async function submit(skipDocuments = false): Promise<void> {
       toast.success(t('masterScreens.masterApply.toast.profileCreated'))
       void router.push({ name: 'master-dashboard' })
     } else {
-      // Normal application (role='user') -> pending verdict flow. Mark this
-      // session as an actual applicant so the master-pending guard lets a
+      // Normal application (role='user') -> pending verdict flow. Mark the
+      // account as an actual applicant so the master-pending guard lets a
       // still-role='user' applicant through (backend promotes role later).
-      sessionStorage.setItem(MASTER_APPLIED_KEY, '1')
       // Bug 1 follow-up (PROMPT №406): re-arm the rejection screen for this new
       // application. Without this, a second rejection would be invisible
       // forever -- the per-user seen-key set by the FIRST rejection would
@@ -726,6 +725,7 @@ async function submit(skipDocuments = false): Promise<void> {
       // cannot fire in the interim -- this only re-arms visibility for a
       // genuine future rejection, it does not resurrect the old screen.
       if (authStore.user?.id) {
+        sessionStorage.setItem(masterAppliedKey(authStore.user.id), '1')
         localStorage.removeItem(masterRejectionSeenKey(authStore.user.id))
       }
       toast.success(t('masterScreens.masterApply.toast.applicationSent'))

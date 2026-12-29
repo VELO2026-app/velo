@@ -110,13 +110,17 @@ export const SUPPORT_ATTACHMENTS_CONNECTED: boolean = false
 // ---------------------------------------------------------------------------
 
 /**
- * sessionStorage marker set on a successful master-application submit. The
- * `master-pending` route guard uses it to tell an actual applicant (who stays
- * role='user' until the backend promotes them) apart from a plain user who
- * navigated to the pending URL directly. Cleared when the session ends
- * (router/guards.ts).
+ * sessionStorage marker key, PER-USER, set on a successful master-application
+ * submit. The `master-pending` route guard uses it to tell an actual applicant
+ * (who stays role='user' until the backend promotes them) apart from a plain
+ * user who navigated to the pending URL directly. The user id is in the key
+ * (FE-552): a tab keeps its sessionStorage while the account changes under it
+ * -- a sign-out in another tab ends no session here. Cleared when the session
+ * ends (router/guards.ts).
  */
-export const MASTER_APPLIED_KEY = 'velo:master-applied'
+export function masterAppliedKey(userId: string): string {
+  return `velo:master-applied:${userId}`
+}
 
 /**
  * localStorage marker key, PER-USER (W18 fix, PROMPT №408 -- was a flat

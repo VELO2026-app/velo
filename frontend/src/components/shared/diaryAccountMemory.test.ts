@@ -152,6 +152,39 @@ describe('diary device memory -- one account only (FE-473)', () => {
     expect(await shownRecents()).toEqual([])
   })
 
+  // FE-552: the tabs share localStorage. This tab still holds A, while B has
+  // signed in in another one -- which closes A's session on the server, so A's
+  // sign-out may be answered 401 and end the session before it ends itself.
+  it.each([
+    ['the server closes the session', 204],
+    ['the session is closed already (401)', 401],
+  ])('a sign-out of A keeps what B wrote in another tab: %s', async (_name, status) => {
+    await signIn('user_a')
+    await writeDraft('draft of A')
+    await search('query of A')
+    // Written by other tabs: B, and an account whose id only begins like A's.
+    localStorage.setItem('velo:diary:user_b:draft:note', 'draft of B')
+    localStorage.setItem('velo:diary:user_b:recent-searches', JSON.stringify(['query of B']))
+    localStorage.setItem('velo:diary:user_a2:draft:note', 'draft of A2')
+    // A tab of an older build writes owner-less keys again after the sign-in.
+    localStorage.setItem('velo:diary:draft:note', 'old draft')
+
+    const actual = await vi.importActual<typeof import('@/api/client')>('@/api/client')
+    vi.mocked(api.post).mockImplementationOnce(actual.api.post)
+    const answer = vi.fn(async () => new Response(null, { status }))
+    vi.stubGlobal('fetch', answer)
+    await useAuthStore().logout()
+    vi.unstubAllGlobals()
+
+    expect(answer).toHaveBeenCalledTimes(1)
+    const kept = Object.keys(localStorage).filter((key) => key.startsWith('velo:diary:'))
+    expect(kept.sort()).toEqual([
+      'velo:diary:user_a2:draft:note',
+      'velo:diary:user_b:draft:note',
+      'velo:diary:user_b:recent-searches',
+    ])
+  })
+
   it('an account switch without a sign-out keeps each account’s draft and searches to itself', async () => {
     await signIn('user_a')
     await writeDraft('draft of A')

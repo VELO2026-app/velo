@@ -53,7 +53,7 @@ import { parseStartParam, resolveOpenLink } from '@/router/deepLinks'
 import { optionalRouteParam } from '@/router/routeParam'
 import { refreshRoleIfStale } from '@/composables/useRoleFreshness'
 import type { UserRole } from '@/api/types'
-import { MASTER_APPLIED_KEY, masterRejectionSeenKey } from '@/utils/constants'
+import { masterAppliedKey, masterRejectionSeenKey } from '@/utils/constants'
 import { isOptionEnabled, type OptionName } from '@/platform/instance'
 import { userZoneClosed } from '@/utils/masterWeb'
 import { onSessionEnd } from '@/platform/session'
@@ -512,7 +512,11 @@ export const masterStatusGuard: AccessCheck = async () => {
 // The applicant marker masterPendingGuard reads belongs to the account that
 // sent the application. Dropped here, not by the master store: this module
 // loads at startup, the store exists only once the master dashboard was opened.
-onSessionEnd(() => sessionStorage.removeItem(MASTER_APPLIED_KEY))
+onSessionEnd(() => {
+  // Still the ending account: the listeners run before the user is cleared.
+  const userId = useAuthStore().user?.id
+  if (userId) sessionStorage.removeItem(masterAppliedKey(userId))
+})
 
 /**
  * Gate the standalone `master-pending` route.
@@ -526,8 +530,9 @@ onSessionEnd(() => sessionStorage.removeItem(MASTER_APPLIED_KEY))
  *                         here; a verified master is redirected to the dashboard
  *                         by the view's own onMounted check)
  *   - user + marker     `->` allow (an actual applicant — still role='user' until
- *                         the backend promotes them; MASTER_APPLIED_KEY is set
- *                         on a successful application submit)
+ *                         the backend promotes them; this account's
+ *                         masterAppliedKey is set on a successful application
+ *                         submit)
  *   - user + capability `->` allow (MA3: an already-approved role='user' account
  *                         detoured here by RoleSwitchSection so it sees the
  *                         approval screen (i18n:masterScreens.masterPending.approved.title)
@@ -558,7 +563,8 @@ export const masterPendingGuard: NavigationGuardWithThis<undefined> = async () =
   if (auth.role === 'admin') return { path: '/admin/dashboard' }
   if (auth.role === 'master') return true
 
-  if (sessionStorage.getItem(MASTER_APPLIED_KEY) === '1') return true
+  const userId = auth.user?.id
+  if (userId && sessionStorage.getItem(masterAppliedKey(userId)) === '1') return true
   if (auth.allowedRoles.includes('master')) return true
   if (auth.masterApplication?.status === 'pending') return true
   if (auth.masterApplication?.status === 'verified') return true
