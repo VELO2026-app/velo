@@ -148,6 +148,7 @@ vi.mock('@/composables/queries/bookings', async () => {
     useCancelBooking: () => ({ mutateAsync: cancelBooking }),
     // The booking popup (a child) books through this one; not exercised here.
     usePurchaseBooking: () => ({ mutateAsync: vi.fn() }),
+    useBookingMade: () => vi.fn(),
   }
 })
 
@@ -186,6 +187,12 @@ vi.mock('@/composables/queries/schools', async (importOriginal) => ({
 
 // -- REC-1 (PROMPT №620): recording link fetch + external-open, both mocked --
 const getBookingRecording = vi.fn()
+// Who pays, asked by the packages block (FE-459) and the company block (FE-387).
+const previewPurchase = vi.fn<() => Promise<unknown>>()
+const getMyCompanySessions = vi.fn<() => Promise<unknown>>()
+vi.mock('@/api/companySessions', () => ({
+  getMyCompanySessions: () => getMyCompanySessions(),
+}))
 // The directions are the server catalog's (FE-374).
 vi.mock('@/api/taxonomy', async () => {
   const { TEST_CATALOG: catalog } = await import('@/utils/taxonomy.test.fixture')
@@ -194,8 +201,7 @@ vi.mock('@/api/taxonomy', async () => {
 vi.mock('@/api/bookings', () => ({
   getBookingRecording: (...args: Parameters<typeof getBookingRecording>) =>
     getBookingRecording(...args),
-  // Who pays, asked by the packages block (FE-459).
-  previewPurchase: vi.fn(() => Promise.resolve({ company_school_id: null, package_id: null })),
+  previewPurchase: () => previewPurchase(),
 }))
 
 // FE-437: the packages block under the actions; its own tests are beside it.
@@ -400,6 +406,8 @@ beforeEach(() => {
   // and for the ones that do but don't care about this feature, 'unavailable'
   // is the harmless default (matches "nothing exists yet" for most fixtures).
   getBookingRecording.mockReset().mockResolvedValue({ status: 'unavailable', url: null })
+  previewPurchase.mockReset().mockResolvedValue({ company_school_id: null, package_id: null })
+  getMyCompanySessions.mockReset().mockResolvedValue([])
   openLink.mockReset()
   vi.mocked(oneOnOneApi.getMyOneOnOneRequest).mockReset().mockResolvedValue(null)
 })
@@ -553,6 +561,161 @@ describe('PracticeDetailView', () => {
       await flush()
 
       expect(host?.querySelector('.detail__price-row')).toBeNull()
+    })
+  })
+
+  // The words live in the brand packages: with no package the key shows.
+  describe('a company at the price (FE-387)', () => {
+    const DUE = 'user.screens.companyDue'
+    const own = { is_free: false, price_cents: 2500, school_id: 's1' }
+    const quote = (overrides: Record<string, unknown> = {}) => ({
+      amount_cents: 2500,
+      paid_cents: 2500,
+      discount_cents: 0,
+      currency: 'EUR',
+      company_school_id: null,
+      package_id: null,
+      ...overrides,
+    })
+    const company = (limit: number | null) => ({
+      school_id: 's1',
+      school_name: 'Acme',
+      session_limit: limit,
+    })
+    const due = (): Element | null => host?.querySelector('[data-testid="company-due"]') ?? null
+    const priceRow = (): Element | null => host?.querySelector('.detail__price-row') ?? null
+
+    async function settle(): Promise<void> {
+      for (let i = 0; i < 10; i++) await nextTick()
+    }
+
+    it('the company pays: zero to pay, and the booking is offered as free', async () => {
+      practicesState.selected = practice(own)
+      previewPurchase.mockResolvedValue(
+        quote({ amount_cents: 0, paid_cents: 0, company_school_id: 's1' }),
+      )
+      mount()
+      await settle()
+
+      expect(due()?.textContent).toContain('0,00')
+      expect(due()?.textContent).toContain(`${DUE}.covered`)
+      expect(due()?.textContent).not.toContain(`${DUE}.spent`)
+      expect(priceRow()).toBeNull()
+      expect(button('Записаться бесплатно')).toBeDefined()
+    })
+
+    it('the limit is used up: the server price, and the way to pay it oneself', async () => {
+      practicesState.selected = practice(own)
+      previewPurchase.mockResolvedValue(quote())
+      getMyCompanySessions.mockResolvedValue([company(3)])
+      mount()
+      await settle()
+
+      expect(due()?.textContent).toContain('25,00')
+      expect(due()?.textContent).toContain(`${DUE}.spent`)
+      expect(priceRow()).toBeNull()
+      button(`${DUE}.payCta`)?.click()
+      await settle()
+      expect(document.body.textContent).toContain(`${DUE}.selfPays`)
+    })
+
+    it.each([
+      ['another school’s practice', { school_id: 's2' }, [company(3)], quote()],
+      ['a company with no limit', {}, [company(null)], quote()],
+      ['a company paying events alone', {}, [company(0)], quote()],
+      ['a package paying instead', {}, [company(3)], quote({ package_id: 'pkg1' })],
+      ['a person with no company', {}, [], quote()],
+    ])('%s: the ordinary price', async (_who, overrides, companies, answer) => {
+      practicesState.selected = practice({ ...own, ...overrides })
+      previewPurchase.mockResolvedValue(answer)
+      getMyCompanySessions.mockResolvedValue(companies)
+      mount()
+      await settle()
+
+      expect(due()).toBeNull()
+      expect(priceRow()?.textContent).toContain('25,00')
+      expect(button('Забронировать')).toBeDefined()
+    })
+
+    it.each([
+      ['the price preview', () => previewPurchase.mockRejectedValue(new Error('offline'))],
+      ['the company list', () => getMyCompanySessions.mockRejectedValue(new Error('offline'))],
+    ])('%s drops on the network: the ordinary price, no claim', async (_what, drop) => {
+      practicesState.selected = practice(own)
+      previewPurchase.mockResolvedValue(quote())
+      getMyCompanySessions.mockResolvedValue([company(3)])
+      drop()
+      mount()
+      await settle()
+
+      expect(due()).toBeNull()
+      expect(priceRow()?.textContent).toContain('25,00')
+      expect(button('Забронировать')).toBeDefined()
+    })
+
+    it('a practice of no school asks about no company', async () => {
+      mount()
+      await settle()
+
+      expect(getMyCompanySessions).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['a free session, whatever price it carries', { is_free: true }],
+      ['a session with no price', { price_cents: 0 }],
+      ['a started session', { scheduled_at: '2026-07-20T11:00:00Z' }],
+      ['a cancelled session', { status: 'cancelled' as const }],
+      ['the viewer’s own session', { master_id: 'user_1' }],
+    ])('%s: nobody is asked who pays', async (_what, overrides) => {
+      practicesState.selected = practice({ ...own, ...overrides })
+      previewPurchase.mockResolvedValue(quote({ company_school_id: 's1' }))
+      mount()
+      await settle()
+
+      expect(due()).toBeNull()
+      expect(getMyCompanySessions).not.toHaveBeenCalled()
+      expect(previewPurchase).not.toHaveBeenCalled()
+    })
+
+    // The packages block under the actions still asks who pays here.
+    it.each([
+      ['a session the viewer missed', {}, [booking({ status: 'no_show' })]],
+      [
+        'a one-on-one session meant for someone else',
+        { practice_type: 'one_on_one' as const, addressee_user_id: 'user_2' },
+        [],
+      ],
+    ])('%s: the company is not spoken of', async (_what, overrides, bookings) => {
+      practicesState.selected = practice({ ...own, ...overrides })
+      bookingsState.bookings = bookings
+      previewPurchase.mockResolvedValue(quote({ company_school_id: 's1' }))
+      mount()
+      await settle()
+
+      expect(due()).toBeNull()
+      expect(getMyCompanySessions).not.toHaveBeenCalled()
+    })
+
+    it('with payments off nobody is asked who pays', async () => {
+      applyInstanceConfig({ options: { payments: 'false' } })
+      onTestFinished(() => applyInstanceConfig(null))
+      practicesState.selected = practice(own)
+      mount()
+      await settle()
+
+      expect(previewPurchase).not.toHaveBeenCalled()
+      expect(getMyCompanySessions).not.toHaveBeenCalled()
+    })
+
+    it('once booked there is nothing left to pay: no block', async () => {
+      practicesState.selected = practice(own)
+      previewPurchase.mockResolvedValue(quote({ company_school_id: 's1' }))
+      bookingsState.bookings = [booking({ status: 'confirmed' })]
+      mount()
+      await settle()
+
+      expect(due()).toBeNull()
+      expect(priceRow()).toBeNull()
     })
   })
 
