@@ -107,6 +107,10 @@
             v-model="payoutForm.iban"
             label="IBAN *"
             placeholder="DE89 3704 0044 0532 0130 00"
+            autocomplete="off"
+            autocapitalize="characters"
+            autocorrect="off"
+            spellcheck="false"
             :error="formErrors.iban"
           />
           <VInput
@@ -118,26 +122,39 @@
             v-model="payoutForm.swift"
             :label="t('masterScreens.masterFinance.fields.bicOptional')"
             placeholder="COBADEFFXXX"
+            autocomplete="off"
+            autocapitalize="characters"
+            autocorrect="off"
+            spellcheck="false"
           />
         </template>
 
         <template v-else-if="payoutForm.method === 'paypal'">
           <VInput
+            ref="emailField"
             v-model="payoutForm.email"
             label="PayPal Email *"
             type="email"
             kind="email"
             placeholder="you@example.com"
-            :error="formErrors.email"
+            :maxlength="EMAIL_MAX_CHARS"
+            :error="formErrors.email || emailFormatError"
+            @blur="onEmailBlur"
           />
         </template>
 
         <template v-else-if="payoutForm.method === 'revolut'">
+          <!-- A tag or a phone number: a phone ("+...") is cleaned to digits. -->
           <VInput
-            v-model="payoutForm.tag"
+            :model-value="payoutForm.tag"
             :label="t('masterScreens.masterFinance.fields.revolutTag')"
             :placeholder="t('masterScreens.masterFinance.fields.revolutPlaceholder')"
+            autocomplete="off"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
             :error="formErrors.tag"
+            @update:model-value="onRevolut"
           />
         </template>
 
@@ -147,10 +164,13 @@
              holder name stays a display-only field. -->
         <template v-else-if="payoutForm.method === 'card'">
           <VInput
-            v-model="payoutForm.cardNumber"
+            :model-value="payoutForm.cardNumber"
             :label="t('masterScreens.masterFinance.fields.cardNumber')"
             placeholder="0000 0000 0000 0000"
+            kind="numeric"
+            autocomplete="cc-number"
             :error="formErrors.card"
+            @update:model-value="onCardNumber"
           />
           <VInput
             v-model="payoutForm.cardHolder"
@@ -186,15 +206,15 @@
 
       <template v-if="hasPayout">
         <div class="finance-view__amount-row">
+          <!-- Not type=number: it loses a comma and reads "1e3" as a number. -->
           <VInput
-            v-model="amountInput"
+            :model-value="amountInput"
             kind="decimal"
-            type="number"
-            :min="minWithdrawalCents / 100"
-            step="0.01"
             placeholder="0.00"
+            data-testid="withdraw-amount"
             :aria-invalid="!!amountError || undefined"
             :aria-describedby="amountError ? 'err-amount' : undefined"
+            @update:model-value="onAmount"
           />
         </div>
         <!-- Animated error row (owner TZ 2026-11-01): 0px while closed,
@@ -291,12 +311,20 @@
 import { backOrHome } from '@/router/backOrHome'
 import { INSTANCE } from '@/platform/instance'
 import { t } from '@/locales'
-import { ref, computed, reactive, onMounted, watch, type Component } from 'vue'
+import { ref, computed, reactive, toRef, onMounted, watch, type Component } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import { VButton, VEmptyState, VFieldError, VLoader, VInput, VSelect } from '@/components/ui'
 import { IconCheck, IconClose, IconPending } from '@/components/icons'
 import { useToast } from '@/composables/useToast'
+import { useEmailCheck } from '@/composables/useEmailCheck'
+import {
+  EMAIL_MAX_CHARS,
+  amountDraft,
+  cardNumberText,
+  isAmount,
+  revolutText,
+} from '@/utils/inputRules'
 import { getLocale } from '@/locales'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { setMasterProfile, useMasterProfile } from '@/composables/queries/master'
@@ -389,6 +417,30 @@ const payoutForm = reactive({
 
 const formErrors = reactive({ iban: '', email: '', tag: '', card: '' })
 
+const emailField = ref<{ focus: () => void } | null>(null)
+const {
+  formatError: emailFormatError,
+  checkFormat: checkEmail,
+  onAddressBlur: onEmailBlur,
+  resetFormat: resetEmailCheck,
+} = useEmailCheck(toRef(payoutForm, 'email'), emailField)
+// The "enter an address" of a save goes once something is typed; what the
+// typed address is like is then the format check's to say.
+watch(
+  () => payoutForm.email,
+  (value) => {
+    if (value.trim()) formErrors.email = ''
+  },
+)
+
+function onRevolut(typed: string): void {
+  payoutForm.tag = revolutText(typed)
+}
+
+function onCardNumber(typed: string): void {
+  payoutForm.cardNumber = cardNumberText(typed)
+}
+
 function clearFormErrors(): void {
   formErrors.iban = ''
   formErrors.email = ''
@@ -396,9 +448,15 @@ function clearFormErrors(): void {
   formErrors.card = ''
 }
 
+/** What was said about the form is gone: it is opened, closed or switched. */
+function forgetFormErrors(): void {
+  clearFormErrors()
+  resetEmailCheck()
+}
+
 /** Open the payout form, pre-filling from the existing payout when editing. */
 function openPayoutForm(editing: boolean): void {
-  clearFormErrors()
+  forgetFormErrors()
   if (editing && masterProfile.value?.payout) {
     const p = masterProfile.value.payout
     payoutForm.method = p.method
@@ -425,11 +483,25 @@ function openPayoutForm(editing: boolean): void {
 
 function closePayoutForm(): void {
   showPayoutForm.value = false
-  clearFormErrors()
+  forgetFormErrors()
 }
 
 function onMethodChange(): void {
-  clearFormErrors()
+  forgetFormErrors()
+}
+
+/**
+ * The bank name of the stored account. The form has no field for it and the app
+ * never sets it, while a save replaces the whole `details`: a name written
+ * elsewhere stays with its account -- the same IBAN, or none was stored.
+ */
+function storedBankName(iban: string): string | undefined {
+  const stored = masterProfile.value?.payout
+  if (stored?.method !== 'bank_transfer') return undefined
+  const d = stored.details as Record<string, string>
+  const compact = (value: string): string => value.replace(/\s/g, '').toUpperCase()
+  if (d['iban'] && compact(d['iban']) !== compact(iban)) return undefined
+  return d['bank_name']
 }
 
 /** Build the PayoutDetails body from the flat form, validating required fields. */
@@ -441,15 +513,18 @@ function buildPayoutBody(): PayoutDetails | null {
       return null
     }
     const details: Record<string, string> = { iban: payoutForm.iban.trim() }
+    const bankName = storedBankName(payoutForm.iban)
+    if (bankName) details['bank_name'] = bankName
     if (payoutForm.accountHolder.trim()) details['account_holder'] = payoutForm.accountHolder.trim()
     if (payoutForm.swift.trim()) details['swift'] = payoutForm.swift.trim()
     return { method: 'bank_transfer', details }
   }
   if (payoutForm.method === 'paypal') {
-    if (!payoutForm.email.trim() || !payoutForm.email.includes('@')) {
+    if (!payoutForm.email.trim()) {
       formErrors.email = t('masterScreens.masterFinance.validation.emailInvalid')
       return null
     }
+    if (!checkEmail()) return null
     return { method: 'paypal', details: { email: payoutForm.email.trim() } }
   }
   if (payoutForm.method === 'revolut') {
@@ -561,8 +636,16 @@ function fillMaxAmount(): void {
   amountInput.value = centsToAmountString(availableCents.value)
 }
 
-// W-1: amountStringToCents() avoids IEEE-754 float precision trap.
-const amountCents = computed((): number => amountStringToCents(amountInput.value))
+/** A minus, an "e" or a space do not get into the field; the rest stays as typed. */
+function onAmount(typed: string): void {
+  amountInput.value = amountDraft(typed, amountInput.value)
+}
+
+// W-1: amountStringToCents() avoids IEEE-754 float precision trap. A draft that
+// does not read as one amount counts as none: nothing is sent.
+const amountCents = computed((): number =>
+  isAmount(amountInput.value) ? amountStringToCents(amountInput.value.replace(',', '.')) : 0,
+)
 
 /** Inline validation message for amount input. */
 const amountError = computed((): string => {

@@ -78,6 +78,7 @@
           <VInput
             v-model="search"
             kind="search"
+            maxlength="100"
             :placeholder="t('masterScreens.masterGroupDetail.search.placeholder')"
             :aria-label="t('masterScreens.masterGroupDetail.search.aria')"
             @focus="onFieldFocus"
@@ -168,11 +169,14 @@
     >
       <VInput
         v-model="renameName"
+        maxlength="100"
         :label="t('masterScreens.masterGroupDetail.fields.name')"
         :placeholder="t('masterScreens.masterGroupDetail.fields.namePlaceholder')"
+        :error="renameError"
       />
       <VTextarea
         v-model="renameDescription"
+        maxlength="500"
         :label="t('masterScreens.masterGroupDetail.fields.description')"
         :placeholder="t('masterScreens.masterGroupDetail.fields.description')"
         :rows="3"
@@ -200,7 +204,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { optionalRouteParam } from '@/router/routeParam'
 import { VHeader } from '@/components/layout'
@@ -427,6 +431,11 @@ function onHeaderInviteClick(close: () => void): void {
 const renameOpen = ref(false)
 const renameName = ref('')
 const renameDescription = ref('')
+// Said by a save of an empty name; gone once there is a name again.
+const renameError = ref('')
+watch(renameName, (value) => {
+  if (value.trim()) renameError.value = ''
+})
 // What the sheet opened with: a refetch of the group under it must not move
 // the line between "edited" and "not".
 const renameOpened = ref({ name: '', description: '' })
@@ -454,7 +463,10 @@ const renameGuard = useDiscardGuard({
 })
 async function onRenameSave(): Promise<void> {
   const name = renameName.value.trim()
-  if (!name) return
+  if (!name) {
+    renameError.value = t('masterScreens.masterGroupCreate.validation.enterName')
+    return
+  }
   renaming.value = true
   try {
     await renameGroup(groupId.value, name, renameDescription.value.trim())

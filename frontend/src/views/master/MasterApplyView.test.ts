@@ -1670,3 +1670,70 @@ describe('MasterApplyView: topics (BE-314)', () => {
     ])
   })
 })
+
+describe('MasterApplyView: what the profile fields take (FE-550)', () => {
+  const email = (): HTMLInputElement => inputByLabel('E-mail')
+  const phone = (): HTMLInputElement => inputByLabel('Телефон')
+
+  it('holds each field to its limit', async () => {
+    mount()
+    await flush()
+
+    expect(inputByLabel('Имя Фамилия').maxLength).toBe(100)
+    expect(inputByLabel('Имя Фамилия').autocomplete).toBe('name')
+    expect(email().maxLength).toBe(254)
+    // No native maxlength on the phone: it would cut a paste before the cleaner.
+    expect(phone().hasAttribute('maxlength')).toBe(false)
+
+    await fillStep1()
+    expect(bioField().maxLength).toBe(2000)
+  })
+
+  it('cleans a pasted phone and keeps it within 30 characters', async () => {
+    mount()
+    await flush()
+
+    setValue(phone(), '+380 (67) 123-45-67 моб.')
+    await flush()
+    expect(phone().value).toBe('+380671234567')
+
+    setValue(phone(), '1'.repeat(40))
+    await flush()
+    expect(phone().value).toBe('1'.repeat(30))
+  })
+
+  it('judges the address when the field is left, not while it is typed', async () => {
+    mount()
+    await flush()
+
+    setValue(email(), 'anna')
+    await flush()
+    expect(inputErrorText('E-mail')).toBe('')
+
+    email().dispatchEvent(new FocusEvent('blur'))
+    await flush()
+    expect(inputErrorText('E-mail')).toBe('Это не похоже на адрес почты.')
+  })
+
+  it('does not go on with an address that is not one; an empty one is allowed', async () => {
+    mount()
+    await flush()
+    setValue(inputByLabel('Имя Фамилия'), 'Анна Иванова')
+    setValue(email(), 'anna@nowhere')
+    await flush()
+    acceptBox().click()
+    await flush()
+
+    nextBtn().click()
+    await flush()
+    expect(stepTitle()).toBe('Шаг 1: Профиль *')
+    expect(inputErrorText('E-mail')).toBe('Это не похоже на адрес почты.')
+    expect(document.activeElement).toBe(email())
+
+    setValue(email(), '')
+    await flush()
+    nextBtn().click()
+    await flush()
+    expect(stepTitle()).not.toBe('Шаг 1: Профиль *')
+  })
+})

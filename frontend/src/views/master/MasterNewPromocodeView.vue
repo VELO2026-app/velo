@@ -29,6 +29,11 @@
           v-model="form.code"
           :label="t('masterScreens.masterNewPromocode.fields.code')"
           :placeholder="t('masterScreens.masterNewPromocode.fields.codePlaceholder')"
+          :maxlength="CODE_MAX_CHARS"
+          autocomplete="off"
+          autocapitalize="characters"
+          autocorrect="off"
+          spellcheck="false"
           :aria-invalid="!!codeError || undefined"
           :aria-describedby="codeError ? 'err-code' : undefined"
         />
@@ -66,12 +71,12 @@
         </div>
       </div>
       <VInput
-        v-model="form.limit"
+        :model-value="form.limit"
         kind="numeric"
+        data-testid="promo-limit"
         :label="t('masterScreens.masterNewPromocode.fields.usageLimit')"
-        type="number"
-        min="1"
         placeholder="10"
+        @update:model-value="onLimit"
         @focus="onFieldFocus"
       />
 
@@ -110,6 +115,7 @@ import { formatShortDate, todayLocalISO } from '@/utils/format'
 import { createPromo } from '@/api/promos'
 import { useAllowedDiscount } from '@/composables/queries/appSettings'
 import { extractApiError } from '@/composables/useApiError'
+import { charCount, countDraft } from '@/utils/inputRules'
 import { queryDocument } from '@/platform/dom'
 
 const router = useRouter()
@@ -154,11 +160,31 @@ const DISCOUNT_OPTIONS = computed(() =>
   discounts.value.map((n) => ({ value: String(n), label: `${n}%` })),
 )
 
+/** The code's lengths (masters CreateMasterPromoRequest.code, 3..50). */
+const CODE_MIN_CHARS = 3
+const CODE_MAX_CHARS = 50
+
 const form = reactive({
   code: '',
   until: '',
   limit: '',
 })
+
+function onLimit(typed: string): void {
+  form.limit = countDraft(typed, form.limit)
+}
+
+/** What is wrong with a code; '' when it may be sent. */
+function codeProblem(code: string): string {
+  // The server checks the length before it trims: "  a" would pass and be
+  // saved as "A". Counted trimmed here.
+  const length = charCount(code.trim())
+  if (length === 0) return t('masterScreens.masterNewPromocode.validation.enterCode')
+  if (length < CODE_MIN_CHARS) {
+    return t('masterScreens.masterNewPromocode.validation.codeTooShort', { min: CODE_MIN_CHARS })
+  }
+  return ''
+}
 
 // The valid-until date (i18n:masterScreens.masterNewPromocode.fields.validUntil)
 // must be in the future — DatePickerSheet :min = today disables the
@@ -185,7 +211,7 @@ watch(
 watch(
   () => form.code,
   (v) => {
-    if (codeError.value && v.trim()) codeError.value = ''
+    if (codeError.value && codeProblem(v) !== codeError.value) codeError.value = ''
   },
 )
 watch(
@@ -199,11 +225,12 @@ const creating = ref(false)
 
 async function onCreate(): Promise<void> {
   if (creating.value) return
-  if (!form.code.trim()) {
+  const badCode = codeProblem(form.code)
+  if (badCode) {
     await showFieldError(() => {
-      codeError.value = t('masterScreens.masterNewPromocode.validation.enterCode')
+      codeError.value = badCode
     })
-    toast.error(t('masterScreens.masterNewPromocode.validation.enterCode'))
+    toast.error(badCode)
     return
   }
   if (discountError.value) {

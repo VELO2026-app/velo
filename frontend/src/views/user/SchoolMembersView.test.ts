@@ -194,6 +194,13 @@ afterEach(() => {
 })
 
 describe('SchoolMembersView', () => {
+  it('FE-550: the search takes at most 100 characters, the limit of the backend', async () => {
+    mountWith()
+    await flush()
+
+    expect(inputEl()?.maxLength).toBe(100)
+  })
+
   it('defaults to the Мастера tab and loads kind=master without ?kind', async () => {
     vi.mocked(cgApi.getSchoolMembers).mockResolvedValue(page(membersOf('master', ['m1', 'm2'])))
     mountWith()

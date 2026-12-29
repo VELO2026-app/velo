@@ -61,6 +61,7 @@
           :label="t('masterScreens.masterSchoolCreate.fields.name')"
           :placeholder="t('masterScreens.masterSchoolCreate.fields.name')"
           hide-label
+          maxlength="100"
           :error="fieldError"
           @focus="onFieldFocus"
         />
@@ -72,6 +73,7 @@
           :label="t('masterScreens.masterSchoolCreate.fields.description')"
           :placeholder="t('masterScreens.masterSchoolCreate.fields.description')"
           hide-label
+          maxlength="500"
           :rows="3"
           autogrow
         />

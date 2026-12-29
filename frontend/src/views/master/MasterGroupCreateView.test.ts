@@ -42,6 +42,11 @@ async function flush(): Promise<void> {
 function nameInput(): HTMLInputElement | null {
   return host?.querySelector<HTMLInputElement>('input') ?? null
 }
+function typeInto(el: HTMLInputElement | HTMLTextAreaElement | null | undefined, value: string) {
+  if (!el) throw new Error('the field is not on screen')
+  el.value = value
+  el.dispatchEvent(new Event('input'))
+}
 function submitBtn(): HTMLElement | undefined {
   return Array.from(host?.querySelectorAll('button') ?? []).find((b) =>
     b.textContent?.includes('Создать группу'),
@@ -124,8 +129,7 @@ describe('MasterGroupCreateView', () => {
     })
     mount()
 
-    nameInput()!.value = '  VIP  '
-    nameInput()!.dispatchEvent(new Event('input'))
+    typeInto(nameInput(), '  VIP  ')
     submitBtn()?.click()
     await flush()
 
@@ -143,11 +147,9 @@ describe('MasterGroupCreateView', () => {
     })
     mount()
 
-    nameInput()!.value = 'VIP'
-    nameInput()!.dispatchEvent(new Event('input'))
+    typeInto(nameInput(), 'VIP')
     const descField = host?.querySelector<HTMLTextAreaElement>('textarea')
-    descField!.value = '  Для продвинутых  '
-    descField!.dispatchEvent(new Event('input'))
+    typeInto(descField, '  Для продвинутых  ')
     submitBtn()?.click()
     await flush()
 
@@ -164,8 +166,7 @@ describe('MasterGroupCreateView', () => {
     )
     mount()
 
-    nameInput()!.value = 'VIP'
-    nameInput()!.dispatchEvent(new Event('input'))
+    typeInto(nameInput(), 'VIP')
     submitBtn()?.click()
     await flush()
 
@@ -174,5 +175,12 @@ describe('MasterGroupCreateView', () => {
     )
     expect(host?.querySelector('.v-input__error')?.textContent).toContain('Конфликт')
     expect(push).not.toHaveBeenCalled()
+  })
+
+  it('FE-550: holds the name to 100 characters and the description to 500', () => {
+    mount()
+
+    expect(nameInput()?.maxLength).toBe(100)
+    expect(host?.querySelector<HTMLTextAreaElement>('textarea')?.maxLength).toBe(500)
   })
 })

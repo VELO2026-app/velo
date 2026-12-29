@@ -31,6 +31,7 @@
 
     <VInput
       v-model="form.title"
+      :maxlength="PRACTICE_TITLE_MAX_CHARS"
       :placeholder="t('masterScreens.createPractice.titlePlaceholder')"
       :error="errors.title"
     />
@@ -198,14 +199,13 @@
           <!-- After N repeats: manual count input (#11). -->
           <input
             v-else-if="form.recurrence_end === 'after_count'"
-            v-model.number="form.recurrence_count"
-            type="number"
+            :value="form.recurrence_count ?? ''"
+            type="text"
             v-bind="inputKindAttrs('numeric')"
-            min="1"
-            :max="appSettings.practice_series_max_occurrences"
             class="create-practice__end-control create-practice__count-input"
             :placeholder="t('masterScreens.createPractice.fields.repeatCount')"
             :aria-label="t('masterScreens.createPractice.fields.repeatCount')"
+            @input="onRepeatCount"
             @focus="onFieldFocus"
           />
         </VCard>
@@ -227,10 +227,12 @@
 
     <div>
       <VInput
-        v-model="form.max_participants_raw"
-        type="number"
+        :model-value="form.max_participants_raw"
+        kind="numeric"
+        data-testid="practice-places"
         :placeholder="t('masterScreens.createPractice.fields.maxParticipants')"
         :error="errors.max_participants"
+        @update:model-value="onPlaces"
       />
     </div>
   </div>
@@ -297,6 +299,7 @@
         v-model="form.description"
         :placeholder="aboutPlaceholder ?? t('masterScreens.createPractice.fields.about')"
         :rows="4"
+        :error="errors.description"
         autogrow
       />
     </div>
@@ -308,6 +311,7 @@
         v-model="form.contraindications"
         :placeholder="t('masterScreens.createPractice.fields.contraindications')"
         :rows="1"
+        :error="errors.contraindications"
         autogrow
       />
     </div>
@@ -317,6 +321,7 @@
         v-model="form.what_to_prepare"
         :placeholder="t('masterScreens.createPractice.fields.whatToBring')"
         :rows="1"
+        :error="errors.what_to_prepare"
         autogrow
       />
     </div>
@@ -343,6 +348,8 @@ import PracticeServiceKindField from '@/components/shared/PracticeServiceKindFie
 import PracticeTaxonomyFields from '@/components/shared/PracticeTaxonomyFields.vue'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 import type { PracticeCreateFields } from '@/composables/usePracticeCreateFields'
+import { PRACTICE_TITLE_MAX_CHARS } from '@/composables/usePracticeForm'
+import { countDraft } from '@/utils/inputRules'
 
 const props = defineProps<{
   /** The model (usePracticeCreateFields). Read once: the screen keeps it. */
@@ -357,7 +364,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{ retryPickers: [] }>()
 
-const { form, errors, paidOffered, durationChoices, appSettings } = props.fields
+const { form, errors, paidOffered, durationChoices } = props.fields
 const {
   directionOptions,
   styleOptions,
@@ -380,6 +387,18 @@ const {
 // Lift the focused field above the soft keyboard once it settles (shared M5
 // composable — replaces the bespoke 300ms scrollFieldIntoView, K3).
 const { onFieldFocus } = useKeyboardFieldScroll()
+
+function onPlaces(typed: string): void {
+  form.max_participants_raw = countDraft(typed, form.max_participants_raw)
+}
+
+// A native input, not VInput: what the model refuses is put back by hand.
+function onRepeatCount(event: Event): void {
+  const el = event.target as HTMLInputElement
+  const next = countDraft(el.value, String(form.recurrence_count ?? ''))
+  form.recurrence_count = next === '' ? null : Number(next)
+  el.value = next
+}
 
 // -- Recurrence period options. The on/off toggle drives
 // practice_type (series/live); when on, period/days/end build a RecurrenceSpec

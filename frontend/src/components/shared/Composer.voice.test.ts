@@ -164,7 +164,7 @@ describe('Composer -- mic visibility (empty-field-only, kill-switch)', () => {
   it('renders on an empty field only when voiceInput is on; a lone space unmounts it, clear brings it back', async () => {
     await mount()
     expect(mic()).not.toBeNull()
-    expect(mic()!.getAttribute('aria-label')).toBe('Голосовой ввод')
+    expect(mic()?.getAttribute('aria-label')).toBe('Голосовой ввод')
 
     typeText('привет')
     await flush()
@@ -193,7 +193,7 @@ describe('Composer -- the recording phase', () => {
       voice.state.value = 'recording'
     })
     await mount()
-    mic()!.click()
+    mic()?.click()
     await flush()
 
     expect(voice.start).toHaveBeenCalledTimes(1)
@@ -213,7 +213,7 @@ describe('Composer -- the recording phase', () => {
     await flush()
     expect(composingEvents).toContain(true)
 
-    mic()!.click()
+    mic()?.click()
     await flush()
     expect(composingEvents.at(-1)).toBe(false)
     // The keyboard must not rise over the recording panel.
@@ -227,7 +227,7 @@ describe('Composer -- the recording phase', () => {
       voice.state.value = 'requesting'
     })
     await mount()
-    mic()!.click()
+    mic()?.click()
     await flush()
 
     expect(panel()).toBeNull()
@@ -256,7 +256,7 @@ describe('Composer -- the recording phase', () => {
     beginRecording(7)
     await mount()
     await flush()
-    expect(panel()!.querySelector('[data-testid="voice-elapsed"]')!.textContent).toBe('0:07')
+    expect(panel()?.querySelector('[data-testid="voice-elapsed"]')?.textContent).toBe('0:07')
     voice.state.value = 'idle'
   })
 })
@@ -291,6 +291,36 @@ describe('Composer -- stop, too-short, cancel', () => {
 })
 
 describe('Composer -- the transcript lands in the field', () => {
+  it('FE-550: a transcript longer than the field takes is not sent and not cut', async () => {
+    // The word is the brand packages'; a stand-in that shows the two numbers.
+    const { default: i18n } = await import('@/locales')
+    i18n.global.mergeLocaleMessage('ru', { common: { fieldTooLong: '{have}/{max}' } })
+    const send = vi.fn(async () => ({ ok: true }))
+    stop.mockImplementation(async () => {
+      voiceState.value = 'idle'
+      return { wav: new Blob(['w']), peak: 0.5 }
+    })
+    transcribeAudio.mockResolvedValue({ ok: true, text: 'очень длинный текст' })
+    beginRecording(5)
+    await mount({ voiceInput: true, maxLength: 10, send })
+    panelBtn('voice-stop').click()
+    await flush()
+
+    host?.querySelector<HTMLButtonElement>('.composer__slot button')?.click()
+    await flush()
+
+    expect(toast.error).toHaveBeenCalledWith('19/10')
+    expect(send).not.toHaveBeenCalled()
+    expect(textareaEl().value).toBe('очень длинный текст')
+
+    typeText('короткий')
+    await flush()
+    host?.querySelector<HTMLButtonElement>('.composer__slot button')?.click()
+    await flush()
+
+    expect(send).toHaveBeenCalledWith('короткий')
+  })
+
   it('stop ≥1s: the wav goes to transcribeAudio, the text lands like typed input (send disc back, draft saved)', async () => {
     const take = { wav: new Blob(['wav-bytes']), peak: 0.5 }
     voice.stop.mockImplementation(async () => {
@@ -331,7 +361,7 @@ describe('Composer -- the transcript lands in the field', () => {
 
     // No one-line ellipsized readout over the dictated text.
     expect(textareaEl().style.display).not.toBe('none')
-    expect(host!.querySelector('.composer__preview')).toBeNull()
+    expect(host?.querySelector('.composer__preview')).toBeNull()
     expect(textareaEl().value).toBe('диктованный текст')
 
     // The user's next real blur brings the collapsed draft preview back
@@ -341,7 +371,7 @@ describe('Composer -- the transcript lands in the field', () => {
     await flush()
     textareaEl().blur()
     await flush()
-    expect(host!.querySelector('.composer__preview')).not.toBeNull()
+    expect(host?.querySelector('.composer__preview')).toBeTruthy()
   })
 
   it('a SILENT take (stop without speaking) never reaches transcription and leaves the field untouched', async () => {
@@ -406,7 +436,7 @@ describe('Composer -- honest failures', () => {
       voice.errorReason.value = 'permission'
     })
     await mount()
-    mic()!.click()
+    mic()?.click()
     await flush()
 
     expect(toast.error).toHaveBeenCalledWith('Доступ к микрофону запрещён')
@@ -421,7 +451,7 @@ describe('Composer -- honest failures', () => {
       voice.errorReason.value = 'unsupported'
     })
     await mount()
-    mic()!.click()
+    mic()?.click()
     await flush()
 
     expect(toast.error).toHaveBeenCalledWith('Микрофон недоступен на этом устройстве')
@@ -504,7 +534,7 @@ describe('Composer -- the processing freeze', () => {
 
     // Pending transcription: busy panel, disabled controls, no send slot.
     expect(panel()).not.toBeNull()
-    expect(panel()!.querySelector('[data-testid="voice-busy"]')).not.toBeNull()
+    expect(panel()?.querySelector('[data-testid="voice-busy"]')).toBeTruthy()
     expect(panelBtn('voice-cancel').disabled).toBe(true)
     expect(panelBtn('voice-stop').disabled).toBe(true)
     expect(sendSlot()).toBeNull()
@@ -512,7 +542,7 @@ describe('Composer -- the processing freeze', () => {
     // A tap on the field must not raise the keyboard over the frozen row
     // (the focusField guard). The hidden textarea itself is not tappable in
     // a real browser, so the tap is simulated on the field container.
-    host!.querySelector<HTMLElement>('.composer__field')!.click()
+    host?.querySelector<HTMLElement>('.composer__field')?.click()
     await flush()
     expect(composingEvents).not.toContain(true)
 

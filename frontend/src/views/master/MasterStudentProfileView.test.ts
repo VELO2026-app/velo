@@ -1344,6 +1344,18 @@ describe('MasterStudentProfileView', () => {
       )
     })
 
+    it('FE-550: a tag takes at most 100 characters', async () => {
+      mount()
+      await flush()
+
+      menuTrigger()?.click()
+      await flush()
+      menuItems()[0]?.click()
+      await flush()
+
+      expect(sheetOverlay()?.querySelector<HTMLInputElement>('input')?.maxLength).toBe(100)
+    })
+
     it('"Добавить тег" opens AddTagSheet; saving calls setStudentTag against THIS profile\'s student', async () => {
       vi.mocked(groupsApi.setStudentTag).mockResolvedValue({ student_user_id: 's1', tag: 'VIP' })
       mount()

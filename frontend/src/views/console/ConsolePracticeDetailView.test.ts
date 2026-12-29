@@ -15,6 +15,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
+import i18n from '@/locales'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { createRouter, createWebHistory, type Router } from 'vue-router'
@@ -2360,5 +2361,28 @@ describe('ConsolePracticeDetailView: edit, cancel, delete (FE-492)', () => {
 
     expect(form()?.querySelector('.practice-payment')).toBeNull()
     expect(financeApi.getFinancePrices).not.toHaveBeenCalled()
+  })
+
+  // FE-550: the shared rules limit the long texts, so the refusal must be seen here.
+  it('says at a long text that it is over the limit and sends nothing; a stored long one does not block', async () => {
+    i18n.global.mergeLocaleMessage('ru', { common: { fieldTooLong: '{have}/{max}' } })
+    upcoming()
+    serveRecord(recordOf({ description: 'a'.repeat(6000) }))
+    await mount()
+    await openEdit()
+
+    await type('Противопоказания', 'a'.repeat(5001))
+    await type('Что подготовить', 'a'.repeat(5002))
+    await save()
+
+    const shown = Array.from(form()?.querySelectorAll('.v-field-error--open') ?? [], (el) =>
+      el.textContent?.trim(),
+    )
+    expect(shown).toEqual(['5001/5000', '5002/5000'])
+    expect(actsApi.editPracticeForMaster).not.toHaveBeenCalled()
+
+    await type('Описание', 'a'.repeat(6001))
+    await save()
+    expect(form()?.textContent).toContain('6001/5000')
   })
 })
