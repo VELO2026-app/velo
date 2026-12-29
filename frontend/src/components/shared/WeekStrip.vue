@@ -4,7 +4,8 @@
   Horizontal week selector for the Calendar screen:
     - 5 visible day pills (weekday label + day number + dot marker) and a
       STATIONARY month chip as the 6th column -- day pills scroll UNDER it
-      (the month(s) of the visible span: "Aug" or "Aug-Sep")
+      (the month(s) of the visible span: "Aug" or "Aug-Sep"). The chip is a
+      button (FE-402, DSGN-64): it asks the parent for the month sheet
     - Selected day filled with the primary color
     - [owner pass] No prev/next arrows anymore -- the drag IS the navigation
     - [slider pass] THE STRIP IS A DRAG CAROUSEL: pointer down on the days
@@ -12,8 +13,9 @@
       commits the shift, release short of it springs back. Day taps still
       select; a tap that was part of a drag is swallowed.
 
-  Dumb component: the parent (CalendarView via useCalendarStore) owns the
-  week data and selection. This just renders and emits.
+  Dumb component: the parent (CalendarView via useCalendarStore,
+  MasterPracticesView via useDayStrip) owns the week data, the selection and
+  the month sheet. This just renders and emits.
 
   Slider mechanics (day ribbon):
     - Pointer Events (iOS 13+), touch-action: pan-y -- the horizontal axis
@@ -39,6 +41,7 @@
       :max-back-days="store.maxBackDays"
       @select-day="store.selectDay"
       @shift-days="store.shiftDays"
+      @open-month="openMonth"
     />
 -->
 
@@ -82,14 +85,27 @@
            and the day pills share the same top padding, so the rows line up);
            the month(s) of the five visible days are centred below it -- one
            line, or TWO stacked lines while the window straddles a month
-           border. pointer-events none: taps/drags pass through to the ribbon
-           below, so the whole strip stays one gesture surface. -->
-      <div class="week-strip__month-chip" aria-hidden="true">
+           border, the month of the selected day in full colour. A tap opens
+           the month sheet (FE-402); a drag that starts on it still moves the
+           ribbon (the press bubbles to the viewport). -->
+      <button
+        type="button"
+        class="week-strip__month-chip"
+        aria-haspopup="dialog"
+        :aria-label="chipLabel"
+        @click="onMonthClick"
+      >
         <IconCalendar :size="14" />
-        <div class="week-strip__month-chip-months">
-          <span v-for="m in monthList" :key="m">{{ m }}</span>
-        </div>
-      </div>
+        <span class="week-strip__month-chip-months">
+          <span
+            v-for="m in monthList"
+            :key="m.key"
+            :class="{ 'week-strip__month--adjacent': m.adjacent }"
+            >{{ m.name }}</span
+          >
+        </span>
+        <IconChevronRight class="week-strip__month-chip-chevron" :size="12" />
+      </button>
     </div>
   </div>
 </template>
@@ -98,7 +114,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getLocale, t } from '@/locales'
 import { weekdayAbbrUpper } from '@/utils/displayHelpers'
-import { IconCalendar } from '@/components/icons'
+import { IconCalendar, IconChevronRight } from '@/components/icons'
 
 // tz-i18n 2.2b: weekday abbreviations come from display.weekdayAbbr (the
 // array stays indexed by Date.getDay, 0=Sun..6=Sat); the stationary chip's
@@ -122,6 +138,8 @@ const emit = defineEmits<{
   'select-day': [dateKey: string]
   /** [ribbon] Day-granular commit from the drag (whole days, already clamped). */
   'shift-days': [delta: number]
+  /** The month button was tapped (FE-402). */
+  'open-month': []
 }>()
 
 // Short weekday label of a Date.getDay() value (0=Sun..6=Sat); the labels are
@@ -195,9 +213,10 @@ const trackTransform = computed(
  * day the leftmost visible column shows is round(-offset / stride) -- so the
  * label follows the drag and flips exactly when the visible span crosses a
  * month border. Equal months collapse to ONE line; a straddling span stacks
- * TWO lines (Aug over Sep) -- never a dashed "Aug-Sep".
+ * TWO lines (Aug over Sep) -- never a dashed "Aug-Sep". Of two, the one that
+ * does not hold the selected day is marked adjacent (DSGN-64).
  */
-const monthList = computed<string[]>(() => {
+const monthList = computed<{ key: string; name: string; adjacent: boolean }[]>(() => {
   const base = props.days[0]
   if (!base) return []
   const left = Math.round(-offset.value / stridePx.value)
@@ -205,10 +224,21 @@ const monthList = computed<string[]>(() => {
   a.setDate(a.getDate() + left)
   const b = new Date(a)
   b.setDate(a.getDate() + 4)
-  const ma = monthAbbr(a.getMonth())
-  const mb = monthAbbr(b.getMonth())
-  return ma === mb ? [ma] : [ma, mb]
+  const shown = a.getMonth() === b.getMonth() ? [a] : [a, b]
+  const months = shown.map((d) => ({ key: props.localDateKey(d).slice(0, 7), date: d }))
+  const selected = props.selectedDate.slice(0, 7)
+  const holdsSelected = months.some((m) => m.key === selected)
+  return months.map((m) => ({
+    key: m.key,
+    name: monthAbbr(m.date.getMonth()),
+    adjacent: holdsSelected && m.key !== selected,
+  }))
 })
+
+/** The button's name: the months it shows, then what it does. */
+const chipLabel = computed(
+  () => `${monthList.value.map((m) => m.name).join(', ')}. ${t('ui.pickerChooseDate')}`,
+)
 
 // -- [slider pass] Day-ribbon drag carousel -----------------------------------
 //
@@ -429,6 +459,12 @@ async function commitDays(k: number): Promise<void> {
   busy = false
 }
 
+/** The month button, unless the tap was really a drag release. */
+function onMonthClick(): void {
+  if (suppressClick) return
+  emit('open-month')
+}
+
 /** A day tap selects; a tap that was really a drag release is swallowed. */
 function onDayClick(dateKey: string): void {
   if (suppressClick) return
@@ -545,8 +581,8 @@ function onDayClick(dateKey: string): void {
 /* [owner pass] The STATIONARY month chip: the 6th column, pinned to the
    viewport's right edge. Opaque (day pills must vanish beneath it, not show
    through), pill-shaped to read as one of the six, floating a hair above
-   the track (z + soft shadow). Pointer-transparent: the ribbon below stays
-   the one gesture surface. */
+   the track (z). A button since FE-402: it takes the tap, and a press on it
+   still starts a drag (the event bubbles to the viewport). */
 .week-strip__month-chip {
   position: absolute;
   top: 0;
@@ -560,7 +596,7 @@ function onDayClick(dateKey: string): void {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: var(--space-3) 0;
+  padding: var(--space-3) 0 var(--space-1);
   box-sizing: border-box;
   border: 1px solid var(--velo-glass-border);
   /* [owner pass] Left corners follow the day pills; the RIGHT corners are
@@ -570,12 +606,24 @@ function onDayClick(dateKey: string): void {
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
   background: var(--velo-bg-card-solid);
+  color: var(--velo-text-primary);
   z-index: 1;
-  pointer-events: none;
+  cursor: pointer;
 }
 
-.week-strip__month-chip svg {
+/* The viewport clips what leaves it: the focus ring is drawn inside. */
+.week-strip__month-chip:focus-visible {
+  outline: 2px solid var(--velo-primary);
+  outline-offset: -4px;
+}
+
+.week-strip__month-chip > svg:first-child {
   color: var(--velo-text-secondary);
+}
+
+.week-strip__month-chip-chevron {
+  flex-shrink: 0;
+  transform: rotate(90deg);
 }
 
 /* One month = one centred line; a month border = TWO stacked lines (Aug
@@ -593,10 +641,14 @@ function onDayClick(dateKey: string): void {
 
 .week-strip__month-chip-months span {
   font-family: var(--font-body);
-  font-size: var(--velo-fs-16);
+  font-size: var(--velo-fs-10);
   color: var(--velo-text-primary);
   letter-spacing: 0.02em;
-  line-height: 1.1;
+  line-height: 1.2;
   white-space: nowrap;
+}
+
+.week-strip__month-chip-months span.week-strip__month--adjacent {
+  color: var(--velo-text-secondary);
 }
 </style>

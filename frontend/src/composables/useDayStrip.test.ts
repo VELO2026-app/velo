@@ -144,4 +144,14 @@ describe('useDayStrip', () => {
 
     expect(s.selectedDate.value).toBe('2026-07-24')
   })
+
+  it('a day picked outside the strip is selected, in the middle of the pills', () => {
+    const { strip: s } = strip()
+
+    s.showDay('2026-08-05')
+
+    expect(s.selectedDate.value).toBe('2026-08-05')
+    expect(keysOf(s.days.value)[0]).toBe('2026-08-03')
+    expect(s.maxBackDays.value).toBe(14)
+  })
 })

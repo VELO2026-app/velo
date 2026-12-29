@@ -30,3 +30,14 @@ export function daysBetweenKeys(from: string, to: string): number {
 export function clampToToday(key: string, todayKey: string): string {
   return key < todayKey ? todayKey : key
 }
+
+/** Day pills a WeekStrip shows besides its month button (six columns in all). */
+export const STRIP_VISIBLE_DAYS = 5
+
+/**
+ * The first pill of a strip brought to `key`: the day sits in the middle of the
+ * five pills, or nearer the left edge when that would start the strip in the past.
+ */
+export function stripAnchorFor(key: string, todayKey: string): string {
+  return clampToToday(shiftDayKey(key, -Math.floor(STRIP_VISIBLE_DAYS / 2)), todayKey)
+}

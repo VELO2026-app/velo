@@ -8,7 +8,7 @@
 // =============================================================================
 
 import { describe, it, expect } from 'vitest'
-import { clampToToday, daysBetweenKeys, isDayKey, shiftDayKey } from './dayKeys'
+import { clampToToday, daysBetweenKeys, isDayKey, shiftDayKey, stripAnchorFor } from './dayKeys'
 
 describe('isDayKey', () => {
   it.each(['2026-07-20', '2026-02-28', '2028-02-29'])('accepts %s', (key) => {
@@ -58,5 +58,16 @@ describe('clampToToday', () => {
     expect(clampToToday('2026-07-19', '2026-07-20')).toBe('2026-07-20')
     expect(clampToToday('2026-07-20', '2026-07-20')).toBe('2026-07-20')
     expect(clampToToday('2026-07-21', '2026-07-20')).toBe('2026-07-21')
+  })
+})
+
+describe('stripAnchorFor', () => {
+  it('puts the day in the middle of the five pills', () => {
+    expect(stripAnchorFor('2027-01-01', '2026-12-20')).toBe('2026-12-30')
+  })
+
+  it('never starts the strip in the past', () => {
+    expect(stripAnchorFor('2026-12-21', '2026-12-20')).toBe('2026-12-20')
+    expect(stripAnchorFor('2026-12-20', '2026-12-20')).toBe('2026-12-20')
   })
 })
