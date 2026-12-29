@@ -8,6 +8,7 @@
  */
 import type { Page } from '@playwright/test'
 import { expect, test } from './support/test'
+import type { CrashAllowance } from './support/allowance'
 import { mockApi } from './support/api'
 import { makePractice, makeUser, mockSignedIn, seedSession } from './support/fixtures'
 import { fakeMeetLibrary, type FakePerson, type MeetScript } from './support/meet-library'
@@ -200,6 +201,82 @@ test('the call page tells PostHog nothing: the mark is on while it is open', asy
   await page.getByTestId('meet-call').getByRole('button').first().click()
   await expect(page.getByTestId('meet-call')).toHaveCount(0)
   await expect(page.locator('html')).not.toHaveClass(/velo-call/)
+})
+
+/** The end of the host's time rings, and a CI runner has no sound card. */
+const NO_SOUND_CARD: CrashAllowance = {
+  reason: 'the machine of the run may have no audio device',
+  browsers: ['chromium'],
+  console: [/The AudioContext encountered an error from the audio device/],
+}
+
+/** The host's timer runs out, and the clock stops there. */
+async function letTimeRunOut(page: Page): Promise<void> {
+  await page.getByTestId('meet-timer').click()
+  await page.getByTestId('meet-timer-start').click()
+  // The sheet has to be gone first: a stopped clock would leave it half closed.
+  await expect(page.getByTestId('meet-timer-sheet')).toHaveCount(0)
+  // Past the end and stopped there: the words keep their five seconds however
+  // slow the run is.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5 * 60_000 + 1000))
+}
+
+test("the host's time is out: the words take the middle of the screen, a press goes through", async ({
+  page,
+  crashes,
+}) => {
+  crashes.allow(NO_SOUND_CARD)
+  await page.clock.install()
+  await openCall(page, { people: [ANNA, IGOR] }, 'host')
+  await enter(page)
+  await expect(phase(page, 'inCall')).toBeVisible()
+  await letTimeRunOut(page)
+
+  const words = page.getByTestId('meet-timer-done').locator('> div')
+  await expect(words).toBeVisible()
+  const box = await words.boundingBox()
+  const view = page.viewportSize()
+  if (!box || !view) throw new Error('nothing on screen to measure')
+  expect(Math.abs(box.x + box.width / 2 - view.width / 2)).toBeLessThan(1)
+  expect(Math.abs(box.y + box.height / 2 - view.height / 2)).toBeLessThan(1)
+
+  // A tile lies under the dimmed screen and still takes the press.
+  await page.locator('[data-shape="grid"] button').first().click()
+  await expect(page.getByTestId('meet-main')).toBeVisible()
+  // The press did not wait for the words to go.
+  await expect(page.getByTestId('meet-timer-done')).toHaveCount(1)
+})
+
+test("the host's time is out: the counter and the controls alone stand above the screen", async ({
+  page,
+  crashes,
+}) => {
+  crashes.allow(NO_SOUND_CARD)
+  await page.clock.install()
+  // Two in the call: the own picture floats over the stage.
+  await openCall(page, { people: [ANNA] }, 'host')
+  await enter(page)
+  await expect(phase(page, 'inCall')).toBeVisible()
+  await expect(page.locator('.meet-pip')).toBeVisible()
+  await letTimeRunOut(page)
+
+  // The layer takes no press, so it is made to for the length of the look.
+  const painted = await page.getByTestId('meet-timer-done').evaluate((layer: HTMLElement) => {
+    layer.style.pointerEvents = 'auto'
+    const sharp = new Set<string>()
+    const leaks = new Set<string>()
+    for (let x = 4; x < window.innerWidth; x += 8) {
+      for (let y = 4; y < window.innerHeight; y += 8) {
+        const hit = document.elementFromPoint(x, y)
+        if (!hit || layer.contains(hit)) continue
+        const raised = hit.closest('.meet-timer, .meet__lines, .meet__footer')
+        if (raised) sharp.add(raised.classList[0] ?? '')
+        else leaks.add(hit.outerHTML.slice(0, 80))
+      }
+    }
+    return { sharp: [...sharp].sort(), leaks: [...leaks] }
+  })
+  expect(painted).toEqual({ sharp: ['meet-timer', 'meet__footer'], leaks: [] })
 })
 
 // -- The session goes on at the next service (FE-505, BE-422) --
