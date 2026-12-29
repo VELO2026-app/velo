@@ -1266,6 +1266,9 @@ describe('MasterStudentProfileView', () => {
       await nextTick()
       const textarea = sheetOverlay()?.querySelector<HTMLTextAreaElement>('textarea')
       typeInto(textarea, 'x'.repeat(2000))
+      await nextTick()
+      // FE-550: said under the field before any tap.
+      expect(sheetOverlay()?.textContent).toContain('сократите комментарий')
       sheetButtonWith('Отправить')?.click()
       await flush()
 

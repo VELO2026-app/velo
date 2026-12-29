@@ -54,6 +54,14 @@ function quote(overrides: Record<string, unknown> = {}): Record<string, unknown>
   }
 }
 
+// The promo field is behind a constant that is off (utils/promoFlag.ts).
+const promo = vi.hoisted(() => ({ on: false }))
+vi.mock('@/utils/promoFlag', () => ({
+  get PROMO_ENABLED() {
+    return promo.on
+  },
+}))
+
 vi.mock('@/api/oneOnOne', () => ({
   createOneOnOneRequest: harness.createRequest,
 }))
@@ -238,6 +246,17 @@ describe('BookingPopup · feature gates (tz-whitelabel §4)', () => {
     mountPopup(practice({ is_free: false, price_cents: 5000 }))
     await flush()
     expect(document.body.textContent).toContain('Пополнить баланс')
+  })
+
+  it('the promo code takes the 50 characters the backend takes (FE-550)', async () => {
+    promo.on = true
+    onTestFinished(() => {
+      promo.on = false
+    })
+    mountPopup(practice({ is_free: false, price_cents: 5000 }))
+    await flush()
+
+    expect(document.querySelector('.popup__promo-input')?.getAttribute('maxlength')).toBe('50')
   })
 
   it('the topup CTA sends the shortfall to the top-up screen (FE-379)', async () => {

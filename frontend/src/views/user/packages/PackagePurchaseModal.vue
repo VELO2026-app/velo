@@ -136,6 +136,7 @@ import { t } from '@/locales'
 import { useAuthStore } from '@/stores/auth'
 import { useBalanceStore } from '@/stores/balance'
 import { formatMoney } from '@/utils/format'
+import { digitsOnly } from '@/utils/inputRules'
 import {
   readPending,
   writePending,
@@ -207,7 +208,7 @@ function step(by: -1 | 1): void {
 }
 
 function onType(value: string): void {
-  draft.value = value.replace(/\D/g, '').slice(0, 4)
+  draft.value = digitsOnly(value, 4)
   clearProblem()
 }
 

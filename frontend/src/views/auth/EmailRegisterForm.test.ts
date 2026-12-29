@@ -142,6 +142,34 @@ describe('EmailRegisterForm -- the details', () => {
     expect(document.activeElement).toBe(nameField(w).element)
   })
 
+  it('a value that is not an address keeps the person on the details (FE-550)', async () => {
+    const w = mountForm()
+    await nameField(w).setValue('Анна')
+    await addressField(w).setValue('anna@example')
+    await passwordField(w).setValue(PASSWORD)
+
+    await w.find('form').trigger('submit')
+    await flushPromises()
+
+    // First: the details are still on screen (the documents step has no address field).
+    expect(w.find('input[type="email"]').exists()).toBe(true)
+    expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+    expect(api.post).not.toHaveBeenCalled()
+  })
+
+  it('says it once the address is left, and a submit puts the focus back there (FE-550)', async () => {
+    const w = mountForm()
+    await fillDetails(w)
+    await addressField(w).setValue('anna')
+
+    await addressField(w).trigger('blur')
+    expect(fieldError(w, addressField(w))).toBe('Это не похоже на адрес почты.')
+
+    ;(nameField(w).element as HTMLInputElement).focus()
+    await w.find('form').trigger('submit')
+    expect(document.activeElement).toBe(addressField(w).element)
+  })
+
   it('the address field takes the 254 characters the backend takes, the name 100', () => {
     const w = mountForm()
     expect(addressField(w).attributes('maxlength')).toBe('254')

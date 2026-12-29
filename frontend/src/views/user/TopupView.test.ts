@@ -517,6 +517,42 @@ describe('TopupView', () => {
       expect(submitBtn()?.disabled).toBe(true)
       expect(customInput()?.value).toBe('')
     })
+
+    it('reads a typed comma as the decimal point and keeps an "e" out (FE-550)', async () => {
+      await mountForm()
+      toggleCustom()
+      await flush()
+      typeCustom('15,99')
+      await flush()
+      typeCustom('1e3')
+      await flush()
+
+      expect(customInput()?.value).toBe('15,99')
+      expect(customInput()?.getAttribute('inputmode')).toBe('decimal')
+      await pressTopup()
+      expect(issue).toHaveBeenCalledWith(1599, expect.any(String))
+    })
+
+    // Limits wide enough that "1,00", the amount a cut draft would hold, is payable.
+    it.each(['1,000.50', '1,000', '10.555'])(
+      '%j typed key by key stays as typed, says so and is not sent (FE-550)',
+      async (typed) => {
+        getOptions.mockResolvedValue(options({ min_cents: 100, max_cents: 10_000_000 }))
+        await mountForm()
+        toggleCustom()
+        await flush()
+        for (const key of typed) {
+          typeCustom(`${customInput()?.value ?? ''}${key}`)
+          await flush()
+        }
+
+        expect(customInput()?.value).toBe(typed)
+        expect(text()).toContain('Проверьте введённые данные')
+        expect(submitBtn()?.disabled).toBe(true)
+        await pressTopup()
+        expect(issue).not.toHaveBeenCalled()
+      },
+    )
   })
 
   describe('a shortfall from a booking (?amount_cents=)', () => {
