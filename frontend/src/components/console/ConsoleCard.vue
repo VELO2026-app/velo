@@ -62,8 +62,13 @@ withDefaults(
 }
 
 .console-card :deep(.v-input__field:not(:focus)) {
-  border-color: var(--velo-border-light);
   font-size: var(--velo-fs-16);
+}
+
+/* The light rim is for a field with no error: an errored one keeps the kit's red rim after it
+   loses focus (FE-556). */
+.console-card :deep(.v-input:not(.v-input--error) .v-input__field:not(:focus)) {
+  border-color: var(--velo-border-light);
 }
 
 .console-card__head {

@@ -122,6 +122,18 @@ describe('the rim of a field on a white surface (FE-344)', () => {
     )
   })
 
+  // The console gives its inputs a light rim: an errored one keeps the kit's red rim (FE-556).
+  it('the light rim of a console field leaves out an errored one', () => {
+    const card = screen('components/console/ConsoleCard.vue')
+    expect(
+      cssRule(
+        card,
+        '.console-card :deep(.v-input:not(.v-input--error) .v-input__field:not(:focus))',
+      ),
+    ).toMatch(/border-color:\s*var\(--velo-border-light\)/)
+    expect(cssRule(card, '.console-card :deep(.v-input__field:not(:focus))')).not.toMatch(/border/)
+  })
+
   // The sign-in's card exists from 744 px only (FE-427): below it the fields sit on the page.
   it('the sign-in card hands it over only where there is a card', () => {
     const css = stripCssComments(screen('views/auth/WebStubView.vue'))

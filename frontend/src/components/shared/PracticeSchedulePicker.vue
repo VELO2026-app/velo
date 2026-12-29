@@ -23,7 +23,7 @@
     <label v-if="label" class="practice-schedule-picker__label">{{ label }}</label>
     <button
       type="button"
-      class="practice-schedule-picker__trigger"
+      class="practice-schedule-picker__trigger velo-field-trigger"
       :class="{
         'practice-schedule-picker__trigger--empty': !modelValue,
         'practice-schedule-picker__trigger--error': !!error,
@@ -31,7 +31,7 @@
       }"
       :aria-invalid="!!error || undefined"
       :aria-describedby="error && errorId ? errorId : undefined"
-      @click="open = true"
+      @click="onPress"
     >
       {{ modelValue ? display : placeholder }}
     </button>
@@ -62,6 +62,7 @@ import { VFieldError } from '@/components/ui'
 import DatePickerSheet from '@/components/shared/DatePickerSheet.vue'
 import TimePickerSheet from '@/components/shared/TimePickerSheet.vue'
 import { formatShortDate, todayLocalISO } from '@/utils/format'
+import { focusPressedTrigger } from '@/utils/focusPressedTrigger'
 
 const props = defineProps<{
   /** ISO 'YYYY-MM-DD' for a date, 'HH:mm' for a time; '' = not chosen. */
@@ -85,6 +86,11 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 
 const open = ref(false)
+
+function onPress(event: MouseEvent): void {
+  focusPressedTrigger(event)
+  open.value = true
+}
 
 // A friendly date, e.g. "25 Jan 2026" in the ru short form; times show as typed.
 const display = computed((): string =>
@@ -125,9 +131,5 @@ const display = computed((): string =>
 
 .practice-schedule-picker__trigger--outlined {
   border-color: var(--velo-border);
-}
-
-.practice-schedule-picker__trigger--error {
-  border-color: var(--velo-error);
 }
 </style>

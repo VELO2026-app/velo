@@ -194,6 +194,8 @@
             :min="form.date"
             :placeholder="t('masterScreens.createPractice.pickers.endDate')"
             :title="t('masterScreens.createPractice.fields.endDate')"
+            :error="errors.recurrence_end_date"
+            error-id="err-end-date"
           />
 
           <!-- After N repeats: manual count input (#11). -->
@@ -205,14 +207,15 @@
             class="create-practice__end-control create-practice__count-input"
             :placeholder="t('masterScreens.createPractice.fields.repeatCount')"
             :aria-label="t('masterScreens.createPractice.fields.repeatCount')"
+            :aria-invalid="!!errors.recurrence_count || undefined"
+            :aria-describedby="errors.recurrence_count ? 'err-count' : undefined"
             @input="onRepeatCount"
             @focus="onFieldFocus"
           />
         </VCard>
       </div>
-      <!-- Both completion modes keep a (0px-closed) VFieldError row: the
-           inactive one simply never opens (owner TZ 2026-11-01). -->
-      <VFieldError id="err-end-date" :message="errors.recurrence_end_date" />
+      <!-- The count's (0px-closed) VFieldError row; the end date's is the
+           picker's own (owner TZ 2026-11-01). -->
       <VFieldError id="err-count" :message="errors.recurrence_count" />
     </template>
   </div>

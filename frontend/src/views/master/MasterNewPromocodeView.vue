@@ -58,11 +58,11 @@
           <div class="new-promo__field-row">
             <button
               type="button"
-              class="new-promo__picker"
+              class="new-promo__picker velo-field-trigger"
               :class="{ 'new-promo__picker--empty': !form.until }"
               :aria-invalid="!!untilError || undefined"
               :aria-describedby="untilError ? 'err-until' : undefined"
-              @click="showDate = true"
+              @click="openDate"
             >
               {{ form.until ? untilDisplay : t('ui.pickerChooseDate') }}
             </button>
@@ -112,6 +112,7 @@ import DatePickerSheet from '@/components/shared/DatePickerSheet.vue'
 import { useToast } from '@/composables/useToast'
 import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 import { formatShortDate, todayLocalISO } from '@/utils/format'
+import { focusPressedTrigger } from '@/utils/focusPressedTrigger'
 import { createPromo } from '@/api/promos'
 import { useAllowedDiscount } from '@/composables/queries/appSettings'
 import { extractApiError } from '@/composables/useApiError'
@@ -194,6 +195,11 @@ const todayISO = computed((): string => todayLocalISO())
 
 // Shared calendar sheet state + the friendly trigger label, e.g. the catalog's calendar-trigger label.
 const showDate = ref(false)
+
+function openDate(event: MouseEvent): void {
+  focusPressedTrigger(event)
+  showDate.value = true
+}
 const untilDisplay = computed((): string =>
   form.until ? `${formatShortDate(`${form.until}T12:00:00`)} ${form.until.slice(0, 4)}` : '',
 )

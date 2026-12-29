@@ -86,18 +86,18 @@
           <div class="mn-sched">
             <button
               type="button"
-              class="mn-sched__field"
+              class="mn-sched__field velo-field-trigger"
               :aria-describedby="scheduleTimeError ? 'err-sched-time' : undefined"
-              @click="openTimePicker('from')"
+              @click="openTimePicker('from', $event)"
             >
               {{ schedule.from }}
             </button>
             <span class="mn-sched__sep">{{ t('masterScreens.masterNotifications.to') }}</span>
             <button
               type="button"
-              class="mn-sched__field"
+              class="mn-sched__field velo-field-trigger"
               :aria-describedby="scheduleTimeError ? 'err-sched-time' : undefined"
-              @click="openTimePicker('to')"
+              @click="openTimePicker('to', $event)"
             >
               {{ schedule.to }}
             </button>
@@ -145,6 +145,7 @@ import {
 import { ApiResponseError } from '@/api/client'
 import { errorMessage } from '@/api/errorMessages'
 import { useToast } from '@/composables/useToast'
+import { focusPressedTrigger } from '@/utils/focusPressedTrigger'
 import { queuedWritesSettled, writeInTurn } from './notificationWriteTurns'
 
 const router = useRouter()
@@ -286,7 +287,8 @@ const schedule = reactive<{ from: string; to: string; days: string[] }>({
 const timePickerOpen = ref(false)
 const timePickerEdge = ref<'from' | 'to'>('from')
 
-function openTimePicker(edge: 'from' | 'to'): void {
+function openTimePicker(edge: 'from' | 'to', event: MouseEvent): void {
+  focusPressedTrigger(event)
   timePickerEdge.value = edge
   timePickerOpen.value = true
 }
@@ -498,11 +500,6 @@ function onScheduleDays(days: string[]): void {
   color: var(--velo-text-primary);
   cursor: pointer;
   transition: border-color var(--transition-base);
-}
-
-.mn-sched__field:focus-visible {
-  outline: none;
-  border-color: var(--velo-border-input-focus);
 }
 
 .mn-sched__sep {
