@@ -118,7 +118,7 @@ describe('practice screen', () => {
     // the attended meta (shared.analytics.attended) is 22.
     const meta = wrapper.get('.practice-analytics__meta').text()
     expect(meta).toContain('Пришли: 22')
-    expect(meta).toContain('Чек-ины: 15')
+    expect(meta).toContain('Check-ins: 15')
     expect(wrapper.get('.practice-analytics__pairs').text()).toContain('13 из 22')
     expect(wrapper.get('.practice-analytics__reviews').text()).toContain('1 из 22')
     const pairs = wrapper.findAll('.practice-analytics__pair')

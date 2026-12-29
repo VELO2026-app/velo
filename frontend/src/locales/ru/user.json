@@ -188,7 +188,7 @@
         "loadFailed": "Не удалось загрузить дневник",
         "empty": {
           "title": "Дневник пуст",
-          "text": "Здесь появятся ваши записи, практики, check-ins и отзывы"
+          "text": "Здесь появятся ваши записи, практики, Check-ins и отзывы"
         },
         "toast": {
           "deleted": "Запись удалена"
@@ -934,7 +934,7 @@
       },
       "userDashboard": {
         "checkinBanner": {
-          "title": "Пора на check-in!"
+          "title": "Пора на Check-in!"
         },
         "sections": {
           "upcoming": "Ближайшие практики"

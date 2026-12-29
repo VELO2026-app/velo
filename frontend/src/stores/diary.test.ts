@@ -96,7 +96,7 @@ describe('diary store', () => {
       const result = await store.submitCheckin('p1', CHECKIN)
 
       expect(result.ok).toBe(false)
-      expect(result.error).toBe('Не удалось отправить check-in')
+      expect(result.error).toBe('Не удалось отправить Check-in')
       expect(diaryApi.listDiaryFeed).not.toHaveBeenCalled()
       expect(invalidateAfter).not.toHaveBeenCalled()
     })

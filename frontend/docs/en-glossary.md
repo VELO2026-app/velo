@@ -10,7 +10,7 @@
 | Практика                 | practice                    | ядро домена; не "session" |
 | Направление              | direction                   | таксономия методов |
 | Вид практики             | style                       | код: `form.style` |
-| Чек-ин                   | check-in                    | англицизм продукта |
+| Check-in                 | check-in                    | англицизм продукта; в ru/uk тоже «Check-in» |
 | Фидбек / Отзыв           | feedback                    | «Отзыв» = feedback, не "review"; review = оценка/рейтинг |
 | Запись (дет записи)      | entry                       | check-in/feedback запись |
 | Бронирование             | booking                     | |

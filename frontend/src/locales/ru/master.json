@@ -52,8 +52,8 @@
       },
       "noShow": "Не пришёл",
       "noComment": "Без комментария",
-      "awaitingCheckin": "Ожидает check-in",
-      "loadFailed": "Не удалось загрузить check-ins"
+      "awaitingCheckin": "Ожидает Check-in",
+      "loadFailed": "Не удалось загрузить Check-ins"
     },
     "clientEmail": {
       "copy": "Скопировать почту",
@@ -905,10 +905,10 @@
       "notNow": "Не сейчас",
       "unblockCta": "Разблокировать",
       "sections": {
-        "recentCheckins": "Последние check-ins"
+        "recentCheckins": "Последние Check-ins"
       },
       "empty": {
-        "checkins": "Пока нет check-ins",
+        "checkins": "Пока нет Check-ins",
         "reviews": "Пока нет отзывов"
       },
       "unblockConfirm": "Разблокировать пользователя",

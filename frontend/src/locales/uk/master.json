@@ -52,8 +52,8 @@
       },
       "noShow": "Не прийшов",
       "noComment": "Без коментаря",
-      "awaitingCheckin": "Очікує check-in",
-      "loadFailed": "Не вдалося завантажити check-ins"
+      "awaitingCheckin": "Очікує Check-in",
+      "loadFailed": "Не вдалося завантажити Check-ins"
     },
     "clientEmail": {
       "copy": "Скопіювати пошту",
@@ -905,10 +905,10 @@
       "notNow": "Не зараз",
       "unblockCta": "Розблокувати",
       "sections": {
-        "recentCheckins": "Останні check-ins"
+        "recentCheckins": "Останні Check-ins"
       },
       "empty": {
-        "checkins": "Поки немає check-ins",
+        "checkins": "Поки немає Check-ins",
         "reviews": "Поки немає відгуків"
       },
       "unblockConfirm": "Розблокувати користувача",

@@ -179,7 +179,7 @@ describe('ConsoleAnalyticsView', () => {
   it('shows the three rates with their change, and the check-in breakdown open', async () => {
     await mount()
 
-    expect(cardText('checkin')).toBe('Практикисчекином78%+4п.п.кпрошломупериоду')
+    expect(cardText('checkin')).toBe('ПрактикисCheck-in78%+4п.п.кпрошломупериоду')
     expect(cardText('feedback')).toBe('Практикисотзывом65%-2п.п.кпрошломупериоду')
     // No base to compare with: a dash.
     expect(cardText('return')).toBe('Возвращаютсяучастники42%—нетданныхдлясравнения')
@@ -209,7 +209,7 @@ describe('ConsoleAnalyticsView', () => {
     await mount()
 
     // The rates come from the metrics' own endpoints, the dash from the failed overview.
-    expect(cardText('checkin')).toBe('Практикисчекином78%—неудалосьзагрузитьсравнение')
+    expect(cardText('checkin')).toBe('ПрактикисCheck-in78%—неудалосьзагрузитьсравнение')
     expect(cardText('return')).toContain('42%')
     expect(cardText('feedback')).toContain('неудалосьзагрузитьсравнение')
     expect(cardText('feedback')).not.toContain('нетданныхдлясравнения')

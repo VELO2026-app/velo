@@ -970,7 +970,7 @@ describe('UserDashboardView', () => {
       await vi.waitFor(() => expect(failed).toHaveBeenCalled())
       await flush()
 
-      expect(bannerTitled('Пора на check-in!')).toBeDefined()
+      expect(bannerTitled('Пора на Check-in!')).toBeDefined()
     })
 
     it('drops the banner when the server answers a narrower window', async () => {
@@ -978,7 +978,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      await vi.waitFor(() => expect(bannerTitled('Пора на check-in!')).toBeUndefined())
+      await vi.waitFor(() => expect(bannerTitled('Пора на Check-in!')).toBeUndefined())
     })
   })
 
@@ -989,7 +989,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      const b = bannerTitled('Пора на check-in!')
+      const b = bannerTitled('Пора на Check-in!')
       expect(b).toBeDefined()
       expect(bannerBody(must(b, 'the banner'))).toBe('Вечерняя практика • через 2 ч')
 
@@ -1020,7 +1020,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      const b = bannerTitled('Пора на check-in!')
+      const b = bannerTitled('Пора на Check-in!')
       expect(b).toBeDefined()
       expect(bannerBody(must(b, 'the banner'))).toBe('Вечерняя практика • через 2 ч')
       expect(text()).not.toContain('Поздняя практика')
@@ -1055,7 +1055,7 @@ describe('UserDashboardView', () => {
       // The list shows only the top-2 upcoming; the third card is capped out.
       expect(nearestBlocks()).toHaveLength(2)
 
-      const b = bannerTitled('Пора на check-in!')
+      const b = bannerTitled('Пора на Check-in!')
       expect(b).toBeDefined()
       expect(bannerBody(must(b, 'the banner'))).toBe('Третья практика • через 5 ч')
 
@@ -1072,7 +1072,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      expect(bannerTitled('Пора на check-in!')).toBeUndefined()
+      expect(bannerTitled('Пора на Check-in!')).toBeUndefined()
     })
 
     it('hidden once already checked in, even inside the window', async () => {
@@ -1082,7 +1082,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      expect(bannerTitled('Пора на check-in!')).toBeUndefined()
+      expect(bannerTitled('Пора на Check-in!')).toBeUndefined()
     })
 
     it('hidden when the user persistently skipped this booking (checkin_skipped, B2)', async () => {
@@ -1092,7 +1092,7 @@ describe('UserDashboardView', () => {
       mount()
       await flush()
 
-      expect(bannerTitled('Пора на check-in!')).toBeUndefined()
+      expect(bannerTitled('Пора на Check-in!')).toBeUndefined()
     })
 
     it('hidden when dismissed THIS SESSION (store state, driven directly per Pattern A idiom)', async () => {
@@ -1103,7 +1103,7 @@ describe('UserDashboardView', () => {
       useBookingsStore().dismissCheckin('pr_up_checkin')
       await flush()
 
-      expect(bannerTitled('Пора на check-in!')).toBeUndefined()
+      expect(bannerTitled('Пора на Check-in!')).toBeUndefined()
     })
   })
 
@@ -1115,13 +1115,13 @@ describe('UserDashboardView', () => {
       vi.mocked(bookingsApi.getUpcomingBookings).mockResolvedValue([UP_CHECKIN_OUT])
       mount()
       await flush()
-      expect(bannerTitled('Пора на check-in!')).toBeUndefined()
+      expect(bannerTitled('Пора на Check-in!')).toBeUndefined()
 
       vi.setSystemTime(new Date('2026-07-20T18:00:01Z'))
       await vi.advanceTimersByTimeAsync(60_000)
       await flush()
 
-      expect(bannerTitled('Пора на check-in!')).toBeDefined()
+      expect(bannerTitled('Пора на Check-in!')).toBeDefined()
     })
   })
 
