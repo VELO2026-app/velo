@@ -517,6 +517,24 @@ describe('TopupView', () => {
       expect(submitBtn()?.disabled).toBe(true)
       expect(customInput()?.value).toBe('')
     })
+
+    it('reads a typed comma as the decimal point and keeps an "e" or a third decimal out (FE-550)', async () => {
+      await mountForm()
+      toggleCustom()
+      await flush()
+      typeCustom('15,99')
+      await flush()
+      expect(customInput()?.value).toBe('15,99')
+
+      for (const junk of ['1e3', '15.999', '1,000.50']) {
+        typeCustom(junk)
+        await flush()
+        expect(customInput()?.value).toBe('15,99')
+      }
+      expect(customInput()?.getAttribute('inputmode')).toBe('decimal')
+      await pressTopup()
+      expect(issue).toHaveBeenCalledWith(1599, expect.any(String))
+    })
   })
 
   describe('a shortfall from a booking (?amount_cents=)', () => {

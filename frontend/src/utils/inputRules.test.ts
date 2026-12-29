@@ -1,0 +1,81 @@
+// The rules of the fields that hold more than free text (FE-550).
+
+import { describe, expect, it } from 'vitest'
+import { amountDraft, digitsOnly, isEmail, phoneText } from '@/utils/inputRules'
+
+describe('isEmail', () => {
+  it.each([
+    'anna@example.com',
+    '  anna@example.com ',
+    "o'brien.jr+velo@mail.example.co.uk",
+    'анна@пошта.укр',
+    `${'a'.repeat(249)}@b.co`,
+  ])('takes %j', (address) => {
+    expect(isEmail(address)).toBe(true)
+  })
+
+  it.each([
+    '',
+    'anna',
+    'anna@',
+    '@example.com',
+    'anna@example',
+    'anna@example.',
+    'anna@.com',
+    'anna@ex..com',
+    'anna@@example.com',
+    'an na@example.com',
+    'anna@example.com, boris@example.com',
+    'anna@example.com;',
+    `${'a'.repeat(250)}@b.co`,
+  ])('refuses %j', (address) => {
+    expect(isEmail(address)).toBe(false)
+  })
+})
+
+describe('digitsOnly', () => {
+  it('keeps the digits of a pasted code, up to the cap', () => {
+    expect(digitsOnly('123 456', 6)).toBe('123456')
+    expect(digitsOnly(' 12-34-567 ', 6)).toBe('123456')
+    expect(digitsOnly('-1e3', 6)).toBe('13')
+  })
+})
+
+describe('phoneText', () => {
+  it.each([
+    ['+7 (999) 123-45-67', '+79991234567'],
+    ['(+380) 50 123 45 67', '+380501234567'],
+    ['8 999 123-45-67', '89991234567'],
+    ['12+34', '1234'],
+    ['abc', ''],
+    ['+', '+'],
+  ])('cleans %j', (typed, kept) => {
+    expect(phoneText(typed, 20)).toBe(kept)
+  })
+
+  it('caps after cleaning, so the separators of a pasted number cost nothing', () => {
+    expect(phoneText('+7 (999) 123-45-67', 12)).toBe('+79991234567')
+    expect(phoneText('+7 (999) 123-45-67-89', 12)).toBe('+79991234567')
+  })
+})
+
+describe('amountDraft', () => {
+  it.each([
+    ['', ''],
+    ['10', '10'],
+    ['10.', '10.'],
+    ['10,5', '10,5'],
+    ['1 000', '1000'],
+    ['1 000,50', '1000,50'],
+    ['.5', '.5'],
+  ])('takes %j', (typed, kept) => {
+    expect(amountDraft(typed, '7')).toBe(kept)
+  })
+
+  it.each(['-5', '1e3', '10.555', '1,000.50', '1,000', '€25', '1234567890'])(
+    'keeps the previous value over %j',
+    (typed) => {
+      expect(amountDraft(typed, '7')).toBe('7')
+    },
+  )
+})

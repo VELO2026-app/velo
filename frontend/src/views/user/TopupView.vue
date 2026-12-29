@@ -162,10 +162,8 @@
         <VInput
           v-if="customMode"
           ref="customInput"
-          v-model="customValue"
-          type="number"
-          step="1"
-          kind="numeric"
+          :model-value="customValue"
+          kind="decimal"
           :error="amountError"
           @update:model-value="onCustomInput"
         >
@@ -224,6 +222,7 @@ import { historyHasBack } from '@/platform/history'
 import { formatMoney } from '@/utils/format'
 import { amountStringToCents, centsToAmountString, currencySign } from '@/utils/currency'
 import { topupRefusalText } from '@/utils/topupRefusal'
+import { amountDraft } from '@/utils/inputRules'
 
 const route = useRoute()
 const router = useRouter()
@@ -289,7 +288,7 @@ const visiblePresets = computed(() => {
 
 // FP-03: amountStringToCents() avoids IEEE-754 float precision trap.
 // parseFloat('0.575') * 100 = 57.499... -> rounds to 57, not 58.
-const customCents = computed(() => amountStringToCents(customValue.value))
+const customCents = computed(() => amountStringToCents(customValue.value.replace(',', '.')))
 
 const effectiveCents = computed(() => (customMode.value ? customCents.value : selectedCents.value))
 
@@ -396,10 +395,9 @@ async function enableCustom(): Promise<void> {
   customInput.value?.focus()
 }
 
-function onCustomInput(): void {
-  // Prevent negative values in UI.
-  const val = parseFloat(customValue.value)
-  if (val < 0) customValue.value = ''
+/** Only an amount gets into the field: a minus, an "e" and a third decimal do not. */
+function onCustomInput(typed: string): void {
+  customValue.value = amountDraft(typed, customValue.value)
 }
 
 async function onTopup(): Promise<void> {

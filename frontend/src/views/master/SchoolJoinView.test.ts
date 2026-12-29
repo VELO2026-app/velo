@@ -671,6 +671,16 @@ describe('SchoolJoinView -- the email step of a company', () => {
     expect(cgApi.joinSchool).not.toHaveBeenCalled()
   })
 
+  it('a string that is no address is said at the field and no letter is asked for (FE-550)', async () => {
+    await mountStep()
+
+    await type('input[type="email"]', 'anna@example')
+    await submit('join-email-address')
+
+    expect(text()).toContain('Это не похоже на адрес почты.')
+    expect(usersApi.startEmail).not.toHaveBeenCalled()
+  })
+
   it.each([
     [422, 'address_invalid', 'Это не похоже на адрес почты.'],
     [429, 'too_many_requests', 'Слишком много попыток. Попробуйте позже.'],

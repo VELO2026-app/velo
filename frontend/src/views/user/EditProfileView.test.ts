@@ -546,19 +546,53 @@ describe('EditProfileView', () => {
       expect(mastersApi.updateMasterBio).not.toHaveBeenCalled()
     })
 
-    it('a trimmed-empty first name is NOT sent (backend rejects empty via min_length)', async () => {
+    it('a blank first name is said at the field and nothing is saved (FE-550)', async () => {
       mount()
       await flush()
 
       setValue(inputByLabel('Имя'), '   ')
       await flush()
+      // A brand text: with no package the screen shows the key's path.
+      expect(text()).toContain('user.screens.editProfile.firstNameRequired')
       saveBtn().click()
       await flush()
 
-      // first_name never enters the body; last_name/bio are unchanged too, so
-      // this is the "no changes" path.
       expect(usersApi.updateMe).not.toHaveBeenCalled()
-      expect(toastInfo).toHaveBeenCalledWith('Нет изменений')
+      expect(toastError).toHaveBeenCalledWith('Проверьте правильность заполнения полей')
+    })
+
+    it('an account that has no first name yet is not held up by the empty field (FE-550)', async () => {
+      useAuthStore().user = user({ first_name: null })
+      mount()
+      await flush()
+
+      setValue(inputByLabel('Фамилия'), 'Петрова')
+      await flush()
+      expect(text()).not.toContain('user.screens.editProfile.firstNameRequired')
+      saveBtn().click()
+      await flush()
+
+      expect(usersApi.updateMe).toHaveBeenCalledWith({ last_name: 'Петрова' })
+    })
+
+    it('a name takes what the backend takes: 100 characters each (FE-550)', async () => {
+      mount()
+      await flush()
+
+      expect(inputByLabel('Имя').getAttribute('maxlength')).toBe('100')
+      expect(inputByLabel('Фамилия').getAttribute('maxlength')).toBe('100')
+    })
+
+    it('a stored name longer than the limit opens whole and is not sent back (FE-550)', async () => {
+      const long = 'Ж'.repeat(140)
+      useAuthStore().user = user({ first_name: long })
+      mount()
+      await flush()
+
+      expect(inputByLabel('Имя').value).toBe(long)
+      saveBtn().click()
+      await flush()
+      expect(usersApi.updateMe).not.toHaveBeenCalled()
     })
 
     it('an emptied surname is cleared with null, not refused as an empty string', async () => {

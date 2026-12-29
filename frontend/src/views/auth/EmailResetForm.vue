@@ -49,8 +49,9 @@
       autocomplete="username"
       :maxlength="ADDRESS_MAX_CHARS"
       :label="t('auth.email.address')"
-      :error="notice === 'address_invalid' ? emailNoticePhrase(notice) : ''"
+      :error="formatError || (notice === 'address_invalid' ? emailNoticePhrase(notice) : '')"
       :disabled="pending"
+      @blur="onAddressBlur"
     />
     <VButton type="submit" block :loading="pending" :disabled="address.trim() === ''">
       {{ t('auth.email.getCode') }}
@@ -112,6 +113,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { t } from '@/locales'
 import { VButton, VInput } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
+import { useEmailCheck } from '@/composables/useEmailCheck'
 import NewPasswordField from './NewPasswordField.vue'
 import EmailCodeField from './EmailCodeField.vue'
 import EmailCodeActions from './EmailCodeActions.vue'
@@ -131,6 +133,7 @@ const address = ref('')
 const password = ref('')
 const addressField = ref<{ focus: () => void } | null>(null)
 const doneButton = ref<{ $el: HTMLElement } | null>(null)
+const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address)
 
 const {
   pending,
@@ -166,6 +169,10 @@ async function begin(): Promise<StartedFlow> {
 
 async function onStart(): Promise<void> {
   if (address.value.trim() === '') return
+  if (!checkFormat()) {
+    addressField.value?.focus()
+    return
+  }
   if (!(await sendCode())) return
   step.value = 'code'
   await focusCode()

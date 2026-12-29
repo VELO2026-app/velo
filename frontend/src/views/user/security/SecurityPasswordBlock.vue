@@ -103,7 +103,7 @@ import { useAuthStore } from '@/stores/auth'
 import { invalidateAfter } from '@/composables/queries/invalidation'
 import { changePassword, setPassword } from '@/api/users'
 import NewPasswordField from '@/views/auth/NewPasswordField.vue'
-import { passwordFit } from '@/views/auth/emailAuth'
+import { PASSWORD_BODY_MAX_CHARS, passwordFit } from '@/views/auth/emailAuth'
 import SecurityBlock from './SecurityBlock.vue'
 import { useAccountRefresh } from './useAccountRefresh'
 import {
@@ -125,9 +125,6 @@ const FIELD_NOTICES: ReadonlySet<SecurityNotice> = new Set([
   ...PASSWORD_RULE_NOTICES,
   'current_password_wrong',
 ])
-
-/** Longest password the backend takes in a body (schemas.py, _PASSWORD_BODY_MAX). */
-const PASSWORD_BODY_MAX_CHARS = 1024
 
 const authStore = useAuthStore()
 const queryCache = useQueryCache()

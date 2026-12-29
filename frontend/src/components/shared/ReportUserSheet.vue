@@ -81,6 +81,7 @@
       kind="message"
       :placeholder="t('report.placeholder')"
       :rows="4"
+      :error="tooLong"
       bordered-at-rest
       class="report-user__textarea"
     />
@@ -97,7 +98,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { VBottomSheet, VTextarea } from '@/components/ui'
 import { IconCheck } from '@/components/icons'
 import DiscardChangesDialog from '@/components/shared/DiscardChangesDialog.vue'
@@ -132,8 +133,8 @@ type ReasonCode = ReportReasonCode
 
 // Backend cap (reports/schemas.py, Navigator-verified): reason: str =
 // Field(min_length=1, max_length=2000). Several selected reasons joined
-// with a long comment CAN exceed it -- checked before submit (below), not
-// silently truncated.
+// with a long comment CAN exceed it -- said under the field and not sent,
+// never silently truncated.
 const REASON_MAX_LENGTH = 2000
 
 const selectedReasons = ref<Set<ReasonCode>>(new Set())
@@ -156,6 +157,19 @@ const guard = useDiscardGuard({
   open: () => props.open,
 })
 
+/** What a send would carry: the picked codes, then the comment. */
+const reason = computed((): string => {
+  const reasonList = Array.from(selectedReasons.value).join(', ')
+  const trimmedComment = comment.value.trim()
+  return trimmedComment ? `${reasonList} — ${trimmedComment}` : reasonList
+})
+
+const tooLong = computed((): string =>
+  reason.value.length > REASON_MAX_LENGTH
+    ? t('report.tooLong', { have: reason.value.length, max: REASON_MAX_LENGTH })
+    : '',
+)
+
 function toggleReason(r: ReasonCode): void {
   const next = new Set(selectedReasons.value)
   if (next.has(r)) next.delete(r)
@@ -165,15 +179,13 @@ function toggleReason(r: ReasonCode): void {
 
 async function onSend(): Promise<void> {
   if (selectedReasons.value.size === 0) return
-  const reasonList = Array.from(selectedReasons.value).join(', ')
-  const trimmedComment = comment.value.trim()
-  const reason = trimmedComment ? `${reasonList} — ${trimmedComment}` : reasonList
-  if (reason.length > REASON_MAX_LENGTH) {
-    toast.error(t('report.tooLong', { have: reason.length, max: REASON_MAX_LENGTH }))
+  // The save button is in the sheet's header: the field may be off screen.
+  if (tooLong.value) {
+    toast.error(tooLong.value)
     return
   }
   try {
-    await createReport({ target_type: 'user', target_id: props.studentId, reason })
+    await createReport({ target_type: 'user', target_id: props.studentId, reason: reason.value })
     toast.success(t('report.sent'))
     emit('sent')
     emit('close')

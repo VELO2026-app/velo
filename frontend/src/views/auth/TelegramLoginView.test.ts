@@ -419,6 +419,18 @@ describe('TelegramLoginView', () => {
       w.unmount()
     })
 
+    it('a value that is not an address is said at the field and not sent (FE-550)', async () => {
+      const w = await emailForm()
+      await fill(w, 'anna@example', 'long enough secret')
+
+      await submit(w)
+      await flushPromises()
+
+      expect(w.text()).toContain('Это не похоже на адрес почты.')
+      expect(api.post).not.toHaveBeenCalled()
+      w.unmount()
+    })
+
     it('the button waits for both fields', async () => {
       const w = await emailForm()
       const signIn = () => w.find('button[type="submit"]')

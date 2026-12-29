@@ -77,6 +77,8 @@
         v-model="form.masterName"
         :label="t('masterCard.masterName.label')"
         :placeholder="t('masterCard.masterName.label')"
+        autocomplete="name"
+        :maxlength="NAME_MAX_CHARS"
         :error="nameError"
       />
       <!-- A client: name + surname (two explicit fields — operator Q C2=B) -->
@@ -85,11 +87,16 @@
           v-model="form.firstName"
           :label="t('user.screens.editProfile.fields.firstName')"
           :placeholder="t('user.screens.editProfile.fields.firstName')"
+          autocomplete="given-name"
+          :maxlength="NAME_MAX_CHARS"
+          :error="firstNameError"
         />
         <VInput
           v-model="form.lastName"
           :label="t('user.screens.editProfile.fields.lastName')"
           :placeholder="t('user.screens.editProfile.fields.lastName')"
+          autocomplete="family-name"
+          :maxlength="NAME_MAX_CHARS"
           @focus="onFieldFocus"
         />
       </template>
@@ -319,6 +326,7 @@
         :label="t('user.screens.editProfile.about.label')"
         :rows="4"
         :placeholder="t('user.screens.editProfile.about.placeholder')"
+        :maxlength="BIO_MAX_CHARS"
         :error="bioError"
         @focus="onFieldFocus"
       />
@@ -820,8 +828,15 @@ watch(storedMasterName, (next, prev) => {
 })
 
 // -- Validation (mirrors backend soft rules) --------------------------------
+/** A person's name, client's or master's (core/text.py PersonName). */
+const NAME_MAX_CHARS = 100
+/** The bio field: UserUpdate.bio and the master's BioText. */
+const BIO_MAX_CHARS = 2000
+
+// A stored text longer than the field takes (written before the limit) opens
+// whole -- maxlength does not cut a preset value -- and says so below.
 const bioError = computed((): string => {
-  if (form.bio.length > 2000) return t('user.screens.editProfile.bioMax')
+  if (form.bio.length > BIO_MAX_CHARS) return t('user.screens.editProfile.bioMax')
   // The front's own rule, as on the application: the server would take an
   // empty one. A master with no text stored is not held up by it.
   if (isMaster.value && !form.bio.trim() && storedBio.value.trim()) {
@@ -843,7 +858,18 @@ const nameError = computed((): string =>
   nameMissing.value ? t('masterCard.masterName.required') : nameRefusal.value,
 )
 
-const hasErrors = computed(() => !!bioError.value || (isMaster.value && nameMissing.value))
+// An account keeps a first name (BE-127): an emptied or blank one is said at
+// the field, not left out of the save unnoticed. An account that has none yet
+// is not held up by it.
+const firstNameError = computed((): string =>
+  !isMaster.value && user.value?.first_name && !form.firstName.trim()
+    ? t('user.screens.editProfile.firstNameRequired')
+    : '',
+)
+
+const hasErrors = computed(
+  () => !!bioError.value || !!firstNameError.value || (isMaster.value && nameMissing.value),
+)
 
 // -- Actions ----------------------------------------------------------------
 function onChangePhoto(): void {

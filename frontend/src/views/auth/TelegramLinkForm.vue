@@ -49,8 +49,9 @@
       autocomplete="username"
       :maxlength="ADDRESS_MAX_CHARS"
       :label="t('auth.email.address')"
-      :error="notice === 'address_invalid' ? pendingNoticePhrase(notice) : ''"
+      :error="formatError || (notice === 'address_invalid' ? pendingNoticePhrase(notice) : '')"
       :disabled="working"
+      @blur="onAddressBlur"
     />
     <VButton type="submit" block :loading="working" :disabled="address.trim() === ''">
       {{ t('auth.email.getCode') }}
@@ -105,6 +106,7 @@ import { t } from '@/locales'
 import { VButton, VInput } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { loginDestination } from '@/composables/useAuth'
+import { useEmailCheck } from '@/composables/useEmailCheck'
 import EmailCodeField from './EmailCodeField.vue'
 import { ADDRESS_MAX_CHARS, CODE_DIGITS } from './emailAuth'
 import { pendingNoticeFor, pendingNoticePhrase, type PendingNotice } from './telegramPending'
@@ -149,6 +151,7 @@ const attempt = ref('')
 const sentTo = ref('')
 const addressField = ref<{ focus: () => void } | null>(null)
 const codeField = ref<{ focus: () => void } | null>(null)
+const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address)
 
 /** The form-level line: every notice not worded under a field. */
 const formNotice = computed((): string | null =>
@@ -190,6 +193,10 @@ async function sendCode(): Promise<void> {
 async function onStart(): Promise<void> {
   if (working.value || address.value.trim() === '') return
   notice.value = null
+  if (!checkFormat()) {
+    addressField.value?.focus()
+    return
+  }
   working.value = true
   try {
     await sendCode()

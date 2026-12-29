@@ -59,6 +59,7 @@
       :disabled="pending"
     />
     <VInput
+      ref="addressField"
       v-model="address"
       name="email"
       type="email"
@@ -66,8 +67,9 @@
       autocomplete="email"
       :maxlength="ADDRESS_MAX_CHARS"
       :label="t('auth.email.address')"
-      :error="notice === 'address_invalid' ? emailNoticePhrase(notice) : ''"
+      :error="formatError || (notice === 'address_invalid' ? emailNoticePhrase(notice) : '')"
       :disabled="pending"
+      @blur="onAddressBlur"
     />
     <NewPasswordField
       v-model="password"
@@ -131,6 +133,7 @@ import { getLocale, t } from '@/locales'
 import { VButton, VInput } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { loginDestination } from '@/composables/useAuth'
+import { useEmailCheck } from '@/composables/useEmailCheck'
 import { ApiResponseError } from '@/api/client'
 import { detectDeviceTimezone } from '@/utils/deviceTimezone'
 import NewPasswordField from './NewPasswordField.vue'
@@ -165,6 +168,8 @@ const acceptedDocuments = ref<AcceptedDocument[] | null>(null)
 /** The consent as it was given: the versions and the language on screen then. */
 let consent: LegalConsentsRequest | null = null
 const firstField = ref<{ focus: () => void } | null>(null)
+const addressField = ref<{ focus: () => void } | null>(null)
+const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address)
 
 const {
   pending,
@@ -226,6 +231,10 @@ async function begin(): Promise<StartedFlow> {
 
 function onDetails(): void {
   if (!detailsReady.value) return
+  if (!checkFormat()) {
+    addressField.value?.focus()
+    return
+  }
   step.value = 'documents'
 }
 

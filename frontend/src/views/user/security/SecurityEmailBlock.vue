@@ -70,8 +70,9 @@
         autocomplete="email"
         :maxlength="ADDRESS_MAX_CHARS"
         :label="email ? t('user.screens.security.email.newAddress') : t('auth.email.address')"
-        :error="addressError"
+        :error="formatError || addressError"
         :disabled="pending"
+        @blur="onAddressBlur"
       />
       <VButton type="submit" block :loading="pending" :disabled="address.trim() === ''">
         {{ t('auth.email.getCode') }}
@@ -142,6 +143,7 @@ import { VButton, VConfirmDialog, VInput } from '@/components/ui'
 import { useAuthStore } from '@/stores/auth'
 import { startEmail } from '@/api/users'
 import EmailCodeField from '@/views/auth/EmailCodeField.vue'
+import { useEmailCheck } from '@/composables/useEmailCheck'
 import { ADDRESS_MAX_CHARS, CODE_DIGITS } from '@/views/auth/emailAuth'
 import SecurityBlock from './SecurityBlock.vue'
 import { useAccountRefresh } from './useAccountRefresh'
@@ -177,6 +179,7 @@ const changing = ref(false)
 const removeOpen = ref(false)
 const addressField = ref<{ focus: () => void } | null>(null)
 const codeField = ref<{ focus: () => void } | null>(null)
+const { formatError, checkFormat, onAddressBlur } = useEmailCheck(address)
 
 const email = computed(() => authStore.user?.email ?? null)
 const hasTelegram = computed(() => authStore.user?.telegram_id != null)
@@ -254,6 +257,10 @@ async function sendCode(): Promise<void> {
 async function onStart(): Promise<void> {
   if (pending.value || address.value.trim() === '') return
   notice.value = null
+  if (!checkFormat()) {
+    addressField.value?.focus()
+    return
+  }
   pending.value = true
   try {
     await sendCode()

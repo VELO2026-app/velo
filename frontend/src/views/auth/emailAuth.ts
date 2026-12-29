@@ -21,6 +21,7 @@
 
 import { ApiNetworkError, ApiResponseError, ApiTimeoutError } from '@/api/client'
 import { t } from '@/locales'
+import { EMAIL_MAX_CHARS } from '@/utils/inputRules'
 
 /** Fewest characters of a password (password.py PASSWORD_MIN_CHARS). */
 export const PASSWORD_MIN_CHARS = 10
@@ -32,7 +33,14 @@ export const PASSWORD_MAX_CHARS = 256
  * Longest address the backend takes: email_login.py ADDRESS_MAX_CHARS (a
  * longer one is address_invalid; the body schema itself allows 320).
  */
-export const ADDRESS_MAX_CHARS = 254
+export const ADDRESS_MAX_CHARS = EMAIL_MAX_CHARS
+
+/**
+ * Longest password a request body carries (auth/schemas.py _PASSWORD_BODY_MAX):
+ * the cap of a field that takes a password somebody already has. A new one is
+ * held to PASSWORD_MAX_CHARS, with words.
+ */
+export const PASSWORD_BODY_MAX_CHARS = 1024
 
 /** Longest first name the backend takes (schemas.py, `first_name` max_length). */
 export const FIRST_NAME_MAX_CHARS = 100
