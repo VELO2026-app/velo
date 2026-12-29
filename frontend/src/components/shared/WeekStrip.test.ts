@@ -310,10 +310,15 @@ describe('WeekStrip -- the month button (FE-402)', () => {
     vi.useRealTimers()
   })
 
+  /** The name a screen reader takes from the button's content. */
+  const spokenName = () => monthButton().textContent?.replace(/\s+/g, ' ').trim()
+
   it('a tap asks for the month sheet; its name says the months and what it does', () => {
     mount()
 
-    expect(monthButton().getAttribute('aria-label')).toBe('Авг. Выберите дату')
+    // Named by the content itself: an aria-label could drift from the visible text.
+    expect(monthButton().hasAttribute('aria-label')).toBe(false)
+    expect(spokenName()).toBe('Авг Выберите дату')
     monthButton().click()
 
     expect(openMonth).toHaveBeenCalledTimes(1)
@@ -330,6 +335,41 @@ describe('WeekStrip -- the month button (FE-402)', () => {
 
     expect(shiftDays).toHaveBeenCalledWith(1)
     expect(openMonth).not.toHaveBeenCalled()
+  })
+
+  it('keeps two visible months two words in its name', () => {
+    // 28 Aug .. 3 Sep.
+    mount(
+      7,
+      [28, 29, 30, 31, 32, 33, 34].map((d) => new Date(2026, 7, d)),
+    )
+
+    expect(spokenName()).toBe('Авг Сен Выберите дату')
+  })
+
+  /** The pills the resting strip does not draw, by the day each would select. */
+  const undrawn = () =>
+    Array.from(root().querySelectorAll<HTMLElement>('.week-strip__day'))
+      .map((pill, index) => ({ pill, index }))
+      .filter(({ pill }) => pill.matches('.week-strip__days--rest .week-strip__day--under-month'))
+      .map(({ index }) => index)
+
+  it('does not draw the pill in its column while the ribbon rests', async () => {
+    // maxBackDays 7: seven pills of headroom, then five visible days, then the covered one.
+    mount()
+    expect(undrawn()).toEqual([12])
+
+    ptr('pointerdown', 200)
+    await nextTick()
+    expect(undrawn()).toEqual([])
+
+    ptr('pointermove', 180) // short of a day: springs back
+    ptr('pointerup', 180)
+    await nextTick()
+    expect(undrawn()).toEqual([]) // still sliding under the button
+
+    await settle()
+    expect(undrawn()).toEqual([12])
   })
 
   const adjacentMonths = () =>

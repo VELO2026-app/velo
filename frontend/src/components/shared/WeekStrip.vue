@@ -5,7 +5,8 @@
     - 5 visible day pills (weekday label + day number + dot marker) and a
       STATIONARY month chip as the 6th column -- day pills scroll UNDER it
       (the month(s) of the visible span: "Aug" or "Aug-Sep"). The chip is a
-      button (FE-402, DSGN-64): it asks the parent for the month sheet
+      button (FE-402, DSGN-64): it asks the parent for the month sheet. At
+      rest the pill under it is not drawn: it can be neither seen nor reached
     - Selected day filled with the primary color
     - [owner pass] No prev/next arrows anymore -- the drag IS the navigation
     - [slider pass] THE STRIP IS A DRAG CAROUSEL: pointer down on the days
@@ -58,7 +59,7 @@
     >
       <div
         class="week-strip__days"
-        :class="{ 'week-strip__days--anim': animating }"
+        :class="{ 'week-strip__days--anim': animating, 'week-strip__days--rest': resting }"
         :style="{ transform: trackTransform }"
       >
         <button
@@ -66,7 +67,10 @@
           :key="cell.key"
           type="button"
           class="week-strip__day velo-tap-target"
-          :class="{ 'week-strip__day--active': cell.key === selectedDate }"
+          :class="{
+            'week-strip__day--active': cell.key === selectedDate,
+            'week-strip__day--under-month': cell.underMonth,
+          }"
           :aria-pressed="cell.key === selectedDate"
           @click="onDayClick(cell.key)"
         >
@@ -87,23 +91,24 @@
            line, or TWO stacked lines while the window straddles a month
            border, the month of the selected day in full colour. A tap opens
            the month sheet (FE-402); a drag that starts on it still moves the
-           ribbon (the press bubbles to the viewport). -->
+           ribbon (the press bubbles to the viewport). Named by its content,
+           not by aria-label: the name must contain the visible months (axe
+           label-content-name-mismatch), and the space between the two keeps
+           them two words. -->
       <button
         type="button"
-        class="week-strip__month-chip"
+        class="week-strip__month-chip velo-tap-target"
         aria-haspopup="dialog"
-        :aria-label="chipLabel"
         @click="onMonthClick"
       >
         <IconCalendar :size="14" />
         <span class="week-strip__month-chip-months">
-          <span
-            v-for="m in monthList"
-            :key="m.key"
-            :class="{ 'week-strip__month--adjacent': m.adjacent }"
-            >{{ m.name }}</span
-          >
+          <template v-for="m in monthList" :key="m.key">
+            <span :class="{ 'week-strip__month--adjacent': m.adjacent }">{{ m.name }}</span>
+            {{ ' ' }}
+          </template>
         </span>
+        <span class="velo-sr-only">{{ t('ui.pickerChooseDate') }}</span>
         <IconChevronRight class="week-strip__month-chip-chevron" :size="12" />
       </button>
     </div>
@@ -114,6 +119,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getLocale, t } from '@/locales'
 import { weekdayAbbrUpper } from '@/utils/displayHelpers'
+import { STRIP_VISIBLE_DAYS } from '@/utils/dayKeys'
 import { IconCalendar, IconChevronRight } from '@/components/icons'
 
 // tz-i18n 2.2b: weekday abbreviations come from display.weekdayAbbr (the
@@ -162,6 +168,8 @@ interface Cell {
   weekday: string
   num: number
   hasPractices: boolean
+  /** Sits in the month button's column while the ribbon rests. */
+  underMonth: boolean
 }
 
 const cells = computed<Cell[]>(() => {
@@ -177,6 +185,7 @@ const cells = computed<Cell[]>(() => {
       weekday: weekdayLabel(d.getDay()),
       num: d.getDate(),
       hasPractices: props.daysWithPractices.has(key),
+      underMonth: i === STRIP_VISIBLE_DAYS,
     })
   }
   return out
@@ -235,11 +244,6 @@ const monthList = computed<{ key: string; name: string; adjacent: boolean }[]>((
   }))
 })
 
-/** The button's name: the months it shows, then what it does. */
-const chipLabel = computed(
-  () => `${monthList.value.map((m) => m.name).join(', ')}. ${t('ui.pickerChooseDate')}`,
-)
-
 // -- [slider pass] Day-ribbon drag carousel -----------------------------------
 //
 // pointerDown: finger/cursor is down (transition off, ribbon tracks 1:1).
@@ -268,6 +272,8 @@ const viewportEl = ref<HTMLElement | null>(null)
 const offset = ref(0)
 const pointerDown = ref(false)
 const animating = ref(false)
+/** Nothing is moving: no finger down, no snap or commit on its way. */
+const resting = computed(() => !pointerDown.value && !animating.value)
 let busy = false
 let startX = 0
 let startY = 0
@@ -537,6 +543,13 @@ function onDayClick(dateKey: string): void {
   opacity: 0.85;
 }
 
+/* The month button covers this column. At rest the pill in it leaves the tab
+   order and the accessibility tree; a moving ribbon paints it, so it slides
+   out from under the button. */
+.week-strip__days--rest .week-strip__day--under-month {
+  visibility: hidden;
+}
+
 .week-strip__day--active {
   background: var(--velo-primary);
   border-color: var(--velo-primary);
@@ -609,6 +622,13 @@ function onDayClick(dateKey: string): void {
   color: var(--velo-text-primary);
   z-index: 1;
   cursor: pointer;
+}
+
+/* A 320px phone gives a 38-41px column. The tap layer (.velo-tap-target) is
+   centred, and the viewport clips what passes the right edge: grow this one to
+   the left only, so the 44px are really there. */
+.week-strip__month-chip::after {
+  inset: 0 0 0 min(0px, calc(100% - var(--velo-size-44)));
 }
 
 /* The viewport clips what leaves it: the focus ring is drawn inside. */
