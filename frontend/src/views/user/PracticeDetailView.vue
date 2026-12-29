@@ -227,7 +227,31 @@
            view (i18n:user.screens.practiceDetail.titleBooked, Figma 15) the
            practice is already paid for,
            so the price row is hidden. -->
-      <VCard v-if="!booked && !bookingClosedByPayments" class="detail__price-row" padding="none">
+      <!-- FE-387: what a company changes about the price replaces the price row:
+           the company pays, or its limit is used up and the person does. -->
+      <VCard v-if="companyDue" class="detail__due" padding="none" data-testid="company-due">
+        <span class="detail__due-label">{{ t('user.screens.companyDue.label') }}</span>
+        <span class="detail__due-value">{{ dueAmount }}</span>
+        <span class="detail__due-title">
+          {{
+            companyDue === 'covered'
+              ? t('user.screens.companyDue.covered')
+              : t('user.screens.companyDue.spent')
+          }}
+        </span>
+        <span class="detail__due-note">
+          {{
+            companyDue === 'covered'
+              ? t('user.screens.companyDue.coveredNote')
+              : t('user.screens.companyDue.spentNote')
+          }}
+        </span>
+      </VCard>
+      <VCard
+        v-else-if="!booked && !bookingClosedByPayments"
+        class="detail__price-row"
+        padding="none"
+      >
         <span class="detail__price-label">{{ t('user.screens.practiceDetail.fields.price') }}</span>
         <span
           class="detail__price-value"
@@ -406,6 +430,7 @@
       :practice="practice"
       :open="showBookingPopup"
       :request="oneOnOne.role.value === 'holder'"
+      :company-limit-spent="companyDue === 'spent'"
       @close="showBookingPopup = false"
       @purchased="onPurchased"
       @sold-out="onSoldOut"
@@ -444,6 +469,7 @@ import { optionalRouteParam, routeParam } from '@/router/routeParam'
 import { usePracticesStore } from '@/stores/practices'
 import { useMyBookings } from '@/composables/queries/bookings'
 import { useBookingSearch } from '@/composables/queries/bookingSearch'
+import { useCompanyDue } from '@/composables/queries/companySessions'
 import {
   VSkeleton,
   VEmptyState,
@@ -930,6 +956,34 @@ const formattedPrice = computed(() => {
   return formatMoney(practice.value.price_cents, practice.value.currency)
 })
 
+// -- The company's part in the price (FE-387) --
+// Below everything it reads: its queries ask at once. The same request as
+// PracticePackages' who-pays (one cache entry).
+const { due: companyDue, quote: companyQuote } = useCompanyDue(
+  () => practice.value,
+  () => {
+    const p = practice.value
+    return (
+      isOptionEnabled('payments') &&
+      !!p &&
+      !p.is_free &&
+      p.price_cents > 0 &&
+      (p.status === 'scheduled' || p.status === 'live') &&
+      !booked.value &&
+      !isMaster.value &&
+      !onlooker.value &&
+      !isPastBooking.value &&
+      !practiceStarted.value
+    )
+  },
+)
+
+/** The server's figure, a zero written out: "0" is the point of the company's block. */
+const dueAmount = computed(() => {
+  const quote = companyQuote.value
+  return quote ? formatMoney(quote.paid_cents, quote.currency, undefined, true) : ''
+})
+
 /** PM-22 p.2: payments are off and the practice is paid: a viewer who has
  *  no booking cannot book it and sees no price. A viewer who already booked
  *  (and paid) sees no change: `booked` keeps the view, check-in and cancel. */
@@ -960,7 +1014,10 @@ const full = computed(() => {
 
 const bookButtonText = computed(() => {
   if (full.value) return t('user.screens.practiceDetail.state.soldOut')
-  if (practice.value?.is_free) return t('user.screens.practiceDetail.cta.bookFree')
+  if (companyDue.value === 'spent') return t('user.screens.companyDue.payCta')
+  if (practice.value?.is_free || companyDue.value === 'covered') {
+    return t('user.screens.practiceDetail.cta.bookFree')
+  }
   return t('user.screens.practiceDetail.cta.book')
 })
 
@@ -1306,6 +1363,30 @@ function goBack(): void {
   font-family: var(--font-body);
   font-size: var(--velo-fs-20);
   color: var(--velo-text-primary);
+}
+
+.detail__due {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  font-family: var(--font-body);
+  color: var(--velo-text-primary);
+}
+
+.detail__due-label,
+.detail__due-note {
+  font-size: var(--velo-fs-14);
+  color: var(--velo-text-secondary);
+}
+
+.detail__due-value {
+  font-size: var(--velo-fs-20);
+}
+
+.detail__due-title {
+  font-size: var(--velo-fs-16);
 }
 
 .detail__price-value--free {

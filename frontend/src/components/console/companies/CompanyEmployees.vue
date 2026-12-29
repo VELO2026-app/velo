@@ -4,8 +4,9 @@
   The employees of a company (BE-315), one page at a time: binding a person by
   a confirmed email, and excluding one after a confirmation. An excluded one
   comes back only by the same binding. With a session limit (BE-317) each
-  member shows the sessions left in the current period. The status filter, the
-  search and the page live in the URL, and the server applies them.
+  member shows the sessions left in the current period, none left marked out
+  (FE-387). The status filter, the search and the page live in the URL, and the
+  server applies them.
 
   The admins' note about a person (BE-392, CompanyNoteModal) is one line of the
   table, cut when it is long and whole in its dialog; the search finds by it.
@@ -123,7 +124,10 @@
         </template>
         <template #cell-left="{ row }">
           <div class="company-employees__stack company-employees__stack--end">
-            <span>{{ useOf(row.person)?.remaining ?? DASH }}</span>
+            <ConsoleBadge v-if="useOf(row.person)?.remaining === 0" tone="warning">
+              0
+            </ConsoleBadge>
+            <span v-else>{{ useOf(row.person)?.remaining ?? DASH }}</span>
             <span v-if="useOf(row.person)" class="company-employees__sub">
               {{ t('console.companies.employees.used', { count: useOf(row.person)?.used ?? 0 }) }}
             </span>

@@ -678,3 +678,235 @@ describe('BookingPopup · a request for a one-on-one session (FE-446)', () => {
     expect(text()).not.toContain('Запрос на запись')
   })
 })
+
+// The words of these states live in the brands' texts (brand-keys.json), so
+// the test catalog renders their key paths.
+describe('BookingPopup · a company pays, or has stopped paying (FE-387)', () => {
+  const paid = { is_free: false, price_cents: 5000 }
+  const company = quote({ amount_cents: 0, paid_cents: 0, company_school_id: 's1' })
+  const DUE = 'user.screens.companyDue'
+
+  function mount(props: Record<string, unknown> = {}): void {
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    app = createApp({
+      render: () => h(BookingPopup, { practice: practice(paid), open: true, ...props }),
+    }).use(createTestI18n())
+    if (pinia === null) throw new Error('pinia is not set up')
+    app.use(pinia)
+    app.mount(host)
+  }
+
+  function buttonOf(label: string): HTMLButtonElement {
+    const button = Array.from(document.querySelectorAll('button')).find(
+      (b) => (b.textContent ?? '').trim() === label,
+    )
+    expect(button, label).toBeDefined()
+    return button as HTMLButtonElement
+  }
+
+  async function press(label: string): Promise<void> {
+    buttonOf(label).click()
+    await flush()
+  }
+
+  const text = (): string => document.body.textContent ?? ''
+  const balanceRow = (): Element | null => document.querySelector('[data-testid="booking-balance"]')
+
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    viewerZone = 'Europe/Berlin'
+    harness.routerPush.mockClear()
+    harness.hasEnough = true
+    harness.balanceCents = 9000
+    harness.previewPurchase.mockReset().mockResolvedValue(company)
+    harness.purchasePractice.mockReset().mockResolvedValue({ company_school_id: 's1' })
+    harness.createRequest.mockReset().mockResolvedValue({})
+    harness.toastSuccess.mockClear()
+    harness.toastInfo.mockClear()
+    harness.toastError.mockClear()
+  })
+
+  afterEach(() => {
+    app?.unmount()
+    host?.remove()
+    app = null
+    host = null
+    harness.balanceCents = 0
+    harness.hasEnough = true
+  })
+
+  it('the company still pays: asked again, then booked once', async () => {
+    mount()
+    await flush()
+
+    await press('Записаться')
+
+    expect(harness.previewPurchase).toHaveBeenCalledTimes(2)
+    expect(harness.purchasePractice).toHaveBeenCalledExactlyOnceWith('p1', undefined)
+    expect(harness.toastSuccess).toHaveBeenCalledTimes(1)
+    expect(harness.toastInfo).not.toHaveBeenCalled()
+  })
+
+  it('the limit ran out in between: nothing is bought until the new total is confirmed', async () => {
+    harness.previewPurchase.mockResolvedValueOnce(company).mockResolvedValue(quote())
+    harness.purchasePractice.mockResolvedValue({ company_school_id: null, package_id: null })
+    mount()
+    await flush()
+
+    await press('Записаться')
+
+    expect(harness.purchasePractice).not.toHaveBeenCalled()
+    expect(harness.toastInfo).toHaveBeenCalledExactlyOnceWith(`${DUE}.changed`)
+    expect(document.querySelector('.popup__total-value')?.textContent).toContain('50,00')
+    expect(text()).toContain(`${DUE}.selfPays`)
+
+    await press(`${DUE}.payFromBalance`)
+
+    expect(harness.purchasePractice).toHaveBeenCalledExactlyOnceWith('p1', undefined)
+  })
+
+  it.each([
+    ['the network drops', () => Promise.reject(new Error('offline'))],
+    ['the answer is empty', () => Promise.resolve(null)],
+  ])('%s on the second read: nothing is bought, the tap can be repeated', async (_how, fail) => {
+    harness.previewPurchase.mockResolvedValueOnce(company).mockImplementationOnce(fail)
+    mount()
+    await flush()
+
+    await press('Записаться')
+
+    expect(harness.purchasePractice).not.toHaveBeenCalled()
+    expect(harness.toastError).toHaveBeenCalledExactlyOnceWith('Ошибка при бронировании')
+
+    await press('Записаться')
+
+    expect(harness.purchasePractice).toHaveBeenCalledTimes(1)
+  })
+
+  it('a second tap while the price is read again books once', async () => {
+    let answer: (value: unknown) => void = () => {}
+    mount()
+    await flush()
+    harness.previewPurchase.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+    )
+
+    const button = buttonOf('Записаться')
+    button.click()
+    button.click()
+    await flush()
+    answer(company)
+    await flush()
+
+    expect(harness.purchasePractice).toHaveBeenCalledTimes(1)
+  })
+
+  it('a retry after a lost answer hears "already booked", not a second charge', async () => {
+    harness.previewPurchase.mockResolvedValue(quote())
+    harness.purchasePractice
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new ApiResponseError(409, 'booked', 'conflict'))
+    mount()
+    await flush()
+
+    await press('Оплатить')
+    await press('Оплатить')
+
+    expect(harness.purchasePractice).toHaveBeenCalledTimes(2)
+    expect(harness.toastError.mock.calls.map((call) => call[0])).toEqual([
+      'Ошибка при бронировании',
+      'Вы уже записаны на эту практику',
+    ])
+    expect(harness.toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it('charged to the balance although the company was to pay: the toast says so', async () => {
+    harness.purchasePractice.mockResolvedValue({ company_school_id: null, package_id: null })
+    mount()
+    await flush()
+
+    await press('Записаться')
+
+    expect(harness.toastInfo).toHaveBeenCalledExactlyOnceWith(`${DUE}.paidFromBalance`)
+    expect(harness.toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it('an empty purchase answer is a booking with no word of who paid', async () => {
+    harness.purchasePractice.mockResolvedValue(null)
+    mount()
+    await flush()
+
+    await press('Записаться')
+
+    expect(harness.toastSuccess).toHaveBeenCalledTimes(1)
+    expect(harness.toastInfo).not.toHaveBeenCalled()
+  })
+
+  it('a request is not sent either when the company stopped paying', async () => {
+    harness.previewPurchase.mockResolvedValueOnce(company).mockResolvedValue(quote())
+    mount({ request: true })
+    await flush()
+
+    await press('Отправить запрос')
+
+    expect(harness.createRequest).not.toHaveBeenCalled()
+    expect(text()).toContain(`${DUE}.selfPays`)
+  })
+
+  it('the limit is used up: the person pays, sees the balance and the price', async () => {
+    harness.previewPurchase.mockResolvedValue(quote())
+    mount({ companyLimitSpent: true })
+    await flush()
+
+    expect(text()).toContain(`${DUE}.selfPays`)
+    expect(balanceRow()?.textContent).toContain('100,00 €')
+    await press(`${DUE}.payFromBalance`)
+
+    // Nothing to ask again: the company was not the payer.
+    expect(harness.previewPurchase).toHaveBeenCalledTimes(1)
+    expect(harness.purchasePractice).toHaveBeenCalledExactlyOnceWith('p1', undefined)
+  })
+
+  it('the limit is used up and the balance is short: the top-up, then nothing is booked', async () => {
+    harness.previewPurchase.mockResolvedValue(quote())
+    harness.hasEnough = false
+    harness.balanceCents = 1000
+    mount({ companyLimitSpent: true })
+    await flush()
+
+    expect(balanceRow()).toBeNull()
+    await press('Пополнить баланс')
+
+    expect(harness.routerPush).toHaveBeenCalledWith({
+      name: 'user-topup',
+      query: { amount_cents: '4000' },
+    })
+    expect(harness.purchasePractice).not.toHaveBeenCalled()
+  })
+
+  it('the limit is used up but no quote came: the popup says it does not know', async () => {
+    harness.previewPurchase.mockRejectedValue(new Error('offline'))
+    mount({ companyLimitSpent: true })
+    await flush()
+
+    expect(text()).toContain('Не удалось проверить, чем оплатится запись')
+    expect(text()).not.toContain(`${DUE}.selfPays`)
+    expect(balanceRow()).toBeNull()
+  })
+
+  it.each([
+    ['a package pays', quote({ package_id: 'pkg1' })],
+    ['the company pays after all', company],
+  ])('the screen said the limit is used up, but %s: the quote wins', async (_who, answer) => {
+    harness.previewPurchase.mockResolvedValue(answer)
+    mount({ companyLimitSpent: true })
+    await flush()
+
+    expect(text()).not.toContain(`${DUE}.selfPays`)
+    expect(balanceRow()).toBeNull()
+  })
+})

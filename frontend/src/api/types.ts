@@ -227,6 +227,8 @@ export type {
   PracticeInsightsResponse,
   PreviewPurchaseRequest,
   PreviewPurchaseResponse,
+  CompanySessionsItem,
+  CompanySessionsResponse,
   PriceChangeRequest,
   PricePeriodResponse,
   PricedResponse,

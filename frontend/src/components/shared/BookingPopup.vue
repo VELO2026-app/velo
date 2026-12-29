@@ -18,6 +18,13 @@
   not a promise: if the package was promised and the purchase spent the balance
   instead (the package got used up in between), the toast says so.
 
+  FE-387: a company's limit runs out in between too, and then the person's
+  money would go. So a quote that named the company is asked again right before
+  the purchase: a changed one is shown and waits for a second tap. What still
+  slips through (between that read and the server's own decision) is said by
+  the toast. With the limit used up (`companyLimitSpent`) the popup says the
+  person pays, shows their balance and names the price on the button.
+
   F5 review fixes:
     C-2: Double tap guard (if purchasing return early)
     C-3: Refresh balance on popup open (watch props.open)
@@ -30,6 +37,7 @@
     practice   -- PracticeResponse from the detail view
     open       -- controls visibility (v-model pattern via emit)
     request    -- send a request for the session instead of booking it
+    companyLimitSpent -- the person's company pays no more: its limit is used up
 
   Emits:
     close      -- close the popup
@@ -97,6 +105,16 @@
     <!-- Who pays when it is not the balance (FE-437) -->
     <p v-if="payerNote" class="popup__payer" data-testid="booking-payer">{{ payerNote }}</p>
 
+    <!-- FE-387: the company's limit is used up, so the person's own balance pays -->
+    <div
+      v-if="selfPaysCompany && !insufficientBalance"
+      class="popup__balance"
+      data-testid="booking-balance"
+    >
+      <span class="popup__label">{{ t('user.screens.companyDue.balance') }}</span>
+      <span class="popup__value">{{ balanceStore.formattedBalance }}</span>
+    </div>
+
     <!-- What a request is, and that the balance is charged before the answer (FE-446) -->
     <div v-if="request" class="popup__payer" data-testid="booking-request">
       <p class="popup__request-line">{{ t('booking.request.note') }}</p>
@@ -137,6 +155,7 @@
 import { t } from '@/locales'
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useQueryCache } from '@pinia/colada'
 import { VModal, VButton } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
 import { useBalanceStore } from '@/stores/balance'
@@ -147,6 +166,7 @@ import { ApiResponseError } from '@/api/client'
 import { isOptionEnabled } from '@/platform/instance'
 import { extractApiError } from '@/composables/useApiError'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
+import { invalidateAfter } from '@/composables/queries/invalidation'
 import { formatDate, formatMoney } from '@/utils/format'
 import { PROMO_ENABLED } from '@/utils/promoFlag'
 import type {
@@ -161,8 +181,10 @@ const props = withDefaults(
     open: boolean
     /** Send a request for the session instead of booking it (FE-446). */
     request?: boolean
+    /** The person's company pays no more here: its limit is used up (FE-387). */
+    companyLimitSpent?: boolean
   }>(),
-  { request: false },
+  { request: false, companyLimitSpent: false },
 )
 
 const emit = defineEmits<{
@@ -182,6 +204,7 @@ const router = useRouter()
 const toast = useToast()
 const balanceStore = useBalanceStore()
 const purchaseBooking = usePurchaseBooking()
+const queryCache = useQueryCache()
 // tz-i18n phase 2 (2.2a): template labels + CTA + toasts via booking.* keys.
 
 // -- State --
@@ -193,6 +216,8 @@ const preview = ref<PreviewPurchaseResponse | null>(null)
 const quoting = ref(false)
 /** The quote never came: the popup does not know who pays. */
 const unchecked = ref(false)
+/** The second read found that the company no longer pays (FE-387). */
+const coverageLost = ref(false)
 /** Bumps on every read and reset; a superseded answer is dropped. */
 let quoteEpoch = 0
 
@@ -227,9 +252,19 @@ const packagePays = computed(() => Boolean(preview.value?.package_id))
 
 const companyPays = computed(() => Boolean(preview.value?.company_school_id))
 
+/** The person pays because their company's limit is used up (FE-387). */
+const selfPaysCompany = computed(
+  () =>
+    (props.companyLimitSpent || coverageLost.value) &&
+    preview.value !== null &&
+    !companyPays.value &&
+    !packagePays.value,
+)
+
 const payerNote = computed(() => {
   if (packagePays.value) return t('user.screens.packages.booking.pays')
   if (companyPays.value) return t('user.screens.packages.booking.company')
+  if (selfPaysCompany.value) return t('user.screens.companyDue.selfPays')
   if (unchecked.value) return t('user.screens.packages.booking.unchecked')
   return ''
 })
@@ -265,6 +300,9 @@ const purchaseButtonText = computed(() => {
   if (props.request) return t('booking.request.cta')
   if (packagePays.value) return t('user.screens.packages.booking.cta')
   if (props.practice.is_free || companyPays.value) return t('booking.cta.signup')
+  if (selfPaysCompany.value) {
+    return t('user.screens.companyDue.payFromBalance', { price: formattedTotal.value })
+  }
   return t('booking.cta.pay')
 })
 
@@ -273,6 +311,7 @@ async function readQuote(): Promise<void> {
   const epoch = ++quoteEpoch
   preview.value = null
   unchecked.value = false
+  coverageLost.value = false
   quoting.value = false
   if (!paymentsOn || props.practice.is_free) return
   quoting.value = true
@@ -310,6 +349,7 @@ function resetState(): void {
   quoteEpoch++
   quoting.value = false
   unchecked.value = false
+  coverageLost.value = false
   promoCode.value = ''
   preview.value = null
   previewing.value = false
@@ -370,6 +410,26 @@ async function sendRequest(): Promise<void> {
   }
 }
 
+/**
+ * FE-387: ask again who pays, right before sending what the company was to
+ * pay. True -- it still does. Otherwise nothing is sent: either the new
+ * figures are on screen and wait for a second tap, or the read failed (said by
+ * a toast) and the company's quote stays for another try.
+ */
+async function companyStillPays(): Promise<boolean> {
+  try {
+    const answer = await previewPurchase(props.practice.id)
+    if (answer.company_school_id) return true
+    preview.value = answer
+    coverageLost.value = true
+    toast.info(t('user.screens.companyDue.changed'))
+    void invalidateAfter(queryCache, 'companyCoverageLost')
+  } catch (e) {
+    toast.error(extractApiError(e, t('booking.toast.bookingError')))
+  }
+  return false
+}
+
 async function onPurchase(): Promise<void> {
   // C-2: Guard against double tap / rapid clicks.
   if (purchasing.value) return
@@ -382,13 +442,19 @@ async function onPurchase(): Promise<void> {
     return
   }
 
+  purchasing.value = true
+  const promisedPackage = packagePays.value
+  const promisedCompany = companyPays.value
+  if (promisedCompany && !(await companyStillPays())) {
+    purchasing.value = false
+    return
+  }
+
   if (props.request) {
     await sendRequest()
     return
   }
 
-  purchasing.value = true
-  const promisedPackage = packagePays.value
   try {
     const appliedPromo = promoApplied.value ? promoCode.value : undefined
     // FE-151: with the payments option off the purchase router is closed
@@ -400,8 +466,11 @@ async function onPurchase(): Promise<void> {
       viaPurchase: topupAvailable,
     })
 
-    if (promisedPackage && purchase && !purchase.package_id && !purchase.company_school_id) {
+    const fromBalance = !!purchase && !purchase.package_id && !purchase.company_school_id
+    if (promisedPackage && fromBalance) {
       toast.info(t('user.screens.packages.booking.paidFromBalance'))
+    } else if (promisedCompany && fromBalance) {
+      toast.info(t('user.screens.companyDue.paidFromBalance'))
     } else toast.success(t('booking.toast.booked'))
     resetState()
     emit('purchased')
@@ -546,6 +615,14 @@ async function onPurchase(): Promise<void> {
   font-family: var(--font-body);
   font-size: var(--velo-fs-14);
   color: var(--velo-text-primary);
+}
+
+/* The person's own balance, when the company's limit is used up (FE-387). */
+.popup__balance {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: var(--velo-gap-15);
 }
 
 /* A request's note (FE-446): the payer line's plate, two lines at most. */

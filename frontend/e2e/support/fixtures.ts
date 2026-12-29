@@ -351,6 +351,7 @@ export function mockSignedIn(api: MockApi, user: Record<string, unknown> = makeU
     has_unread_messages: false,
   })
   api.on('GET', '/api/v1/packages/mine', [])
+  api.on('GET', '/api/v1/company-sessions/me', { items: [] })
   api.on('GET', '/api/v1/practices', paged([]))
   api.on('GET', '/api/v1/taxonomy', { directions: [] })
   api.on('GET', '/api/v1/service-kinds', { service_kinds: [] })

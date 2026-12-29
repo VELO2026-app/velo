@@ -29,22 +29,43 @@ export const INVALIDATES = {
    * `DELETE /bookings/{id}`: the booking turns cancelled, and its practice
    * frees a seat and loses is_booked / is_paid -- in every list that shows it
    * (school feeds, the calendar week) and in its detail. A package of
-   * sessions that paid the booking gets the session back.
+   * sessions that paid the booking gets the session back, and so does a
+   * company's limit.
    */
-  cancelBooking: [keys.bookings.root(), keys.practices.root(), keys.packages.root()],
+  cancelBooking: [
+    keys.bookings.root(),
+    keys.practices.root(),
+    keys.packages.root(),
+    keys.companySessions.root(),
+  ],
   /**
    * `POST /practices/{id}/purchase` or `POST /bookings`: a new booking takes a
    * seat -- every list and the detail of its practice change is_booked /
    * is_paid / seats. Not the school page: a booking makes nobody a member
    * (SchoolMember comes only from an invite, a join or a transfer). A package
-   * of sessions may have paid it.
+   * of sessions or the person's company may have paid it.
    */
-  purchaseBooking: [keys.bookings.root(), keys.practices.root(), keys.packages.root()],
+  purchaseBooking: [
+    keys.bookings.root(),
+    keys.practices.root(),
+    keys.packages.root(),
+    keys.companySessions.root(),
+  ],
   /**
    * `POST /waitlist/{id}/confirm`: the waitlist spot becomes a booking, taking
-   * a seat, and may spend a session of a package.
+   * a seat, and may spend a session of a package or of a company's limit.
    */
-  confirmWaitlist: [keys.bookings.root(), keys.practices.root(), keys.packages.root()],
+  confirmWaitlist: [
+    keys.bookings.root(),
+    keys.practices.root(),
+    keys.packages.root(),
+    keys.companySessions.root(),
+  ],
+  /**
+   * Not a write: a booking's second price preview says the company no longer
+   * pays (FE-387), so what the screens hold about it is out of date.
+   */
+  companyCoverageLost: [keys.packages.root(), keys.companySessions.root()],
   /** `POST /packages`: a new package of sessions, bought or found bought. */
   buyPackage: [keys.packages.root()],
   /** `POST /bookings/{id}/join`: sets `joined_at` on the booking. */

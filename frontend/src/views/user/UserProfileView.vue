@@ -4,6 +4,8 @@
   User profile main screen. Matches Figma node 4715:3464 (70_Profile):
     - Header: avatar, name (no email -- email is a future, separately
       collected field, NOT the Telegram username, so it is not shown here)
+    - The sessions a company pays for its employee (FE-387, payments on):
+      views/user/company/CompanySessionsSection
     - Stats row: two cards -- attended practices
       (i18n:user.screens.userProfile.practicesStat) and attended hours
       (i18n:user.screens.userProfile.hoursStat),
@@ -45,6 +47,9 @@
       </div>
       <h1 class="profile__name">{{ displayName }}</h1>
     </VCard>
+
+    <!-- FE-387: the company's sessions left (nothing for someone without a company). -->
+    <CompanySessionsSection />
 
     <!-- Stats: practices + hours. A failed read is an error with Retry, never a
          real-looking 0 (FE-242). -->
@@ -202,6 +207,7 @@ import { isOptionEnabled } from '@/platform/instance'
 import { useUiStore } from '@/stores/ui'
 import { VAvatar, VStatCard, VCard, VMenuRow, VEmptyState, VButton } from '@/components/ui'
 import RoleSwitchSection from '@/components/shared/RoleSwitchSection.vue'
+import CompanySessionsSection from '@/views/user/company/CompanySessionsSection.vue'
 import MyPackagesSection from '@/views/user/packages/MyPackagesSection.vue'
 import {
   IconPen,

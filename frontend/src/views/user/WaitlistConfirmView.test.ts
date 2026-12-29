@@ -57,8 +57,9 @@ vi.mock('vue-router', () => ({
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
+const toastInfo = vi.fn()
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ error: toastError, success: toastSuccess, info: vi.fn() }),
+  useToast: () => ({ error: toastError, success: toastSuccess, info: toastInfo }),
 }))
 
 const HOUR = 3600 * 1000
@@ -155,6 +156,7 @@ beforeEach(() => {
   back.mockReset()
   toastError.mockReset()
   toastSuccess.mockReset()
+  toastInfo.mockReset()
   vi.mocked(waitlistApi.getMyWaitlist)
     .mockReset()
     .mockResolvedValue(page([entry()]))
@@ -441,5 +443,60 @@ describe('WaitlistConfirmView · who pays (FE-437)', () => {
     mount()
     await flush()
     expect(bookingsApi.previewPurchase).not.toHaveBeenCalled()
+  })
+})
+
+describe('WaitlistConfirmView · the company stops paying (FE-387)', () => {
+  const company = quote({ paid_cents: 0, company_school_id: 's1' })
+
+  async function press(): Promise<void> {
+    buttonWith('Подтвердить место')?.click()
+    await flush()
+  }
+
+  it('still paying: asked again, then confirmed', async () => {
+    vi.mocked(bookingsApi.previewPurchase).mockResolvedValue(company)
+    mount()
+    await flush()
+
+    await press()
+
+    expect(bookingsApi.previewPurchase).toHaveBeenCalledTimes(2)
+    expect(waitlistApi.confirmWaitlist).toHaveBeenCalledExactlyOnceWith('w1')
+  })
+
+  it('no longer paying: the balance is named and nothing is confirmed until a second press', async () => {
+    vi.mocked(bookingsApi.previewPurchase).mockResolvedValueOnce(company)
+    mount()
+    await flush()
+
+    await press()
+
+    expect(waitlistApi.confirmWaitlist).not.toHaveBeenCalled()
+    expect(payer()).toContain('С баланса спишется 15')
+    // The words live in the brand packages: with no package the key shows.
+    expect(toastInfo).toHaveBeenCalledExactlyOnceWith('user.screens.companyDue.changed')
+
+    await press()
+
+    expect(waitlistApi.confirmWaitlist).toHaveBeenCalledTimes(1)
+  })
+
+  it('the second read drops on the network: nothing is confirmed, the press can be repeated', async () => {
+    vi.mocked(bookingsApi.previewPurchase)
+      .mockResolvedValueOnce(company)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(company)
+    mount()
+    await flush()
+
+    await press()
+
+    expect(waitlistApi.confirmWaitlist).not.toHaveBeenCalled()
+    expect(toastError).toHaveBeenCalledTimes(1)
+
+    await press()
+
+    expect(waitlistApi.confirmWaitlist).toHaveBeenCalledTimes(1)
   })
 })

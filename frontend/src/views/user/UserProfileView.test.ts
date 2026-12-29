@@ -50,6 +50,10 @@ import { applyInstanceConfig } from '@/platform/instance'
 import type { UserResponse, UserStatsResponse } from '@/api/types'
 
 vi.mock('@/api/bookings')
+// FE-387: the company's sessions section; its own tests are beside it.
+vi.mock('@/api/companySessions', () => ({
+  getMyCompanySessions: vi.fn(() => Promise.resolve([])),
+}))
 // FE-437: the packages section; its own tests are beside it.
 vi.mock('@/api/packages', () => ({
   getMyPackages: vi.fn(() => Promise.resolve([])),

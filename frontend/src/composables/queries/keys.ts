@@ -217,6 +217,13 @@ export const keys = {
     /** `POST /practices/{id}/preview-purchase` -- who would pay a booking of one practice. */
     payer: (practiceId: string) => ['packages', 'payer', practiceId] as const,
   },
+  /** The sessions a company pays for the signed-in employee (FE-387). */
+  companySessions: {
+    /** Prefix of every company-sessions key. */
+    root: () => ['company-sessions'] as const,
+    /** `GET /company-sessions/me` -- the limit and the remainder in each company. */
+    mine: () => ['company-sessions', 'mine'] as const,
+  },
   /** The velpay top-up (FE-379). */
   payments: {
     /** Prefix of every payments key. */

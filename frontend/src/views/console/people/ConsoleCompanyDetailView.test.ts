@@ -770,6 +770,21 @@ describe('CompanyEmployees', () => {
     )
   })
 
+  it('marks a member with no sessions left (FE-387)', async () => {
+    limit = { count: 3, period: 'month' }
+    people = [person(1)]
+    vi.mocked(companiesApi.getCompanyLimitUsage).mockImplementation(async () => ({
+      ...limitAnswer(),
+      employees: [
+        { user_id: 'e1', display_name: 'Employee 1', is_student: true, used: 3, remaining: 0 },
+      ],
+    }))
+    await mount(EMPLOYEES)
+
+    expect(cells(0)[4]?.replace(/\s/g, '')).toBe('0использовано3')
+    expect(employees()?.querySelector('.console-badge--warning')?.textContent?.trim()).toBe('0')
+  })
+
   it('asks the server for a status and a search, from the first page', async () => {
     await mount(`${EMPLOYEES}&page=2`)
 
