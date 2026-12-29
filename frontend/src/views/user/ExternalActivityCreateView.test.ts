@@ -370,6 +370,19 @@ describe('ExternalActivityCreateView', () => {
       expect(saveBtn().textContent?.trim()).toBe('Сохранить')
     })
 
+    // FE-556: .velo-field-trigger draws the ring on focus, and a tap gives a button none by itself.
+    it.each([
+      ['date', 0],
+      ['time', 1],
+    ] as const)('the %s picker wears the field ring and takes focus when pressed', (_name, at) => {
+      mount()
+      const trigger = picker(at)
+
+      expect(trigger.classList.contains('velo-field-trigger')).toBe(true)
+      trigger.click()
+      expect(document.activeElement).toBe(trigger)
+    })
+
     it('the Thoughts field has no mic while the voice flag is off (FE-326)', () => {
       voiceGate.on = false
       mount()

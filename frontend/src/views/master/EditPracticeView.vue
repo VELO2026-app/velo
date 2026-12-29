@@ -1288,6 +1288,13 @@ async function remove(): Promise<void> {
   opacity: 0.6;
 }
 
+/* VChip has no disabled look of its own: in a locked practice the group chips fade like the
+   radios beside them, or they would read as pressable (FE-556). */
+.edit-practice__fieldset:disabled:not(.edit-practice__fieldset--saving) :deep(.v-chip) {
+  cursor: default;
+  opacity: 0.5;
+}
+
 /* -- A labelled field outside the DS inputs: the date/time pickers
    (PracticeSchedulePicker, which owns the plate) and the audience block. -- */
 .edit-practice__field {

@@ -87,6 +87,7 @@
             <button
               type="button"
               class="mn-sched__field velo-field-trigger"
+              :aria-invalid="!!scheduleTimeError || undefined"
               :aria-describedby="scheduleTimeError ? 'err-sched-time' : undefined"
               @click="openTimePicker('from', $event)"
             >
@@ -96,6 +97,7 @@
             <button
               type="button"
               class="mn-sched__field velo-field-trigger"
+              :aria-invalid="!!scheduleTimeError || undefined"
               :aria-describedby="scheduleTimeError ? 'err-sched-time' : undefined"
               @click="openTimePicker('to', $event)"
             >
