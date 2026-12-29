@@ -12,7 +12,8 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { setLocale } from '@/locales'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, type App } from 'vue'
 import MonthSheet from './MonthSheet.vue'
 
@@ -75,6 +76,26 @@ const markedKeys = () =>
   Array.from(document.body.querySelectorAll('.month-sheet__day--marked'), (el) =>
     el.getAttribute('data-day'),
   )
+
+describe('MonthSheet -- west of UTC', () => {
+  // ru reads its month names from the catalog's locale too; en shows the trap plainly.
+  beforeEach(async () => {
+    vi.stubEnv('TZ', 'America/New_York')
+    await setLocale('en')
+  })
+  afterEach(async () => {
+    vi.unstubAllEnvs()
+    await setLocale('ru')
+  })
+
+  it('names a January January', () => {
+    mount({ month: '2027-01' })
+
+    expect(document.body.querySelector('.month-sheet__month')?.textContent?.trim()).toBe(
+      'January 2027',
+    )
+  })
+})
 
 describe('MonthSheet -- the grid', () => {
   it('names the month and its year', () => {

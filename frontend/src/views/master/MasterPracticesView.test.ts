@@ -1769,6 +1769,24 @@ describe('MasterPracticesView', () => {
           },
         )
       }
+      /** As `serve`, but the page at `held` waits until the test answers it. */
+      function serveHolding(held: number, items = ITEMS) {
+        const gate = { release: (): void => {}, fail: (): void => {} }
+        vi.mocked(mastersApi.getMyPractices).mockImplementation(
+          async (bucket: 'upcoming' | 'past', _limit = 20, offset = 0) => {
+            if (bucket !== 'upcoming') return page([])
+            if (offset === held) {
+              await new Promise<void>((resolve, reject) => {
+                gate.release = () => resolve()
+                gate.fail = () => reject(new ApiResponseError(503, 'Сеть недоступна', 'net_down'))
+              })
+            }
+            return page(items.slice(offset, offset + 1), items.length, offset)
+          },
+        )
+        return gate
+      }
+      const dayLoader = () => host?.querySelector('.master-practices__loader') ?? null
       const upcomingOffsets = (): number[] =>
         vi
           .mocked(mastersApi.getMyPractices)
@@ -1877,6 +1895,72 @@ describe('MasterPracticesView', () => {
 
         expect(upcomingOffsets()).toEqual([0, 1, 2, 2])
         expect(inSheet('.month-sheet__legend-dot')).not.toBeNull()
+      })
+
+      it('a page only the month needs leaves a day without sessions as it is, loading or failed', async () => {
+        // Nothing today, and the first page (28 July) already reaches past it.
+        const gate = serveHolding(1, ITEMS.slice(1))
+        await mountSettled()
+
+        await openMonth()
+
+        expect(upcomingOffsets()).toEqual([0, 1])
+        expect(dayLoader()).toBeNull()
+        await tapInSheet('[aria-label="Закрыть"]')
+        gate.fail()
+        await settlePages()
+        expect(text()).toContain('На этот день практик нет')
+        expect(text()).not.toContain('Не удалось загрузить практики этого дня')
+        expect(toastError).toHaveBeenCalledWith('Не удалось загрузить практики')
+      })
+
+      it('a day picked while a page is on its way waits for it', async () => {
+        const gate = serveHolding(2)
+        await mountSettled()
+        await openMonth() // July needs the third page
+
+        await tapInSheet('[data-day="2026-07-30"]')
+
+        expect(dayLoader()).not.toBeNull()
+        expect(text()).not.toContain('На этот день практик нет')
+        gate.release()
+        await settlePages()
+        expect(dayLoader()).toBeNull()
+        expect(text()).toContain('На этот день практик нет')
+      })
+
+      it('a page that fails after the sheet went back to a loaded month is not said there', async () => {
+        const gate = serveHolding(3)
+        await mountSettled()
+        await openMonth() // July: three pages
+        await tapInSheet('.month-sheet__next') // August: the fourth, held
+        await tapInSheet('.month-sheet__prev')
+
+        gate.fail()
+        await settlePages()
+
+        expect(inSheet('.month-sheet__foot button')).toBeNull()
+        expect(inSheet('.month-sheet__legend-dot')).not.toBeNull()
+      })
+
+      it('opens the month the ribbon was dragged to', async () => {
+        serve()
+        await mountSettled()
+        const viewport = host?.querySelector('.week-strip__viewport')
+        const pointer = (type: string, x: number) =>
+          viewport?.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: 10, bubbles: true }))
+        pointer('pointerdown', 1500)
+        pointer('pointermove', 100) // as far as one drag goes: 23 days, into August
+        pointer('pointerup', 100)
+        await vi.advanceTimersByTimeAsync(300)
+        await settlePages()
+
+        // The next tap is a press of its own, which ends the drag's click guard.
+        pointer('pointerdown', 100)
+        pointer('pointerup', 100)
+        await openMonth()
+
+        expect(tidy(inSheet('.month-sheet__month')?.textContent)).toBe('Август 2026')
       })
 
       it('a list that never loaded is said in the sheet, and «Повторить» loads it', async () => {

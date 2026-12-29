@@ -185,9 +185,8 @@ export const calendarWeekQuery = defineQueryOptions((params: CalendarFeedParams)
  */
 export const calendarMonthQuery = defineQueryOptions((params: CalendarFeedParams) => ({
   key: keys.practices.calendarMonth(params),
-  query: async ({ signal }: { signal: AbortSignal }): Promise<PracticeResponse[]> => {
+  query: async (): Promise<PracticeResponse[]> => {
     const items = await readRange(feedQuery(params), MONTH_FEED_MAX_PAGES)
-    if (!signal.aborted) seedPractices(items)
     return inSchoolContext(items, params)
   },
   refetchOnWindowFocus: false,
@@ -397,6 +396,8 @@ export function useCalendarWeek() {
 
   return {
     weekPractices,
+    /** The answer as it came: in the school scope, the school's whole upcoming feed. */
+    feed: query.data,
     loading,
     fetching,
     failed,
@@ -413,12 +414,20 @@ export function useCalendarWeek() {
 /**
  * The dots of the month sheet (FE-402): the days of `month` ('YYYY-MM', null
  * while the sheet is closed) that hold a practice, under the calendar's facets
- * and scope. A school's calendar reads its whole feed, already loaded.
+ * and scope.
  *
  * @remarks
- * Call in the screen's setup.
+ * Call in the screen's setup, with the screen's useCalendarWeek. A school's
+ * calendar has its whole feed in that query, and the marks read it from there:
+ * a second useQuery on the same key must not be added. Colada counts observers
+ * per component, so the one that moved to another key would take the screen
+ * off the entry (no refetch on a reset, then garbage collection), and a
+ * disabled one would hand the entry its own `enabled: false`.
  */
-export function useCalendarMonthMarks(month: Readonly<Ref<string | null>>) {
+export function useCalendarMonthMarks(
+  month: Readonly<Ref<string | null>>,
+  week: Pick<ReturnType<typeof useCalendarWeek>, 'feed' | 'fetching' | 'error' | 'refetch'>,
+) {
   const store = useCalendarStore()
   const viewerTz = useViewerTimezone()
   const auth = useAuthStore()
@@ -426,19 +435,21 @@ export function useCalendarMonthMarks(month: Readonly<Ref<string | null>>) {
   const query = useQuery<PracticeResponse[]>(() => {
     const { school, ...feed } = store.weekParams
     const shown = month.value ?? localDateKey(new Date()).slice(0, 7)
-    const options = school
-      ? schoolCalendarFeedQuery(school)
-      : calendarMonthQuery({ ...feed, ...monthRange(shown) })
-    return { ...options, enabled: month.value !== null }
+    return {
+      ...calendarMonthQuery({ ...feed, ...monthRange(shown) }),
+      enabled: !school && month.value !== null,
+    }
   })
 
-  const loading = computed(
-    () => query.data.value === undefined && query.asyncStatus.value === 'loading',
+  const inSchool = computed(() => !!store.weekParams.school)
+  const data = computed(() => (inSchool.value ? week.feed.value : query.data.value))
+  const error = computed(() => (inSchool.value ? week.error.value : query.error.value))
+  const fetching = computed(() =>
+    inSchool.value ? week.fetching.value : query.asyncStatus.value === 'loading',
   )
+  const loading = computed(() => data.value === undefined && fetching.value)
   /** Nothing to mark and the request failed: the sheet says so and offers a retry. */
-  const failed = computed(
-    () => query.data.value === undefined && query.error.value != null && !loading.value,
-  )
+  const failed = computed(() => data.value === undefined && error.value != null && !loading.value)
 
   /**
    * Day keys with a practice not yet started.
@@ -446,15 +457,15 @@ export function useCalendarMonthMarks(month: Readonly<Ref<string | null>>) {
    * @param nowMs - The caller's reactive clock (epoch ms).
    */
   function markedDays(nowMs: number): Set<string> {
-    const practices = notTaken(query.data.value ?? [], auth.user?.id)
+    const practices = notTaken(data.value ?? [], auth.user?.id)
     return upcomingDayKeys(practices, nowMs, viewerTz.value ?? 'UTC')
   }
 
   return {
     loading,
     failed,
-    error: query.error,
+    error,
     markedDays,
-    refetch: () => query.refetch(),
+    refetch: () => (inSchool.value ? week.refetch() : query.refetch()),
   }
 }

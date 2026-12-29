@@ -322,6 +322,28 @@ describe('WeekStrip -- the month button (FE-402)', () => {
     monthButton().click()
 
     expect(openMonth).toHaveBeenCalledTimes(1)
+    expect(openMonth).toHaveBeenCalledWith('2026-08')
+  })
+
+  // The selected day of every mount is 27 August.
+  it.each([
+    ['another month only: that month', [5, 6, 7, 8, 9, 10, 11], 9, '2026-10'],
+    ["two months, one the selected day's: that one", [30, 31, 32, 33, 34, 35, 36], 7, '2026-08'],
+    [
+      'two months, neither the selected: the one with most of the five days',
+      [29, 30, 31, 32, 33, 34, 35],
+      8,
+      '2026-10',
+    ],
+  ])('opens a month the button names (%s)', (_name, dates, monthIndex, month) => {
+    mount(
+      7,
+      dates.map((d) => new Date(2026, monthIndex, d)),
+    )
+
+    monthButton().click()
+
+    expect(openMonth).toHaveBeenCalledWith(month)
   })
 
   it('a drag that starts on it moves the ribbon and opens nothing', async () => {

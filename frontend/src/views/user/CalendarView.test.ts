@@ -104,8 +104,9 @@ import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, reactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
-import { PiniaColada } from '@pinia/colada'
+import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
+import { keys } from '@/composables/queries/keys'
 import { APP_SETTINGS_START, applyAppSettings } from '@/utils/appSettings'
 import CalendarView from '@/views/user/CalendarView.vue'
 import * as practicesApi from '@/api/practices'
@@ -1229,6 +1230,112 @@ describe('CalendarView', () => {
 
       expect(dottedSheetDays()).toEqual(['2026-07-28'])
       expect(practicesApi.getPractices).not.toHaveBeenCalled()
+    })
+
+    it("a school's feed that did not load is said in the sheet, and «Повторить» reads it", async () => {
+      vi.mocked(cgApi.getSchoolPractices).mockRejectedValue(new Error('offline'))
+      mount({ schoolId: 'g7' })
+      await flush()
+
+      await openMonth()
+
+      expect(inSheet('.month-sheet__foot button')).not.toBeNull()
+      let answer: (feed: PaginatedPracticesResponse) => void = () => {}
+      vi.mocked(cgApi.getSchoolPractices).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      inSheet<HTMLButtonElement>('.month-sheet__foot button')?.click()
+      await flush()
+      expect(inSheet('.month-sheet__foot [role="status"]')).not.toBeNull()
+
+      answer(page([practice('sp1', { scheduled_at: '2026-07-28T09:00:00Z' })]))
+      await flush()
+      expect(dottedSheetDays()).toEqual(['2026-07-28'])
+    })
+
+    it('opens the month the ribbon was scrolled to, the selected day kept', async () => {
+      mount()
+      await flush()
+      const store = useCalendarStore()
+      const selected = store.selectedDate
+      store.shiftDays(20) // the five visible days: 9..13 August
+      await flush()
+
+      await openMonth()
+
+      expect(sheetMonth()).toBe('Август 2026')
+      expect(store.selectedDate).toBe(selected)
+    })
+
+    it('reads a busy month past the five pages a week reads', async () => {
+      // One session a day, two a page: each page after the first adds one day.
+      const dates = [21, 22, 23, 24, 25, 26, 27, 28].map((d) => `2026-07-${d}`)
+      const busy = dates.map((d) => practice(d, { scheduled_at: `${d}T09:00:00Z` }))
+      vi.mocked(practicesApi.getPractices).mockImplementation(async (query) => {
+        const from = Date.parse((query as { date_from: string }).date_from)
+        const rest = busy.filter((p) => Date.parse(p.scheduled_at) >= from)
+        return page(rest.slice(0, 2), rest.length)
+      })
+      mount()
+      await flush()
+
+      await openMonth()
+      await flush()
+
+      expect(dottedSheetDays()).toEqual(dates)
+    })
+
+    it('a reset of the practice lists rereads the open month, its dots kept meanwhile and after a failure', async () => {
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(
+        page([practice('p2', { scheduled_at: '2026-07-28T09:00:00Z' })]),
+      )
+      mount()
+      await flush()
+      await openMonth()
+      let fail: () => void = () => {}
+      const held = new Promise<PaginatedPracticesResponse>((_, reject) => {
+        fail = () => reject(new Error('offline'))
+      })
+      vi.mocked(practicesApi.getPractices).mockClear().mockReturnValue(held)
+
+      void useQueryCache(pinia)
+        .invalidateQueries({ key: keys.practices.lists() })
+        .catch(() => {})
+      await flush()
+
+      // The week asks again, and so does the month.
+      expect(practicesApi.getPractices).toHaveBeenCalledTimes(2)
+      expect(inSheet('.month-sheet__foot [role="status"]')).toBeNull()
+      fail()
+      await flush()
+      expect(inSheet('.month-sheet__foot button')).toBeNull()
+      expect(dottedSheetDays()).toEqual(['2026-07-28'])
+    })
+
+    it("leaves a school's calendar rereading after a reset, on a return and after the sheet", async () => {
+      vi.mocked(cgApi.getSchoolPractices).mockResolvedValue({
+        items: [],
+        total: 0,
+        limit: 100,
+        offset: 0,
+      })
+      mount({ schoolId: 'g7' })
+      await flush()
+      // The screen again, over the feed still cached: nothing re-reads it on its own.
+      app?.unmount()
+      host?.remove()
+      mount({ schoolId: 'g7' })
+      await flush()
+      await openMonth()
+      inSheet<HTMLButtonElement>('[aria-label="Закрыть"]')?.click()
+      await flush()
+      expect(cgApi.getSchoolPractices).toHaveBeenCalledTimes(1)
+
+      await useQueryCache(pinia).invalidateQueries({ key: keys.practices.lists() })
+
+      expect(cgApi.getSchoolPractices).toHaveBeenCalledTimes(2)
     })
   })
 

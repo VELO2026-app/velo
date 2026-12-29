@@ -89,7 +89,7 @@
       :max-back-days="strip.maxBackDays.value"
       @select-day="strip.selectDay"
       @shift-days="strip.shiftDays"
-      @open-month="openMonth"
+      @open-month="monthShown = $event"
     />
 
     <!-- The month view of the strip (FE-402) -->
@@ -538,9 +538,14 @@ function pagesMissingThrough(dayKey: string): boolean {
   return dayKeyFor(last) <= shiftDayKey(dayKey, TZ_SLACK_DAYS)
 }
 
-// A page being fetched for the strip: an empty day waits for it instead of
-// reading "no practices".
-const coverPending = ref(false)
+// A page of the loop below is on its way.
+const pageInFlight = ref(false)
+// An empty day waits for a page it needs instead of reading "no practices". Only
+// the SELECTED day's need counts (the month sheet and the later pills ask for
+// pages too), read live: a day may be picked while a page is on its way.
+const coverPending = computed(
+  () => pageInFlight.value && pagesMissingThrough(strip.selectedDate.value),
+)
 // The text of a page that failed while the selected day is still unknown (empty):
 // the day shows it with «Retry» instead of "no practices".
 const coverError = ref<string | null>(null)
@@ -572,7 +577,7 @@ async function loadPagesForStrip(): Promise<void> {
   try {
     while (pagesStillWanted()) {
       const loaded = upcoming.practices.value.length
-      coverPending.value = true
+      pageInFlight.value = true
       await upcoming.loadMore()
       // A page that adds nothing would ask again for ever.
       if (upcoming.practices.value.length === loaded) break
@@ -580,16 +585,17 @@ async function loadPagesForStrip(): Promise<void> {
   } catch (e) {
     if (leaving) return
     pageError.value = extractApiError(e, t('common.checkConnection'))
-    // A day that has practices keeps them and the master is told; an empty day is
-    // unknown, not empty -- it shows the error and a way to retry.
-    if (dayPractices.value.length > 0) {
-      toast.error(extractApiError(e, t('masterScreens.masterPractices.loadFailed')))
-    } else {
+    // A day the loaded pages settle (it has practices, or they reach past it)
+    // keeps what it shows and the master is told; an unknown day shows the error
+    // and a way to retry.
+    if (dayPractices.value.length === 0 && pagesMissingThrough(strip.selectedDate.value)) {
       coverError.value = extractApiError(e, t('common.checkConnection'))
+    } else {
+      toast.error(extractApiError(e, t('masterScreens.masterPractices.loadFailed')))
     }
   } finally {
     covering = false
-    coverPending.value = false
+    pageInFlight.value = false
   }
 }
 
@@ -609,11 +615,6 @@ const monthUncovered = computed(
 const monthError = computed(() =>
   monthUncovered.value ? (currentError.value ?? pageError.value) : null,
 )
-
-/** The sheet opens on the month of the selected day. */
-function openMonth(): void {
-  monthShown.value = strip.selectedDate.value.slice(0, 7)
-}
 
 /** «Retry» in the sheet: the list's first load, or the page that failed. */
 function retryMonth(): void {

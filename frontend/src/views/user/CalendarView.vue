@@ -77,7 +77,7 @@
           :max-back-days="store.maxBackDays"
           @select-day="store.selectDay"
           @shift-days="store.shiftDays"
-          @open-month="openMonth"
+          @open-month="monthShown = $event"
         />
       </div>
     </Teleport>
@@ -392,15 +392,11 @@ const daysWithPractices = computed<Set<string>>(() => week.daysWithPractices(now
 // -- The month sheet (FE-402) --
 /** The month on view, 'YYYY-MM'; null while the sheet is closed. */
 const monthShown = ref<string | null>(null)
-const monthMarks = useCalendarMonthMarks(monthShown)
+const monthMarks = useCalendarMonthMarks(monthShown, week)
 const markedDays = computed<Set<string>>(() => monthMarks.markedDays(now.value))
 const monthError = computed(() =>
   monthMarks.failed.value ? wordFeedError(monthMarks.error.value) : null,
 )
-/** The sheet opens on the month of the selected day. */
-function openMonth(): void {
-  monthShown.value = store.selectedDate.slice(0, 7)
-}
 
 // Skeleton in the size of the last settled day (see useRememberedCount).
 const daySkeletons = useRememberedCount(

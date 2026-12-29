@@ -42,7 +42,7 @@
       :max-back-days="store.maxBackDays"
       @select-day="store.selectDay"
       @shift-days="store.shiftDays"
-      @open-month="openMonth"
+      @open-month="monthShown = $event"
     />
 -->
 
@@ -144,8 +144,8 @@ const emit = defineEmits<{
   'select-day': [dateKey: string]
   /** [ribbon] Day-granular commit from the drag (whole days, already clamped). */
   'shift-days': [delta: number]
-  /** The month button was tapped (FE-402). */
-  'open-month': []
+  /** The month button was tapped (FE-402): the month to show, 'YYYY-MM'. */
+  'open-month': [month: string]
 }>()
 
 // Short weekday label of a Date.getDay() value (0=Sun..6=Sat); the labels are
@@ -465,10 +465,17 @@ async function commitDays(k: number): Promise<void> {
   busy = false
 }
 
-/** The month button, unless the tap was really a drag release. */
+/**
+ * The month button, unless the tap was really a drag release. It opens a month
+ * it names: the selected day's when that is one of them, else the one most of
+ * the visible days are in (the ribbon rests here: they are days[0..4]).
+ */
 function onMonthClick(): void {
-  if (suppressClick) return
-  emit('open-month')
+  const middle = props.days[Math.floor(STRIP_VISIBLE_DAYS / 2)]
+  if (suppressClick || !middle) return
+  const selected = props.selectedDate.slice(0, 7)
+  const named = monthList.value.some((m) => m.key === selected)
+  emit('open-month', named ? selected : props.localDateKey(middle).slice(0, 7))
 }
 
 /** A day tap selects; a tap that was really a drag release is swallowed. */
