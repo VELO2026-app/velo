@@ -202,6 +202,32 @@ test('the call page tells PostHog nothing: the mark is on while it is open', asy
   await expect(page.locator('html')).not.toHaveClass(/velo-call/)
 })
 
+test("the host's time is out: the words take the middle of the screen, a press goes through", async ({
+  page,
+}) => {
+  await page.clock.install()
+  await openCall(page, { people: [ANNA, IGOR] }, 'host')
+  await enter(page)
+  await expect(phase(page, 'inCall')).toBeVisible()
+  await page.getByTestId('meet-timer').click()
+  await page.getByTestId('meet-timer-start').click()
+  await page.clock.fastForward(5 * 60_000)
+
+  const words = page.getByTestId('meet-timer-done').locator('> div')
+  await expect(words).toBeVisible()
+  const box = await words.boundingBox()
+  const view = page.viewportSize()
+  if (!box || !view) throw new Error('nothing on screen to measure')
+  expect(Math.abs(box.x + box.width / 2 - view.width / 2)).toBeLessThan(1)
+  expect(Math.abs(box.y + box.height / 2 - view.height / 2)).toBeLessThan(1)
+
+  // A tile lies under the dimmed screen and still takes the press.
+  await page.locator('[data-shape="grid"] button').first().click()
+  await expect(page.getByTestId('meet-main')).toBeVisible()
+  // The press did not wait for the words to go.
+  await expect(page.getByTestId('meet-timer-done')).toHaveCount(1)
+})
+
 // -- The session goes on at the next service (FE-505, BE-422) --
 
 const ENTRY_WAY = `/api/v1/practices/${PRACTICE_ID}/entry`

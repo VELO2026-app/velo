@@ -4,7 +4,7 @@
   A button in the header of the call that shows the time left, and a sheet to
   set it: start, pause, reset. When the time is out the host hears a chime, a
   screen reader is told once, and `telling` is true for five seconds: the call
-  screen shows the line under the header (FE-548, DSGN-80). A dialog over the
+  screen shows the line in its middle (FE-557, DSGN-80). A dialog over the
   screen (`covered`) puts the line off, not the words for a screen reader. The
   counter stays at 0:00 until it is reset or started again.
 
