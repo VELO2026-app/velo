@@ -213,15 +213,13 @@ async function setVisible(active: boolean): Promise<void> {
   flex: 0 0 200px;
 }
 
-/* The textarea takes the look ConsoleCard gives an input: a small label and a
-   light border. */
+/* The textarea takes the small label ConsoleCard gives an input. */
 .catalog-direction :deep(.v-textarea__label) {
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
 }
 
 .catalog-direction :deep(.v-textarea__field:not(:focus)) {
-  border-color: var(--velo-border-light);
   font-size: var(--velo-fs-16);
 }
 

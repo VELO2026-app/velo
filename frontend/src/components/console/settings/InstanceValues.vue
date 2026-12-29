@@ -351,19 +351,13 @@ async function save(group: SettingGroup): Promise<void> {
   margin-bottom: 0;
 }
 
-/* A field with a unit (the kit's affix box) and the select take the look ConsoleCard
-   gives a plain input: its rules do not reach them. */
-.values__field :deep(.v-input:not(.v-input--error) .v-input__box:not(:focus-within)) {
-  border-color: var(--velo-border-light);
-}
-
+/* The select takes the small label ConsoleCard gives an input: its rules do not reach it. */
 .values__field :deep(.v-select__label) {
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
 }
 
-.values__field :deep(.v-select:not(.v-select--error) .v-select__field:not(:focus)) {
-  border-color: var(--velo-border-light);
+.values__field :deep(.v-select__field:not(:focus)) {
   font-size: var(--velo-fs-16);
 }
 
