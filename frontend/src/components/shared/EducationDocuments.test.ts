@@ -131,13 +131,24 @@ describe('the caption goes first', () => {
     ['Diploma', '  ', '2015', 'fillCaption'],
     ['Diploma', 'KNU', '', 'fillCaption'],
     ['Diploma', 'KNU', '1899', 'wrongYear'],
-    ['Diploma', 'KNU', 'year', 'wrongYear'],
+    // Digits only (FE-550): "2e3" holds "23", never the year 2000.
+    ['Diploma', 'KNU', '2e3', 'wrongYear'],
     ['Diploma', 'KNU', next, 'wrongYear'],
   ])('%j, %j, %j: %s, no picker', async (title, place, year, key) => {
     const wrapper = await open()
     await fill(wrapper, title, place, year)
     expect(await tapZone(wrapper)).toBe(false)
     expect(problem(wrapper)).toBe(`${KEY}.${key}`)
+  })
+
+  it('keeps the digits of a pasted year (FE-550): no native maxlength to cut it first', async () => {
+    const wrapper = await open()
+    const year = wrapper.findAll('.v-input__field')[2]
+
+    await year?.setValue(' 2015 г.')
+
+    expect((year?.element as HTMLInputElement).value).toBe('2015')
+    expect(year?.attributes('maxlength')).toBeUndefined()
   })
 
   it('a whole one opens the picker', async () => {

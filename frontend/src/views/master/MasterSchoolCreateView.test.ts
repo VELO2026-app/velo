@@ -76,9 +76,11 @@ function inputs(): HTMLInputElement[] {
 
 async function type(values: [string, string]): Promise<void> {
   const fields = inputs()
-  for (let i = 0; i < values.length; i++) {
-    fields[i]!.value = values[i]!
-    fields[i]!.dispatchEvent(new Event('input'))
+  for (const [i, value] of values.entries()) {
+    const field = fields[i]
+    if (!field) throw new Error(`no input ${i}`)
+    field.value = value
+    field.dispatchEvent(new Event('input'))
   }
   await flush()
 }
@@ -247,5 +249,13 @@ describe('MasterSchoolCreateView', () => {
     buttonWith('К моим школам')?.click()
     await flush()
     expect(replace).toHaveBeenCalledWith({ name: 'master-schools' })
+  })
+
+  it('FE-550: holds the name to 100 characters and the description to 500', async () => {
+    mount()
+    await flush()
+
+    expect(inputs()[0]?.maxLength).toBe(100)
+    expect(host?.querySelector<HTMLTextAreaElement>('textarea')?.maxLength).toBe(500)
   })
 })

@@ -70,6 +70,7 @@
           <VInput
             v-model="search"
             kind="search"
+            maxlength="100"
             :placeholder="t('masterScreens.masterGroups.search.placeholder')"
             :aria-label="t('masterScreens.masterGroups.search.aria')"
             @focus="onFieldFocus"

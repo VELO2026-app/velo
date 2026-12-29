@@ -81,5 +81,10 @@ export function useEmailCheck(
       if (pressing) leftByPress = true
       else judge()
     },
+    /** Forget what was said: the form is opened anew, a stored value is not judged. */
+    resetFormat: (): void => {
+      leftByPress = false
+      shown.value = false
+    },
   }
 }

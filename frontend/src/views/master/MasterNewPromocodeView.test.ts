@@ -30,6 +30,7 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
+import i18n from '@/locales'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
@@ -122,8 +123,12 @@ function typeCode(value: string): void {
   input.dispatchEvent(new Event('input'))
 }
 
+function limitField(): HTMLInputElement | null {
+  return host?.querySelector<HTMLInputElement>('[data-testid="promo-limit"]') ?? null
+}
+
 function typeLimit(value: string): void {
-  const input = host?.querySelector<HTMLInputElement>('input[type="number"]')
+  const input = limitField()
   if (!input) throw new Error('limit input not rendered')
   input.value = value
   input.dispatchEvent(new Event('input'))
@@ -340,16 +345,20 @@ describe('MasterNewPromocodeView', () => {
       typeLimit('0')
       await flush()
 
-      expect(host?.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe('1')
+      expect(limitField()?.value).toBe('1')
     })
 
-    it('clamps a negative up to 1', async () => {
+    it('keeps a minus, a fraction and an exponent out of the field (FE-550)', async () => {
       mount()
       await flush()
-      typeLimit('-5')
+      typeLimit('5')
       await flush()
 
-      expect(host?.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe('1')
+      for (const bad of ['-5', '1.5', '1e3']) {
+        typeLimit(bad)
+        await flush()
+        expect(limitField()?.value).toBe('5')
+      }
     })
 
     it('clamps AGAIN when the field is already at 1 -- the second clamp is the one that used to break', async () => {
@@ -368,11 +377,11 @@ describe('MasterNewPromocodeView', () => {
 
       typeLimit('0')
       await flush()
-      expect(host?.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe('1')
+      expect(limitField()?.value).toBe('1')
 
       typeLimit('0')
       await flush()
-      expect(host?.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe('1')
+      expect(limitField()?.value).toBe('1')
     })
 
     it('the clamped value is what actually reaches the API', async () => {
@@ -391,7 +400,7 @@ describe('MasterNewPromocodeView', () => {
       button('Создать промокод')?.click()
       await flush()
 
-      expect(host?.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe('1')
+      expect(limitField()?.value).toBe('1')
       expect(sentBody().max_uses).toBe(1)
     })
 
@@ -405,7 +414,7 @@ describe('MasterNewPromocodeView', () => {
       typeLimit('')
       await flush()
 
-      expect(host?.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe('')
+      expect(limitField()?.value).toBe('')
     })
 
     it('leaves a valid limit alone', async () => {
@@ -414,7 +423,7 @@ describe('MasterNewPromocodeView', () => {
       typeLimit('25')
       await flush()
 
-      expect(host?.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe('25')
+      expect(limitField()?.value).toBe('25')
     })
   })
 
@@ -583,5 +592,52 @@ describe('MasterNewPromocodeView', () => {
 
       expect(sentBody().discount_percent).toBe(15)
     })
+  })
+})
+
+describe('MasterNewPromocodeView: what the code field takes (FE-550)', () => {
+  const code = (): HTMLInputElement => {
+    const el = host?.querySelector<HTMLInputElement>('input')
+    if (!el) throw new Error('code input not rendered')
+    return el
+  }
+
+  it('stops at 50 characters and spares the code the keyboard help', async () => {
+    mount()
+    await flush()
+
+    expect(code().maxLength).toBe(50)
+    expect(code().getAttribute('autocomplete')).toBe('off')
+    expect(code().getAttribute('autocapitalize')).toBe('characters')
+    expect(code().getAttribute('autocorrect')).toBe('off')
+    expect(code().getAttribute('spellcheck')).toBe('false')
+  })
+
+  it('does not send a code shorter than 3 characters, spaces not counted', async () => {
+    // The word is the brand packages'.
+    i18n.global.mergeLocaleMessage('ru', {
+      masterScreens: { masterNewPromocode: { validation: { codeTooShort: 'min {min}' } } },
+    })
+    mount()
+    await flush()
+
+    typeCode('  ab  ')
+    await flush()
+    button('Создать')?.click()
+    await flush()
+    await flush()
+
+    expect(promosApi.createPromo).not.toHaveBeenCalled()
+    expect(toastError).toHaveBeenCalledWith('min 3')
+    const row = (): Element | null | undefined => host?.querySelector('.v-field-error--open')
+    expect(row()?.textContent?.trim()).toBe('min 3')
+
+    // The words stay while the code is still short, and go at three characters.
+    typeCode('a')
+    await flush()
+    expect(row()?.textContent?.trim()).toBe('min 3')
+    typeCode('abc')
+    await flush()
+    expect(row()).toBeNull()
   })
 })

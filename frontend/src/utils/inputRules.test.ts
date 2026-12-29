@@ -1,7 +1,17 @@
 // The rules of the fields that hold more than free text (FE-550).
 
 import { describe, expect, it } from 'vitest'
-import { amountDraft, digitsOnly, isAmount, isEmail, phoneText } from '@/utils/inputRules'
+import {
+  amountDraft,
+  cardNumberText,
+  charCount,
+  countDraft,
+  digitsOnly,
+  isAmount,
+  isEmail,
+  phoneText,
+  revolutText,
+} from '@/utils/inputRules'
 
 describe('isEmail', () => {
   it.each([
@@ -87,5 +97,58 @@ describe('isAmount', () => {
 
   it.each(['10.555', '1,000', '1,000.50', '1..5', '1234567890'])('refuses %j', (draft) => {
     expect(isAmount(draft)).toBe(false)
+  })
+})
+
+describe('charCount', () => {
+  it('counts characters as the backend does: an emoji is one', () => {
+    expect(charCount('abc')).toBe(3)
+    expect(charCount('a🙂')).toBe(2)
+  })
+})
+
+describe('countDraft', () => {
+  it.each([
+    ['', ''],
+    ['0', '0'],
+    ['25', '25'],
+    ['1 000', '1000'],
+    ['999999999', '999999999'],
+  ])('holds %j', (typed, kept) => {
+    expect(countDraft(typed, '7')).toBe(kept)
+  })
+
+  it.each(['-5', '1.5', '1,5', '1e3', '1000000000', 'abc'])(
+    'keeps the previous count over %j',
+    (typed) => {
+      expect(countDraft(typed, '7')).toBe('7')
+    },
+  )
+
+  it('lets an old draft that holds something else be cut down', () => {
+    // Backspace over "1.5" gives "1.": not a count, and neither was "1.5".
+    expect(countDraft('1.', '1.5')).toBe('1')
+    expect(countDraft('1e', '1e3')).toBe('1')
+  })
+})
+
+describe('cardNumberText', () => {
+  it('keeps the digits and the spaces between their groups', () => {
+    expect(cardNumberText('4111 1111 1111 1111')).toBe('4111 1111 1111 1111')
+    expect(cardNumberText('4111-1111-1111-1111 abc')).toBe('4111111111111111 ')
+  })
+})
+
+describe('revolutText', () => {
+  it.each([
+    ['+49 (170) 123-45-67', '+491701234567'],
+    ['(+49) 170 1234567', '+491701234567'],
+    ['+', '+'],
+  ])('cleans the phone %j', (typed, kept) => {
+    expect(revolutText(typed)).toBe(kept)
+  })
+
+  it.each(['@anna', 'anna.k-7', '170 1234567', 'a+b', ''])('leaves the tag %j as typed', (tag) => {
+    expect(revolutText(tag)).toBe(tag)
   })
 })

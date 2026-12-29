@@ -256,11 +256,13 @@
     >
       <VInput
         v-model="editName"
+        maxlength="100"
         :label="t('user.screens.schoolPage.fields.name')"
         :placeholder="t('user.screens.schoolPage.fields.namePlaceholder')"
       />
       <VTextarea
         v-model="editDescription"
+        maxlength="500"
         :label="t('user.screens.schoolPage.edit.description')"
         :placeholder="t('user.screens.schoolPage.edit.descriptionPlaceholder')"
         :rows="3"
@@ -271,11 +273,17 @@
            the server stores the link normalized, and the save surface shows
            the saved-as toast (i18n:user.screens.schoolPage.toast.avatarSaved)
            when it round-trips differently. -->
+      <!-- No native maxlength: a cut link is a broken one. -->
       <VInput
         v-model="editAvatar"
         :label="t('user.screens.schoolPage.edit.avatarLink')"
         placeholder="https://example.com/school.png"
         inputmode="url"
+        autocomplete="off"
+        autocapitalize="none"
+        autocorrect="off"
+        spellcheck="false"
+        :error="avatarError"
       />
       <p class="cgp__edit-hint">
         {{ t('user.screens.schoolPage.imageHint') }}
@@ -313,6 +321,7 @@ import {
 } from '@/composables/queries/schools'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
+import { charCount } from '@/utils/inputRules'
 import { useDiscardGuard } from '@/composables/useDiscardGuard'
 import CalendarPracticeCard from '@/components/shared/CalendarPracticeCard.vue'
 import SchoolTransferBanner from '@/components/shared/SchoolTransferBanner.vue'
@@ -573,7 +582,17 @@ const editDescription = ref('')
  *  absence); in a school that has none it means "still none" -- the key is
  *  simply not sent. */
 const editAvatar = ref('')
+/** The avatar link's longest (schools/schemas.py SchoolAvatarUrl). */
+const AVATAR_URL_MAX_CHARS = 500
 const saving = ref(false)
+// Said by a save, not while the link is typed: a row that opened on leaving the
+// field would move the sheet's Save button from under the press.
+const avatarError = ref('')
+watch(editAvatar, (value) => {
+  if (avatarError.value && avatarProblem(value.trim()) !== avatarError.value) {
+    avatarError.value = ''
+  }
+})
 // What the sheet opened with: a refetch of the page under it must not move the
 // line between "edited" and "not".
 const editOpened = ref({ name: '', description: '', avatar: '' })
@@ -590,6 +609,27 @@ function openEdit(): void {
   editDescription.value = editOpened.value.description
   editAvatar.value = editOpened.value.avatar
   editOpen.value = true
+}
+
+/**
+ * What is wrong with a typed avatar link; '' when it may be sent. The server
+ * takes https only, at most 500 characters once normalised. The link the school
+ * already has is not judged: it must not block an edit of the name.
+ */
+function avatarProblem(link: string): string {
+  if (link === '' || link === editOpened.value.avatar.trim()) return ''
+  let parsed: URL | null = null
+  try {
+    // Not URL.canParse: an older iOS webview has none.
+    parsed = new URL(link)
+  } catch {
+    // Not a link at all.
+  }
+  if (parsed?.protocol !== 'https:') return t('user.screens.schoolPage.edit.avatarLinkInvalid')
+  const have = Math.max(charCount(link), parsed.href.length)
+  return have > AVATAR_URL_MAX_CHARS
+    ? t('common.fieldTooLong', { have, max: AVATAR_URL_MAX_CHARS })
+    : ''
 }
 
 // An edited name, description or link is unsaved work: leaving asks first
@@ -609,6 +649,8 @@ const schoolEditGuard = useDiscardGuard({
 async function onEditSave(): Promise<void> {
   const name = editName.value.trim()
   if (!name) return
+  avatarError.value = avatarProblem(editAvatar.value.trim())
+  if (avatarError.value) return
   saving.value = true
   try {
     // Empty description means "clear it": null is the explicit clear, never

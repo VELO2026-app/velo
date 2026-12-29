@@ -160,3 +160,28 @@ describe('useEmailCheck', () => {
     expect(removed.mock.calls).toEqual(added.mock.calls)
   })
 })
+
+describe('resetFormat', () => {
+  it('forgets what was said, so a stored value opens without an error', async () => {
+    const c = emailCheck()
+    await c.type('anna')
+    c.onAddressBlur()
+    expect(c.formatError.value).toBe(WORDS)
+
+    c.resetFormat()
+
+    expect(c.formatError.value).toBe('')
+  })
+
+  it('drops a judgement that was waiting for the release of a press', async () => {
+    const c = emailCheck()
+    await c.type('anna')
+    press()
+    c.onAddressBlur()
+
+    c.resetFormat()
+    release()
+
+    expect(c.formatError.value).toBe('')
+  })
+})

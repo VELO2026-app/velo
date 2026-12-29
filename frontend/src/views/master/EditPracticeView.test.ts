@@ -73,7 +73,8 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import i18n from '@/locales'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { computed, createApp, h, nextTick, reactive, type App } from 'vue'
 import {
   createRouter,
@@ -725,7 +726,7 @@ describe('EditPracticeView', () => {
       mountCached(practice({ max_participants: null }))
       await flush()
 
-      expect(field('input[type="number"]')?.value).toBe('')
+      expect(field('[data-testid="practice-places"]')?.value).toBe('')
     })
 
     it("renders the practice's own text fields", async () => {
@@ -1714,7 +1715,7 @@ describe('EditPracticeView', () => {
       // :499-505. A practice capped at 0 is one nobody can book.
       mountCached(practice())
       await flush()
-      typeInto(field('input[type="number"]'), '0')
+      typeInto(field('[data-testid="practice-places"]'), '0')
       await flush()
 
       button('Сохранить')?.click()
@@ -1729,7 +1730,7 @@ describe('EditPracticeView', () => {
       // entirely when blank, and save sends null (:545).
       mountCached(practice())
       await flush()
-      typeInto(field('input[type="number"]'), '')
+      typeInto(field('[data-testid="practice-places"]'), '')
       await flush()
 
       button('Сохранить')?.click()
@@ -1766,7 +1767,7 @@ describe('EditPracticeView', () => {
     it('refuses a changed number of participants above the limit', async () => {
       mountCached(practice())
       await flush()
-      typeInto(field('input[type="number"]'), '21')
+      typeInto(field('[data-testid="practice-places"]'), '21')
       await flush()
 
       button('Сохранить')?.click()
@@ -3606,5 +3607,83 @@ describe('EditPracticeView: leaving with unsaved edits (FE-535)', () => {
 
     expect(proceed).toHaveBeenCalledTimes(1)
     expect(heldByLeaveGate(proceed)).toBe(false)
+  })
+})
+
+describe('EditPracticeView: field limits (FE-550)', () => {
+  // The words are the brand packages'; a stand-in that shows the two numbers.
+  beforeAll(() =>
+    i18n.global.mergeLocaleMessage('ru', { common: { fieldTooLong: '{have}/{max}' } }),
+  )
+
+  const places = (): HTMLInputElement | null => field('[data-testid="practice-places"]')
+  /** The three long texts in screen order: description, contraindications, what to bring. */
+  const area = (index: 0 | 1 | 2): HTMLTextAreaElement => {
+    const el = host?.querySelectorAll('textarea')[index]
+    if (!el) throw new Error(`textarea ${index} is not rendered`)
+    return el
+  }
+  function write(index: 0 | 1 | 2, length: number): void {
+    area(index).value = 'a'.repeat(length)
+    area(index).dispatchEvent(new Event('input'))
+  }
+
+  async function save(): Promise<void> {
+    button('Сохранить')?.click()
+    await flush()
+  }
+
+  it('stops the title at 200 characters at the field', async () => {
+    mountCached(practice())
+    await flush()
+
+    expect(titleField()?.maxLength).toBe(200)
+  })
+
+  it('takes only a whole count into the places, on a keypad of digits', async () => {
+    mountCached(practice({ max_participants: 12 }))
+    await flush()
+    expect(places()?.getAttribute('inputmode')).toBe('numeric')
+
+    for (const refused of ['12a', '1.5', '1e3', '-12']) {
+      typeInto(places(), refused)
+      await flush()
+      expect(places()?.value).toBe('12')
+    }
+  })
+
+  it('saves another edit over a stored text longer than the limit, and keeps the text', async () => {
+    mountCached(practice({ description: 'a'.repeat(6000) }))
+    await flush()
+
+    await editTitle()
+    await save()
+
+    expect(sentBody()).not.toHaveProperty('description')
+    expect(area(0).value).toHaveLength(6000)
+  })
+
+  it('refuses a stored long text once it was typed over, at its field', async () => {
+    mountCached(practice({ description: 'a'.repeat(6000) }))
+    await flush()
+
+    write(0, 6001)
+    await flush()
+    await save()
+
+    expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+    expect(openErrors()).toContain('6001/5000')
+  })
+
+  it('says at the other two long texts how far over the limit they are', async () => {
+    mountCached(practice())
+    await flush()
+    write(1, 5002)
+    write(2, 5003)
+    await flush()
+    await save()
+
+    expect(practicesApi.updatePractice).not.toHaveBeenCalled()
+    expect(openErrors()).toEqual(['5002/5000', '5003/5000'])
   })
 })

@@ -25,12 +25,13 @@
       maxlength="200"
       floating-label
     />
+    <!-- Digits only, so "2e3" is not read as 2000; the cleaner caps. -->
     <VInput
-      v-model="year"
+      :model-value="year"
       :label="t('masterScreens.masterApply.document.year')"
       inputmode="numeric"
-      maxlength="4"
       floating-label
+      @update:model-value="year = digitsOnly($event, 4)"
     />
 
     <VCard class="edu-form__card" padding="sm">
@@ -59,6 +60,7 @@ import { VCard, VInput, VLoader } from '@/components/ui'
 import type { DocumentCaption } from '@/api/masters'
 import { t } from '@/locales'
 import { documentRefusal } from '@/utils/educationDocuments'
+import { digitsOnly } from '@/utils/inputRules'
 
 /** What the picker offers; the server judges by the content. */
 const ACCEPTED = 'application/pdf,image/jpeg,image/png'

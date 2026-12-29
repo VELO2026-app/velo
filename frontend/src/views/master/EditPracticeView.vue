@@ -132,6 +132,7 @@
                by logic (see the comments below). -->
           <VInput
             v-model="form.title"
+            :maxlength="PRACTICE_TITLE_MAX_CHARS"
             :label="t('masterScreens.editPractice.fields.name')"
             :error="errors.title"
           />
@@ -203,10 +204,12 @@
 
           <VInput
             v-if="!form.is_personal"
-            v-model="form.max_participants_raw"
+            :model-value="form.max_participants_raw"
             :label="t('masterScreens.editPractice.fields.maxParticipants')"
-            type="number"
+            kind="numeric"
+            data-testid="practice-places"
             :error="errors.max_participants"
+            @update:model-value="onPlaces"
           />
 
           <!-- ================================================================
@@ -294,6 +297,7 @@
             v-model="form.description"
             :label="t('masterScreens.editPractice.fields.description')"
             :rows="4"
+            :error="errors.description"
             autogrow
           />
 
@@ -302,6 +306,7 @@
             :label="t('masterScreens.editPractice.fields.contraindications')"
             :placeholder="t('masterScreens.editPractice.placeholder.healthConditions')"
             :rows="2"
+            :error="errors.contraindications"
             autogrow
           />
 
@@ -310,6 +315,7 @@
             :label="t('masterScreens.editPractice.fields.whatToBring')"
             :placeholder="t('masterScreens.editPractice.placeholder.whatToBring')"
             :rows="3"
+            :error="errors.what_to_prepare"
             autogrow
           />
 
@@ -489,12 +495,14 @@ import {
 import { masterPracticeBadge } from '@/utils/practiceStatus'
 import { ApiResponseError } from '@/api/client'
 import { extractApiError } from '@/composables/useApiError'
+import { countDraft } from '@/utils/inputRules'
 import { useAppSettings } from '@/composables/queries/appSettings'
 import { useLateChange } from '@/composables/useLateChange'
 import { usePracticeTaxonomyOptions } from '@/composables/usePracticeTaxonomyOptions'
 import { usePracticeServiceKind } from '@/composables/usePracticeServiceKind'
 import { usePracticePrice } from '@/composables/usePracticePrice'
 import {
+  PRACTICE_TITLE_MAX_CHARS,
   SCHOOL_AUDIENCE_KINDS,
   emptyPracticeForm,
   invalidScheduleText,
@@ -623,10 +631,15 @@ const { form, errors, validate } = usePracticeForm(emptyPracticeForm(), (v) => (
   directionOptional: !practice.value?.direction,
   addresseeOptional: !practice.value?.addressee_user_id,
   priceUntouched: baseline !== null && !priceChanged(v, baseline),
+  storedTexts: baseline ?? undefined,
 }))
 const durationChoices = computed(() =>
   durationOptions(practiceLimits(appSettings.value).duration, form.duration_minutes),
 )
+
+function onPlaces(typed: string): void {
+  form.max_participants_raw = countDraft(typed, form.max_participants_raw)
+}
 
 // BE-74 + FE-92: a school practice's KIND is editable, but only within the
 // pair the backend accepts (SCHOOL_AUDIENCE_KINDS) -- the same pair the

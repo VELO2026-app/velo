@@ -21,7 +21,8 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import i18n from '@/locales'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, reactive, type App } from 'vue'
 import { createPinia, type Pinia } from 'pinia'
 import { PiniaColada } from '@pinia/colada'
@@ -1098,5 +1099,114 @@ describe('FE-78.4 -- a superseded load is a no-op', () => {
     expect(text()).toContain('Вторая школа')
     expect(text()).not.toContain('Тихая школа')
     expect(text()).not.toContain('Упс, что-то пошло не так')
+  })
+})
+
+// -- What the edit fields take (FE-550) ----------------------------------------
+
+describe('SchoolPageView -- what the edit fields take (FE-550)', () => {
+  // The words are the brand packages'; stand-ins that show which one is said.
+  beforeAll(() =>
+    i18n.global.mergeLocaleMessage('ru', {
+      common: { fieldTooLong: '{have}/{max}' },
+      user: { screens: { schoolPage: { edit: { avatarLinkInvalid: 'not a link' } } } },
+    }),
+  )
+
+  async function openSheet(avatar: string | null = null): Promise<void> {
+    routeState.name = 'master-school'
+    vi.mocked(cgApi.getSchoolPage).mockResolvedValue(pageFixture('curator', null, avatar))
+    vi.mocked(cgApi.updateSchool).mockResolvedValue(pageFixture('curator', null, avatar))
+    mount()
+    await flush()
+    rowWith('Редактировать школу')?.click()
+    await flush()
+  }
+
+  /** The sheet's fields: name, description, avatar link. */
+  const field = (index: 0 | 1 | 2): HTMLInputElement => {
+    const el = document.body.querySelectorAll<HTMLInputElement>('input, textarea')[index]
+    if (!el) throw new Error(`no field ${index} in the sheet`)
+    return el
+  }
+  const shownError = (): string =>
+    document.body.querySelector('.v-field-error--open')?.textContent?.trim() ?? ''
+
+  async function save(): Promise<void> {
+    buttonWith('Сохранить')?.click()
+    await flush()
+  }
+
+  it('holds the name to 100 and the description to 500, and spares the link the keyboard help', async () => {
+    await openSheet()
+
+    expect(field(0).maxLength).toBe(100)
+    expect(field(1).maxLength).toBe(500)
+    // No native maxlength on the link: a cut link is a broken one.
+    expect(field(2).hasAttribute('maxlength')).toBe(false)
+    expect(field(2).getAttribute('autocomplete')).toBe('off')
+    expect(field(2).getAttribute('autocapitalize')).toBe('none')
+    expect(field(2).getAttribute('autocorrect')).toBe('off')
+    expect(field(2).getAttribute('spellcheck')).toBe('false')
+  })
+
+  it.each(['school.png', 'http://example.com/school.png'])(
+    'does not send the avatar link %j, and says why only on save',
+    async (link) => {
+      await openSheet()
+
+      typeInto(field(2), link)
+      await flush()
+      expect(shownError()).toBe('')
+
+      await save()
+      expect(shownError()).toBe('not a link')
+      expect(cgApi.updateSchool).not.toHaveBeenCalled()
+
+      typeInto(field(2), 'https://example.com/school.png')
+      await flush()
+      expect(shownError()).toBe('')
+    },
+  )
+
+  it('says how far over 500 characters a link is, counted as the server keeps it', async () => {
+    await openSheet()
+
+    const link = `https://example.com/${'a'.repeat(500)}.png`
+    typeInto(field(2), link)
+    await save()
+
+    expect(shownError()).toBe(`${link.length}/500`)
+    expect(cgApi.updateSchool).not.toHaveBeenCalled()
+  })
+
+  it('does not judge the link the school already has: the name is saved with it as it is', async () => {
+    await openSheet('http://example.com/old.png')
+
+    typeInto(field(0), 'Новое имя')
+    await save()
+
+    expect(cgApi.updateSchool).toHaveBeenCalledWith(
+      'g1',
+      'Новое имя',
+      'Практики тишины',
+      'http://example.com/old.png',
+    )
+  })
+
+  it('opens without the error of the last attempt', async () => {
+    await openSheet()
+    typeInto(field(2), 'school.png')
+    await save()
+    expect(shownError()).toBe('not a link')
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flush()
+    buttonWith('Сбросить')?.click()
+    await flush()
+    rowWith('Редактировать школу')?.click()
+    await flush()
+
+    expect(shownError()).toBe('')
   })
 })

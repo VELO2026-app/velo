@@ -16,10 +16,12 @@
 // Instants are pinned through rules.now, so no fake timers are needed.
 // =============================================================================
 
-import { afterEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeAll, describe, it, expect, vi } from 'vitest'
 import { effectScope, nextTick, type EffectScope } from 'vue'
-import { t } from '@/locales'
+import i18n, { t } from '@/locales'
 import {
+  PRACTICE_TEXT_MAX_CHARS,
+  PRACTICE_TITLE_MAX_CHARS,
   durationOptions,
   emptyPracticeForm,
   isMeaningfulPracticeDraft,
@@ -417,5 +419,94 @@ describe('difficulty hidden (FE-476)', () => {
 
   it('a create with the field sends the picked value', () => {
     expect(toCreatePayload(filled({ difficulty: 'high' }))?.difficulty).toBe('high')
+  })
+})
+
+describe('the lengths of the texts and whole counts (FE-550)', () => {
+  // The words are the brand packages'; a stand-in that shows the two numbers.
+  beforeAll(() =>
+    i18n.global.mergeLocaleMessage('ru', { common: { fieldTooLong: '{have}/{max}' } }),
+  )
+
+  const rules = { checkFuture: false, now: NOW }
+  const long = (n: number): string => 'a'.repeat(n)
+
+  it('takes each text at its longest and says how far over it a longer one is', () => {
+    const atLimit = validatePracticeForm(
+      filled({
+        title: long(PRACTICE_TITLE_MAX_CHARS),
+        description: long(PRACTICE_TEXT_MAX_CHARS),
+        contraindications: long(PRACTICE_TEXT_MAX_CHARS),
+        what_to_prepare: long(PRACTICE_TEXT_MAX_CHARS),
+      }),
+      rules,
+    )
+    expect(Object.values(atLimit).every((m) => m === '')).toBe(true)
+
+    const over = validatePracticeForm(
+      filled({
+        title: long(201),
+        description: long(5001),
+        contraindications: long(5002),
+        what_to_prepare: long(5003),
+      }),
+      rules,
+    )
+    expect(over.title).toBe('201/200')
+    expect(over.description).toBe('5001/5000')
+    expect(over.contraindications).toBe('5002/5000')
+    expect(over.what_to_prepare).toBe('5003/5000')
+  })
+
+  it('counts what is sent: trimmed, an emoji as one character', () => {
+    const e = validatePracticeForm(
+      filled({ title: ` ${'🙂'.repeat(PRACTICE_TITLE_MAX_CHARS)} ` }),
+      rules,
+    )
+    expect(e.title).toBe('')
+  })
+
+  it('does not judge a stored text that was not typed over, and judges it once it was', () => {
+    const stored = filled({ title: long(300), description: long(6000) })
+    const edit = { ...rules, storedTexts: stored }
+
+    const untouched = validatePracticeForm({ ...stored, contraindications: 'x' }, edit)
+    expect(untouched.title).toBe('')
+    expect(untouched.description).toBe('')
+
+    const typed = validatePracticeForm({ ...stored, description: long(6001) }, edit)
+    expect(typed.title).toBe('')
+    expect(typed.description).toBe('6001/5000')
+  })
+
+  it('keeps the count on show true while the text is cut down, and drops it at the limit', async () => {
+    const scope = effectScope()
+    const { form, errors, validate } = runIn(scope, () =>
+      usePracticeForm(filled({ description: long(5010) }), () => rules),
+    )
+    validate()
+    expect(errors.description).toBe('5010/5000')
+
+    form.description = long(5004)
+    await nextTick()
+    expect(errors.description).toBe('5004/5000')
+
+    form.description = long(5000)
+    await nextTick()
+    expect(errors.description).toBe('')
+    scope.stop()
+  })
+
+  it.each(['1.5', '1e3', '-3', '0', 'много'])('refuses %j places (an old draft)', (raw) => {
+    const e = validatePracticeForm(filled({ max_participants_raw: raw }), rules)
+    expect(e.max_participants).toBe(t('masterScreens.createPractice.validation.positiveNumber'))
+  })
+
+  it('refuses a fraction of a repeat', () => {
+    const e = validatePracticeForm(
+      filled({ is_recurring: true, recurrence_end: 'after_count', recurrence_count: 1.5 }),
+      { ...rules, limits: { maxRepeats: 10 } },
+    )
+    expect(e.recurrence_count).toBe(t('masterScreens.createPractice.validation.repeatMin1'))
   })
 })

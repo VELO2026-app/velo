@@ -63,6 +63,7 @@
           <VInput
             v-model="search"
             kind="search"
+            maxlength="100"
             :placeholder="searchPlaceholder"
             :aria-label="searchPlaceholder"
           />

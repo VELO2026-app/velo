@@ -141,6 +141,7 @@ import { useKeyboardFieldScroll } from '@/composables/useKeyboardFieldScroll'
 // transcription toasts via composer.* (fallbacks keep the storeErrors keys).
 import { useVoiceRecorder, type VoiceTake } from '@/composables/useVoiceRecorder'
 import { transcribeAudio } from '@/api/transcription'
+import { charCount } from '@/utils/inputRules'
 import { SILENCE_PEAK_THRESHOLD } from '@/utils/audio'
 import { platform } from '@/platform'
 import VoiceRecordingPanel from './VoiceRecordingPanel.vue'
@@ -512,6 +513,13 @@ async function onVoiceTakeReady(take: VoiceTake | null): Promise<void> {
 async function onSend(): Promise<void> {
   if (!canSend.value) return
   const body = text.value.trim()
+  // Only a dictated text can be longer than the field takes (maxlength does not
+  // apply to it): it stays in the field to be cut down, nothing is lost.
+  const length = charCount(body)
+  if (length > props.maxLength) {
+    toast.error(t('common.fieldTooLong', { have: length, max: props.maxLength }))
+    return
+  }
   text.value = ''
   void nextTick(autogrow)
   const result = props.send(body)

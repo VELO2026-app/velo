@@ -76,7 +76,8 @@
 // =============================================================================
 
 import { createTestI18n } from '@/locales/testing'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import i18n from '@/locales'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { computed, createApp, nextTick, reactive, type App } from 'vue'
 import CreatePracticeView from '@/views/master/CreatePracticeView.vue'
 import * as practicesApi from '@/api/practices'
@@ -955,7 +956,10 @@ describe('CreatePracticeView', () => {
       ).filter(Boolean)
       expect(durations).toEqual(['45', '50', '60', '75'])
 
-      typeInto(host?.querySelector<HTMLInputElement>('input[type="number"]') ?? null, '21')
+      typeInto(
+        host?.querySelector<HTMLInputElement>('[data-testid="practice-places"]') ?? null,
+        '21',
+      )
       await flush()
       submitForm()
       await flush()
@@ -4063,5 +4067,88 @@ describe('CreatePracticeView: service kind', () => {
     expect(places()?.value).toBe('1')
     expect(stored.mock.calls.filter(([, value]) => value.includes('Без числа'))).toEqual([])
     stored.mockRestore()
+  })
+})
+
+describe('CreatePracticeView: field limits (FE-550)', () => {
+  // The words are the brand packages'; a stand-in that shows the two numbers.
+  beforeAll(() =>
+    i18n.global.mergeLocaleMessage('ru', { common: { fieldTooLong: '{have}/{max}' } }),
+  )
+
+  const places = (): HTMLInputElement | null =>
+    host?.querySelector<HTMLInputElement>('[data-testid="practice-places"]') ?? null
+
+  it('stops the title at 200 characters at the field', async () => {
+    mount()
+    await flush()
+
+    expect(inputByPlaceholder('Название')?.maxLength).toBe(200)
+  })
+
+  it('takes only a whole count into the places, on a keypad of digits', async () => {
+    mount()
+    await flush()
+    expect(places()?.getAttribute('inputmode')).toBe('numeric')
+
+    typeInto(places(), '12')
+    await flush()
+    for (const refused of ['12a', '1.5', '1e3', '-12']) {
+      typeInto(places(), refused)
+      await flush()
+      expect(places()?.value).toBe('12')
+    }
+  })
+
+  it('takes only a whole count into the number of repeats', async () => {
+    mount()
+    await flush()
+    const press = (selector: string, label: string): void => {
+      Array.from(host?.querySelectorAll<HTMLButtonElement>(selector) ?? [])
+        .find(
+          (b) => !b.closest('[data-testid="personal-format"]') && b.textContent?.includes(label),
+        )
+        ?.click()
+    }
+    press('button[role="checkbox"]', '')
+    await flush()
+    press('button[role="radio"]', 'После числа повторений')
+    await flush()
+    const count = (): HTMLInputElement | null =>
+      host?.querySelector<HTMLInputElement>('.create-practice__count-input') ?? null
+    expect(count()?.getAttribute('inputmode')).toBe('numeric')
+
+    typeInto(count(), '4')
+    await flush()
+    for (const refused of ['4a', '4.5', '4e1']) {
+      typeInto(count(), refused)
+      await flush()
+      expect(count()?.value).toBe('4')
+    }
+
+    typeInto(count(), '')
+    await flush()
+    expect(count()?.value).toBe('')
+  })
+
+  it('says at each long text how far over the limit it is, and sends nothing', async () => {
+    mount()
+    await flush()
+    await fillMinimalForm()
+    const fields = [
+      ['Расскажите подробнее о вашей практике', 5001],
+      ['Противопоказания', 5002],
+      ['Что подготовить', 5003],
+    ] as const
+    for (const [placeholder, length] of fields) {
+      typeInto(textareaByPlaceholder(placeholder), 'a'.repeat(length))
+    }
+    await flush()
+
+    submitForm()
+    await flush()
+
+    expect(practicesApi.createPractice).not.toHaveBeenCalled()
+    expect(openErrors()).toEqual(['5001/5000', '5002/5000', '5003/5000'])
   })
 })

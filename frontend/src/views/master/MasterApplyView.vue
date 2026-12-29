@@ -70,6 +70,8 @@
         <VInput
           v-model="form.display_name"
           floating-label
+          autocomplete="name"
+          :maxlength="NAME_MAX_CHARS"
           :label="t('masterCard.masterName.label')"
           :error="errors.display_name"
         />
@@ -88,13 +90,25 @@
           </VCard>
           <VFieldError id="err-gender" :message="errors.gender" size="lg" />
         </div>
-        <VInput v-model="form.email" floating-label label="E-mail" type="email" kind="email" />
         <VInput
-          v-model="form.phone"
+          ref="emailField"
+          v-model="form.email"
+          floating-label
+          label="E-mail"
+          type="email"
+          kind="email"
+          :maxlength="EMAIL_MAX_CHARS"
+          :error="emailError"
+          @blur="onEmailBlur"
+        />
+        <!-- No native maxlength: it would cut a pasted number before the cleaner. -->
+        <VInput
+          :model-value="form.phone"
           floating-label
           :label="t('masterScreens.masterApply.fields.phone')"
           type="tel"
           kind="tel"
+          @update:model-value="onPhone"
         />
 
         <section class="apply-view__legal" aria-labelledby="apply-legal-label">
@@ -188,6 +202,7 @@
           :label="t('masterScreens.masterApply.fields.about')"
           :placeholder="t('masterScreens.masterApply.fields.aboutPlaceholder')"
           :rows="4"
+          :maxlength="BIO_MAX_CHARS"
           :error="errors.bio"
         />
 
@@ -294,7 +309,7 @@
 <script setup lang="ts">
 import { backOrHome } from '@/router/backOrHome'
 import { getLocale, t } from '@/locales'
-import { ref, reactive, computed, useTemplateRef, watch } from 'vue'
+import { ref, reactive, computed, toRef, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { VHeader } from '@/components/layout'
 import {
@@ -311,6 +326,8 @@ import {
 } from '@/components/ui'
 import { IconFile } from '@/components/icons'
 import { useToast } from '@/composables/useToast'
+import { useEmailCheck } from '@/composables/useEmailCheck'
+import { EMAIL_MAX_CHARS, PHONE_MAX_CHARS, phoneText } from '@/utils/inputRules'
 import { applyMaster } from '@/api/masters'
 import type { AcceptedDocument } from '@/api/legal'
 import type { MasterApplyRequest, MasterDocumentResponse } from '@/api/types'
@@ -378,6 +395,23 @@ const form = reactive({
   // Step 3
   docsConsent: false,
 })
+
+// -- What the fields of the profile take (FE-550) ----------------------------
+/** A master's name (core/text.py PersonName). */
+const NAME_MAX_CHARS = 100
+/** The bio (masters/schemas.py BioText). */
+const BIO_MAX_CHARS = 2000
+
+const emailField = ref<{ focus: () => void } | null>(null)
+const {
+  formatError: emailError,
+  checkFormat: checkEmail,
+  onAddressBlur: onEmailBlur,
+} = useEmailCheck(toRef(form, 'email'), emailField)
+
+function onPhone(typed: string): void {
+  form.phone = phoneText(typed, PHONE_MAX_CHARS)
+}
 
 // -- Method selection (batch L) ----------------------------------------------
 // The two-level direction→style taxonomy now lives in MethodTaxonomyPicker; this
@@ -552,7 +586,9 @@ function profileValid(): boolean {
     errors.gender = t('masterScreens.masterApply.validation.chooseGender')
     return false
   }
-  return true
+  // The address is optional; a typed one has to read as one (the server's
+  // EmailStr), else the refusal comes back as a toast two steps later.
+  return !form.email.trim() || checkEmail()
 }
 
 async function goToStep2(): Promise<void> {
