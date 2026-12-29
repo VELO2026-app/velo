@@ -329,15 +329,27 @@ watch(
   color: var(--velo-text-placeholder);
 }
 
+/* A disabled field stays a white plate and its value stays readable (FE-556): see VInput. */
 .v-textarea__field:disabled {
-  opacity: 0.5;
+  opacity: 1;
   cursor: not-allowed;
-  background: var(--velo-bg-subtle);
+  color: var(--velo-text-secondary);
+  -webkit-text-fill-color: var(--velo-text-secondary);
+}
+
+.v-textarea__field:disabled::placeholder {
+  -webkit-text-fill-color: var(--velo-text-placeholder);
 }
 
 .v-textarea--error .v-textarea__field {
   border-color: var(--velo-error);
   box-shadow: var(--velo-shadow-field-error);
+}
+
+/* The red rim stays while focused: the ring goes outside it (FE-556). */
+.v-textarea--error .v-textarea__field:focus-visible {
+  outline: 2px solid var(--velo-border-input-ring);
+  outline-offset: 2px;
 }
 
 /* Required seal — sits beside the field, never shrinks, gutter always reserved

@@ -167,6 +167,17 @@ onBeforeUnmount(() => {
   resize: none;
 }
 
+/* The kit rings an errored field outside its own rim (FE-556); here the rim is the row's, so
+   the ring is too. */
+.voice-comment :deep(.v-textarea--error .v-textarea__field:focus-visible) {
+  outline: none;
+}
+
+.voice-comment :deep(.v-textarea--error .v-textarea__row:focus-within) {
+  outline: 2px solid var(--velo-border-input-ring);
+  outline-offset: 2px;
+}
+
 /* The placeholder is the Heading role of the design, so it takes the skin's heading weight; what is typed
    stays regular. */
 .voice-comment :deep(.v-textarea__field)::placeholder {

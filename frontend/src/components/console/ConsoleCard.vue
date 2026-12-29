@@ -54,15 +54,14 @@ withDefaults(
   padding: var(--space-2);
 }
 
-/* The kit's field is a white plate with no border (made for the photo
-   background): on a white card it gets a light border and a small label. */
+/* On a console card the kit's field gets a small label. Its rim is the kit's own: the card rim
+   handed over above, red when errored (FE-556). No console rule repaints it. */
 .console-card :deep(.v-input__label) {
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
 }
 
 .console-card :deep(.v-input__field:not(:focus)) {
-  border-color: var(--velo-border-light);
   font-size: var(--velo-fs-16);
 }
 

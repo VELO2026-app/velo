@@ -17,10 +17,10 @@
 
     <button
       type="button"
-      class="birth-date-field__trigger"
+      class="birth-date-field__trigger velo-field-trigger"
       :class="{ 'birth-date-field__trigger--empty': !modelValue }"
       :aria-labelledby="`${labelId} ${valueId}`"
-      @click="sheetOpen = true"
+      @click="onPress"
     >
       <span :id="valueId">{{
         modelValue ? formatLongDate(modelValue) : t('auth.onboarding.birth.choose')
@@ -41,6 +41,7 @@ import { ref, useId } from 'vue'
 import { t } from '@/locales'
 import BirthDateSheet from '@/components/shared/BirthDateSheet.vue'
 import { formatLongDate } from '@/utils/format'
+import { focusPressedTrigger } from '@/utils/focusPressedTrigger'
 
 defineProps<{
   /** ISO 'YYYY-MM-DD', '' = no date. */
@@ -52,6 +53,11 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const labelId = useId()
 const valueId = useId()
 const sheetOpen = ref(false)
+
+function onPress(event: MouseEvent): void {
+  focusPressedTrigger(event)
+  sheetOpen.value = true
+}
 </script>
 
 <style scoped>
@@ -85,11 +91,5 @@ const sheetOpen = ref(false)
 
 .birth-date-field__trigger--empty {
   color: var(--velo-text-placeholder);
-}
-
-.birth-date-field__trigger:focus-visible {
-  outline: none;
-  border-color: var(--velo-border-input-ring);
-  box-shadow: var(--velo-shadow-field-focus);
 }
 </style>

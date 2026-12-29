@@ -304,10 +304,18 @@ function onInput(e: Event): void {
   color: var(--velo-text-placeholder);
 }
 
+/* A disabled field stays a white plate and its value stays readable (FE-556): no fade, no
+   tint, no focus. opacity and -webkit-text-fill-color undo the greying a browser draws on a
+   disabled control by itself. */
 .v-input__field:disabled {
-  opacity: 0.5;
+  opacity: 1;
   cursor: not-allowed;
-  background: var(--velo-bg-subtle);
+  color: var(--velo-text-secondary);
+  -webkit-text-fill-color: var(--velo-text-secondary);
+}
+
+.v-input__field:disabled::placeholder {
+  -webkit-text-fill-color: var(--velo-text-placeholder);
 }
 
 .v-input--error .v-input__field {
@@ -342,6 +350,14 @@ function onInput(e: Event): void {
   box-shadow: var(--velo-shadow-field-error);
 }
 
+/* An errored field keeps its red rim while it has focus: the focus ring goes outside it, so
+   the two are told apart (FE-556). */
+.v-input--error .v-input__field:not(.v-input__field--bare):focus-visible,
+.v-input--error .v-input__box:focus-within {
+  outline: 2px solid var(--velo-border-input-ring);
+  outline-offset: 2px;
+}
+
 .v-input__affix {
   flex-shrink: 0;
   font-size: var(--velo-fs-18);
@@ -366,10 +382,6 @@ function onInput(e: Event): void {
 .v-input__field--bare:focus,
 .v-input--error .v-input__field--bare {
   box-shadow: none;
-}
-
-.v-input__field--bare:disabled {
-  background: transparent;
 }
 
 /* -- Floating-label variant (batch J) -- */

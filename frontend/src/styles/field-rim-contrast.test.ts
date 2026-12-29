@@ -122,6 +122,22 @@ describe('the rim of a field on a white surface (FE-344)', () => {
     )
   })
 
+  // The card rim is the only edge of a field here: a console rule that repaints it takes the
+  // field below 3:1, and paints over the red rim of an errored one (FE-556).
+  it.each([
+    'components/console/ConsoleCard.vue',
+    'components/console/settings/InstanceValues.vue',
+    'components/console/companies/CompanyLimitCard.vue',
+    'components/console/content/CatalogDirectionPanel.vue',
+  ])('%s leaves the rim of the kit fields to the kit', (path) => {
+    const rules =
+      stripCssComments(screen(path)).match(
+        /\.v-(?:input|select|textarea)__(?:field|box)[^{}]*\{[^}]*\}/g,
+      ) ?? []
+    expect(rules.length).toBeGreaterThan(0)
+    expect(rules.filter((rule) => /\bborder(?:-color)?\s*:/.test(rule))).toEqual([])
+  })
+
   // The sign-in's card exists from 744 px only (FE-427): below it the fields sit on the page.
   it('the sign-in card hands it over only where there is a card', () => {
     const css = stripCssComments(screen('views/auth/WebStubView.vue'))

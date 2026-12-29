@@ -120,7 +120,11 @@
         <!-- ================================================================
              FORM (editable for draft / scheduled only)
              ================================================================ -->
-        <fieldset :disabled="isTerminal || saving" class="edit-practice__fieldset">
+        <fieldset
+          :disabled="isTerminal || saving"
+          class="edit-practice__fieldset"
+          :class="{ 'edit-practice__fieldset--saving': saving }"
+        >
           <!-- Decision V (2026-06-12): fields per the Edit SVG (label-above,
                white plate), WITHOUT section headings. Difficulty/timezone stay
                omitted — they are set at creation and locked afterwards (parked
@@ -1275,8 +1279,20 @@ async function remove(): Promise<void> {
 }
 
 .edit-practice__fieldset:disabled {
-  opacity: 0.6;
   pointer-events: none;
+}
+
+/* A save in flight dims the form for its moment. A locked practice is not dimmed: its values
+   must read on the page's background (FE-556). */
+.edit-practice__fieldset--saving {
+  opacity: 0.6;
+}
+
+/* VChip has no disabled look of its own: in a locked practice the group chips fade like the
+   radios beside them, or they would read as pressable (FE-556). */
+.edit-practice__fieldset:disabled:not(.edit-practice__fieldset--saving) :deep(.v-chip) {
+  cursor: default;
+  opacity: 0.5;
 }
 
 /* -- A labelled field outside the DS inputs: the date/time pickers

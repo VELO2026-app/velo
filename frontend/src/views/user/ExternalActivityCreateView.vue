@@ -75,11 +75,11 @@
         <div class="ea__field" data-field="date">
           <button
             type="button"
-            class="ea__picker"
-            :class="{ 'ea__picker--empty': !date, 'ea__picker--error': !!errors.date }"
+            class="ea__picker velo-field-trigger"
+            :class="{ 'ea__picker--empty': !date }"
             :aria-invalid="!!errors.date || undefined"
             :aria-describedby="errors.date ? 'err-date' : undefined"
-            @click="showDate = true"
+            @click="openDate"
           >
             {{ date ? dateDisplay : t('ui.pickerDate') }}
           </button>
@@ -89,14 +89,11 @@
         <div class="ea__field" data-field="time">
           <button
             type="button"
-            class="ea__picker"
-            :class="{
-              'ea__picker--empty': !time,
-              'ea__picker--error': !!errors.time || !!errors.future,
-            }"
+            class="ea__picker velo-field-trigger"
+            :class="{ 'ea__picker--empty': !time }"
             :aria-invalid="!!(errors.time || errors.future) || undefined"
             :aria-describedby="errors.time || errors.future ? 'err-time' : undefined"
-            @click="showTime = true"
+            @click="openTime"
           >
             {{ time || t('ui.pickerTime') }}
           </button>
@@ -309,6 +306,7 @@ import { useViewerTimezone } from '@/composables/useViewerTimezone'
 import { EXTERNAL_ACTIVITY_MOOD_HIDDEN, TEXTAREA_VOICE_INPUT } from '@/utils/constants'
 import { MOOD_SCALE_DEFAULT_SCORE } from '@/utils/moodScale'
 import { formatShortDate } from '@/utils/format'
+import { focusPressedTrigger } from '@/utils/focusPressedTrigger'
 import type { ExternalActivityType } from '@/api/types'
 
 const router = useRouter()
@@ -394,6 +392,16 @@ const errors = ref({
 
 const showDate = ref(false)
 const showTime = ref(false)
+
+function openDate(event: MouseEvent): void {
+  focusPressedTrigger(event)
+  showDate.value = true
+}
+
+function openTime(event: MouseEvent): void {
+  focusPressedTrigger(event)
+  showTime.value = true
+}
 const bodyEl = ref<HTMLElement | null>(null)
 
 // Every clock in this screen runs in the PROFILE timezone: a browser-local
@@ -768,10 +776,6 @@ html.is-keyboard-open .ea__body {
   color: var(--velo-text-placeholder);
 }
 
-.ea__picker--error {
-  border-color: var(--velo-error);
-}
-
 /* Required sections (owner 2026-10-01): the rosette is gone -- the red *
    rides the section heading (.ea__req). Error lines are VFieldError rows
    (owner TZ 2026-11-01): 0px while closed, expanding smoothly on appear. */
@@ -899,9 +903,9 @@ html.is-keyboard-open .ea__body {
 /* -- Custom activity (i18n:user.screens.externalActivityCreate.custom.title):
       capsule on the white card with the commit disc nested
       into its right cap (the composer's send-disc pattern). Focus follows
-      the VInput canon: ONE border that appears on focus (quiet --velo-border
-      at rest -> --velo-border-input-focus) plus a soft glass ring -- never a
-      second outline frame (owner 2026-09-10). -- */
+      the VInput canon: the field's ring on the border (quiet --velo-border
+      at rest -> --velo-border-input-ring, FE-556) plus a soft glass ring --
+      never a second outline frame (owner 2026-09-10), but on an error. -- */
 .ea__custom {
   position: relative;
   display: flex;
@@ -940,12 +944,19 @@ html.is-keyboard-open .ea__body {
 
 .ea__custom-input:focus {
   outline: none;
-  border-color: var(--velo-border-input-focus);
-  box-shadow: var(--velo-effect-focus-glass);
+  border-color: var(--velo-border-input-ring);
+  box-shadow: var(--velo-shadow-field-focus), var(--velo-effect-focus-glass);
 }
 
 .ea__custom--error .ea__custom-input {
   border-color: var(--velo-error);
+  box-shadow: var(--velo-shadow-field-error);
+}
+
+/* The red rim stays while focused: the ring goes outside it (FE-556). */
+.ea__custom--error .ea__custom-input:focus-visible {
+  outline: 2px solid var(--velo-border-input-ring);
+  outline-offset: 2px;
 }
 
 /* The arrow is a CONTROL, not decoration: it commits the custom choice.

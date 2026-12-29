@@ -98,9 +98,15 @@
   border-radius: var(--velo-radius-badge);
 }
 
+/* The count keeps its contour (it sits on a white card); the focus ring goes outside it, so it
+   shows on a skin whose contour is the ring color too (FE-556). */
 .create-practice__count-input:focus {
-  outline: none;
-  border-color: var(--velo-border-input-focus);
+  outline: 2px solid var(--velo-border-input-ring);
+  outline-offset: 2px;
+}
+
+.create-practice__count-input[aria-invalid='true'] {
+  border-color: var(--velo-error);
 }
 
 /* [FE-25] Readable placeholder token (same contract as VInput/VTextarea). */

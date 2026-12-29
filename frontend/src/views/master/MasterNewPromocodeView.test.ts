@@ -595,6 +595,17 @@ describe('MasterNewPromocodeView', () => {
   })
 })
 
+describe('MasterNewPromocodeView: the date trigger (FE-556)', () => {
+  // .velo-field-trigger draws the ring on focus, and a tap gives a button none by itself.
+  it('wears the field ring and takes focus when pressed', () => {
+    const trigger = mount().querySelector<HTMLButtonElement>('.new-promo__picker')
+
+    expect(trigger?.classList.contains('velo-field-trigger')).toBe(true)
+    trigger?.click()
+    expect(document.activeElement).toBe(trigger)
+  })
+})
+
 describe('MasterNewPromocodeView: what the code field takes (FE-550)', () => {
   const code = (): HTMLInputElement => {
     const el = host?.querySelector<HTMLInputElement>('input')

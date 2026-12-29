@@ -1794,6 +1794,32 @@ describe('EditPracticeView', () => {
       expect(sentBody()).toEqual({ title: 'Новое имя' })
     })
 
+    // FE-556: the form dims while a save is in flight only; a locked practice is never dimmed.
+    it('dims the form for the moment of a save', async () => {
+      mountCached(practice())
+      await flush()
+      await editTitle()
+      let answer: (saved: PracticeResponse) => void = () => {}
+      vi.mocked(practicesApi.updatePractice).mockReturnValueOnce(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      const dimmed = (): boolean | undefined =>
+        host
+          ?.querySelector('.edit-practice__fieldset')
+          ?.classList.contains('edit-practice__fieldset--saving')
+
+      expect(dimmed()).toBe(false)
+      button('Сохранить')?.click()
+      await flush()
+      expect(dimmed()).toBe(true)
+
+      answer(practice({ title: 'Новое имя' }))
+      await flush()
+      expect(dimmed()).toBe(false)
+    })
+
     it('a second Save diffs against what the first one saved, not against the load', async () => {
       mountCached(practice({ title: 'Йога утром' }))
       await flush()

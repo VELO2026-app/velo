@@ -229,15 +229,13 @@ async function save(): Promise<void> {
   justify-self: start;
 }
 
-/* The select takes the look ConsoleCard gives an input: a small label and a
-   light border. */
+/* The select takes the small label ConsoleCard gives an input. */
 .company-limit :deep(.v-select__label) {
   font-size: var(--velo-fs-12);
   color: var(--velo-text-secondary);
 }
 
 .company-limit :deep(.v-select__field:not(:focus)) {
-  border-color: var(--velo-border-light);
   font-size: var(--velo-fs-16);
 }
 

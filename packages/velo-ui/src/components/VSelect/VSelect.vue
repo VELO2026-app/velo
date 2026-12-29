@@ -187,7 +187,7 @@ defineEmits<{
   pointer-events: none;
 }
 
-/* The chevron fades with the disabled field (opacity 0.5 below). */
+/* The chevron alone fades on a disabled field: the plate and the value do not (FE-556). */
 .v-select__control--disabled::after {
   opacity: 0.5;
 }
@@ -202,15 +202,24 @@ defineEmits<{
   box-shadow: var(--velo-shadow-field-focus);
 }
 
+/* A disabled select stays a white plate and its value stays readable (FE-556). Chrome fades
+   a disabled select by itself: opacity and -webkit-text-fill-color undo it. */
 .v-select__field:disabled {
-  opacity: 0.5;
+  opacity: 1;
   cursor: not-allowed;
-  background-color: var(--velo-bg-subtle);
+  color: var(--velo-text-secondary);
+  -webkit-text-fill-color: var(--velo-text-secondary);
 }
 
 .v-select--error .v-select__field {
   border-color: var(--velo-error);
   box-shadow: var(--velo-shadow-field-error);
+}
+
+/* The red rim stays while focused: the ring goes outside it (FE-556). */
+.v-select--error .v-select__field:focus-visible {
+  outline: 2px solid var(--velo-border-input-ring);
+  outline-offset: 2px;
 }
 
 /* Required seal — sits beside the field, never shrinks, gutter always reserved

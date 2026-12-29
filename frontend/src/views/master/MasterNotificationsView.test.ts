@@ -517,6 +517,7 @@ describe('MasterNotificationsView', () => {
 
       expect(fromField().textContent?.trim()).toBe('09:00') // the equal pair loaded
       expect(timeErrorRow()?.classList.contains('v-field-error--open')).toBe(false) // quiet before
+      expect(fromField().getAttribute('aria-invalid')).toBeNull()
 
       dayBtn('ВТ').click()
       await flush()
@@ -528,6 +529,9 @@ describe('MasterNotificationsView', () => {
       // Bound to BOTH time fields, not floating over the form.
       expect(fromField().getAttribute('aria-describedby')).toBe('err-sched-time')
       expect(toField().getAttribute('aria-describedby')).toBe('err-sched-time')
+      // FE-556: aria-invalid draws the red rim of a field drawn as a button.
+      expect(fromField().getAttribute('aria-invalid')).toBe('true')
+      expect(toField().getAttribute('aria-invalid')).toBe('true')
       expect(toastError).not.toHaveBeenCalled() // NOT the generic schedule toast
     })
 
@@ -550,11 +554,26 @@ describe('MasterNotificationsView', () => {
 
       expect(timeErrorRow()?.classList.contains('v-field-error--open')).toBe(false)
       expect(fromField().getAttribute('aria-describedby')).toBeNull()
+      expect(fromField().getAttribute('aria-invalid')).toBeNull()
     })
   })
 
   // ===========================================================================
   describe('time picker (.vue:172-180, TimePickerSheet -- see banner for the wheel limitation)', () => {
+    // FE-556: .velo-field-trigger draws the ring on focus, and a tap gives a button none by itself.
+    it.each(['from', 'to'] as const)(
+      'the «%s» time field wears the field ring and takes focus when pressed',
+      async (edge) => {
+        mount()
+        await flush()
+        const field = edge === 'from' ? fromField() : toField()
+
+        expect(field.classList.contains('velo-field-trigger')).toBe(true)
+        field.click()
+        expect(document.activeElement).toBe(field)
+      },
+    )
+
     it('the fields show the current schedule.from/to by default', async () => {
       mount()
       await flush()
