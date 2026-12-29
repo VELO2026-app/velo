@@ -160,6 +160,13 @@ const windowClosed = computed<boolean>(() => {
   return nowMs.value > new Date(s).getTime()
 })
 
+// A cancelled booking keeps its check-in, and booking again creates a new one
+// (FE-551), so the screen reads the booking that is not cancelled -- the one the
+// check-in endpoint takes.
+const myBooking = computed(() =>
+  bookings.value.find((b) => b.practice_id === practiceId && b.status !== 'cancelled'),
+)
+
 // One check-in per booking -- OUR product decision, NOT an API constraint. The
 // endpoint is an upsert and would happily accept a second one, overwriting the
 // mood/comment already recorded (api/diary.ts:50-55). We block it because a
@@ -174,9 +181,7 @@ const windowClosed = computed<boolean>(() => {
 // The booking list already carries `has_checkin`, so we read it from there
 // instead of an extra request. When true, the form is replaced by the success
 // screen and submit is blocked.
-const alreadyCheckedIn = computed<boolean>(() =>
-  bookings.value.some((b) => b.practice_id === practiceId && b.has_checkin),
-)
+const alreadyCheckedIn = computed<boolean>(() => !!myBooking.value?.has_checkin)
 
 // SW4: viewer's own profile timezone, matching flow siblings
 // PracticeDetailView.vue and EntryView.vue -- not the practice's own.
@@ -253,7 +258,7 @@ function onSkip(): void {
 
 async function persistSkip(): Promise<void> {
   await bookingSearch.ensure()
-  const booking = bookings.value.find((b) => b.practice_id === practiceId)
+  const booking = myBooking.value
   if (booking) await skipCheckin.mutateAsync(booking.id).catch(() => undefined)
 }
 
