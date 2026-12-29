@@ -36,6 +36,7 @@ import {
   type MeetPerson,
   type MeetPicture,
   type MeetSession,
+  type MeetVoice,
   type MeetSessionEvents,
 } from '@/platform/meet-call'
 import { MeetUnavailableError } from '@/platform/meet-lib'
@@ -120,6 +121,8 @@ export interface MeetCall {
   endForAll: () => Promise<boolean>
   swapTrack: (old: MeetLocalTrack | null, next: MeetLocalTrack | null) => Promise<void>
   setPicture: (picture: MeetPicture) => void
+  /** What this person's sound carries, for the others to know (FE-547). */
+  setVoice: (voice: MeetVoice) => void
 }
 
 const SELF = ''
@@ -137,6 +140,10 @@ export function useMeetCall(options: {
   name: () => string
   /** The open camera and microphone, read at every entry. */
   tracks: () => MeetLocalTrack[]
+  /** How loud the microphone is while another track stands for it in the call:
+   *  the library measures only what it opened itself, and says nothing of a
+   *  mix. Null = as the conference hears it. Followed, so it must be reactive. */
+  ownLevel?: () => number | null
 }): MeetCall {
   const phase = ref<MeetPhase>('idle')
   const people = shallowRef<MeetPerson[]>([])
@@ -151,6 +158,7 @@ export function useMeetCall(options: {
   let run = 0
   let session: MeetSession | null = null
   let picture: MeetPicture | null = null
+  let voice: MeetVoice = 'on'
   /** The person got as far as the door: from here on a loss is repaired without a press. */
   let admitted = false
   let attempts = 0
@@ -248,8 +256,12 @@ export function useMeetCall(options: {
     }
   }
 
+  /** Music is not speech, whether the microphone under it is on or off. */
+  const loudWithoutSpeech = (p: MeetPerson): boolean => p.mixed || !p.micOn
+
   function hear(id: string | null, level: number): void {
     if (level < SPEECH_LEVEL) return
+    if (people.value.some((p) => p.id === id && loudWithoutSpeech(p))) return
     const now = Date.now()
     if (id !== null && id !== mainSpeaker.value) {
       const held = lastLoud.get(mainSpeaker.value ?? SELF) ?? 0
@@ -258,6 +270,13 @@ export function useMeetCall(options: {
     lastLoud.set(id ?? SELF, now)
     publishSpeech()
   }
+
+  watch(
+    () => options.ownLevel?.() ?? null,
+    (level) => {
+      if (level !== null && phase.value === 'inCall') hear(null, level)
+    },
+  )
 
   // -- The session --
 
@@ -450,6 +469,9 @@ export function useMeetCall(options: {
         if (mainSpeaker.value && !list.some((p) => p.id === mainSpeaker.value)) {
           mainSpeaker.value = null
         }
+        // The first sound of the music may come before the word of it.
+        for (const p of list) if (loudWithoutSpeech(p)) lastLoud.delete(p.id)
+        publishSpeech()
       }),
       level: live(hear),
     }
@@ -481,6 +503,7 @@ export function useMeetCall(options: {
       return
     }
     session = opened
+    if (voice !== 'on') opened.setVoice(voice)
     // A device opened or given back while the session was being made.
     const now = options.tracks()
     const swaps = [
@@ -605,6 +628,10 @@ export function useMeetCall(options: {
     setPicture: (next) => {
       picture = next
       session?.setPicture(next)
+    },
+    setVoice: (next) => {
+      voice = next
+      session?.setVoice(next)
     },
   }
 }

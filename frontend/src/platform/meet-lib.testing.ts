@@ -51,6 +51,8 @@ export class FakeTrack extends FakeEmitter {
   getSourceName = () => this.source
   getTrackStreamingStatus = () => this.streaming
   getDeviceId = () => this.source
+  /** Stands for the stream: the same object, so a test can tell whose it is. */
+  getOriginalStream = () => this
 }
 
 const named = (prefix: string): Record<string, string> =>
@@ -59,7 +61,13 @@ const named = (prefix: string): Record<string, string> =>
 /** Another person's record in the conference. */
 export function fakeParticipant(
   id: string,
-  over: { name?: string; nick?: string; role?: string; hidden?: boolean } = {},
+  over: {
+    name?: string
+    nick?: string
+    role?: string
+    hidden?: boolean
+    says?: Record<string, string>
+  } = {},
 ): Record<string, unknown> {
   return {
     getId: () => id,
@@ -67,6 +75,7 @@ export function fakeParticipant(
     getDisplayName: () => over.nick,
     getRole: () => over.role ?? 'none',
     isHidden: () => over.hidden ?? false,
+    getProperty: (name: string) => over.says?.[name],
   }
 }
 
@@ -81,6 +90,7 @@ export function fakeLibrary() {
     end: vi.fn(),
     isEndConferenceSupported: vi.fn(() => true),
     setDisplayName: vi.fn(),
+    setLocalParticipantProperty: vi.fn(),
     addTrack: vi.fn().mockResolvedValue(undefined),
     replaceTrack: vi.fn().mockResolvedValue(undefined),
     setReceiverConstraints: vi.fn(),
@@ -105,6 +115,9 @@ export function fakeLibrary() {
       },
       errors: { conference: named('failed'), track: named('gum') },
       createLocalTracks: vi.fn(),
+      createLocalTracksFromMediaStreams: vi.fn((made: Array<{ mediaType: 'audio' | 'video' }>) =>
+        made.map((one) => new FakeTrack(one.mediaType, null, 'mix')),
+      ),
       mediaDevices: Object.assign(new FakeEmitter(), {
         enumerateDevices: vi.fn(),
         isDeviceChangeAvailable: vi.fn(() => true),

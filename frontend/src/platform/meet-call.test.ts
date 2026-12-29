@@ -232,6 +232,20 @@ describe('people', () => {
     expect(direct.listeners('track.TRACK_STREAMING_STATUS_CHANGED')).toBe(0)
   })
 
+  it('what a sound with music in it says of the microphone (FE-547)', async () => {
+    await open()
+    const says = { velo_voice: 'off' }
+    fake.conference.participants = [fakeParticipant('h', { says })]
+    fire('TRACK_ADDED', new FakeTrack('audio', 'h'))
+    expect(people()[0]).toMatchObject({ micOn: false, mixed: false })
+    says.velo_voice = 'mixed'
+    fire('PARTICIPANT_PROPERTY_CHANGED')
+    expect(people()[0]).toMatchObject({ micOn: true, mixed: true })
+    says.velo_voice = 'on'
+    fire('PARTICIPANT_PROPERTY_CHANGED')
+    expect(people()[0]).toMatchObject({ micOn: true, mixed: false })
+  })
+
   it('their own tracks are not another person', async () => {
     await open()
     fire('TRACK_ADDED', mic)
@@ -275,6 +289,20 @@ describe('what is received', () => {
     expect(fake.conference.addTrack.mock.calls).toEqual([[other]])
     expect(fake.conference.replaceTrack).not.toHaveBeenCalled()
   })
+})
+
+it('what the sound carries is told to the room, once, before the entry too', async () => {
+  const session = await joinMeet(ENTRY, { name: 'Vera', tracks: [] }, events)
+  session.setVoice('mixed')
+  fake.connection.emit('connection.CONNECTION_ESTABLISHED')
+  session.setVoice('mixed')
+  session.setVoice('off')
+  session.setVoice('on')
+  expect(fake.conference.setLocalParticipantProperty.mock.calls).toEqual([
+    ['velo_voice', 'mixed'],
+    ['velo_voice', 'off'],
+    ['velo_voice', 'on'],
+  ])
 })
 
 it('ending for everybody is offered only when the server supports it', async () => {

@@ -100,7 +100,7 @@ function buildLibrary(): unknown {
   class Track extends Emitter {
     muted = false
     disposed = false
-    private stream: MediaStream | null = null
+    stream: MediaStream | null = null
     constructor(
       readonly kind: 'audio' | 'video',
       readonly owner: string | null,
@@ -132,6 +132,10 @@ function buildLibrary(): unknown {
     }
     getDeviceId() {
       return this.device
+    }
+    /** A microphone of silence: enough to be mixed. */
+    getOriginalStream() {
+      return (this.stream ??= new AudioContext().createMediaStreamDestination().stream)
     }
     attach(element: HTMLMediaElement) {
       if (this.kind === 'video') element.srcObject = this.stream ??= draw(this.hue)
@@ -185,6 +189,7 @@ function buildLibrary(): unknown {
         getIdentity: () => undefined,
         getRole: () => (p.host ? 'moderator' : 'none'),
         isHidden: () => false,
+        getProperty: () => undefined,
       }))
     }
     myUserId() {
@@ -200,11 +205,16 @@ function buildLibrary(): unknown {
       return Promise.resolve()
     }
     setDisplayName() {}
+    setLocalParticipantProperty(name: string, value: string) {
+      ;((page.__meet.said ??= []) as string[]).push(`${name}=${value}`)
+    }
     setReceiverConstraints() {}
     addTrack() {
       return Promise.resolve()
     }
-    replaceTrack() {
+    /** The sound that goes to the others, for the scenario to listen to. */
+    replaceTrack(_old: Track | null, next: Track | null) {
+      if (next?.kind === 'audio') page.__meet.sent = next.stream
       return Promise.resolve()
     }
   }
@@ -258,6 +268,12 @@ function buildLibrary(): unknown {
       addEventListener: () => {},
       removeEventListener: () => {},
     },
+    createLocalTracksFromMediaStreams: (made: Array<{ stream: MediaStream }>) =>
+      made.map(({ stream }) => {
+        const track = new Track('audio', null, 0, 'mix')
+        track.stream = stream
+        return track
+      }),
     createLocalTracks: async (options: {
       devices: string[]
       micDeviceId?: string
