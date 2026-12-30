@@ -58,12 +58,18 @@
     >
       <header class="meet__header" :class="{ 'meet__header--stage': place === 'stage' }">
         <VBackButton v-if="!gone && step === 'check' && place === 'lobby'" @click="close" />
-        <!-- The end screen carries the logo itself, large. -->
-        <VeloLogo
-          v-else-if="place !== 'end'"
-          :size="place === 'stage' ? 36 : 56"
+        <!-- DSGN-83: on the stage the header carries the brand's app icon, the
+             logo lockup cannot be read at this size. -->
+        <img
+          v-else-if="place === 'stage'"
+          :src="SKIN_IMAGE.favicon"
+          :alt="t('common.brandName')"
           class="meet__logo"
+          width="36"
+          height="36"
         />
+        <!-- The end screen carries the logo itself, large. -->
+        <VeloLogo v-else-if="place !== 'end'" :size="56" class="meet__logo" />
         <div class="meet__heading">
           <p class="meet__title">{{ title }}</p>
           <p v-if="place === 'stage'" class="meet__count">
@@ -278,6 +284,7 @@ import type { MeetTrack, MeetVoice } from '@/platform/meet-call'
 import { MeetUnavailableError } from '@/platform/meet-lib'
 import { keepScreenAwake } from '@/platform/meet-media'
 import { useCallOutageStore } from '@/stores/callOutage'
+import { SKIN_IMAGE } from '@/utils/skinAssets'
 import type { EntryResolveResponse } from '@/api/types'
 import type { CallScreenEmits, CallScreenProps } from '@/calls/registry'
 import MeetBar from './MeetBar.vue'
@@ -690,6 +697,7 @@ onBeforeUnmount(() => {
 /* The wordmark stacks itself (VeloLogo): kept inside the logo, it stays under
    the end of the host's time. */
 .meet__logo {
+  flex-shrink: 0;
   isolation: isolate;
 }
 

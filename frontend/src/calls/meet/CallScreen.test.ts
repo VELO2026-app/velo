@@ -553,6 +553,16 @@ describe('MeetCall: the host has background music (FE-547)', () => {
     expect(byId('meet-music')).toBeNull()
   })
 
+  it("the stage's header carries the app icon, the lobby the logo", async () => {
+    const icon = () => document.querySelector('.meet__header img[src="/icons/favicon.svg"]')
+    await mount(true)
+    expect(icon()).not.toBeNull()
+    expect(document.querySelector('.meet__header .velo-logo')).toBeNull()
+    await go('connecting')
+    expect(icon()).toBeNull()
+    expect(document.querySelector('.meet__header .velo-logo')).not.toBeNull()
+  })
+
   it('the card under the header stops it in one press', async () => {
     await mount(true)
     expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.strip.off')
