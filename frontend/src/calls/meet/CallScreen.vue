@@ -116,6 +116,7 @@
         :music="music"
         :heard="heard"
         :mic="media.mic.on.value"
+        :open="musicShown"
       />
 
       <div v-if="!gone" class="meet__body">
@@ -749,6 +750,13 @@ onBeforeUnmount(() => {
   font-size: var(--velo-fs-16);
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+/* The narrowest phone: DSGN-83 sets the name smaller. */
+@media (max-width: 359px) {
+  .meet__header--stage .meet__title {
+    font-size: var(--velo-fs-14);
+  }
 }
 
 .meet__header--stage .meet__count {

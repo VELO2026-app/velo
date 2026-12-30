@@ -8,6 +8,8 @@
 
   `heard` is false while the call itself is broken: the music plays on the
   host's device, and nobody receives it. `mic` says whether the voice goes too.
+  `open` says whether the panel is on screen: a music that broke names its
+  reason here, unless the panel beside is telling a start that failed.
 -->
 
 <template>
@@ -40,40 +42,52 @@ import { t } from '@/locales'
 import { VButton } from '@/components/ui'
 import type { MeetMusic } from '@/composables/useMeetMusic'
 import MeetMusicBars from './MeetMusicBars.vue'
+import { musicLoudness, musicSound } from './musicSound'
 
-const props = defineProps<{ music: MeetMusic; heard: boolean; mic: boolean }>()
+const props = defineProps<{
+  music: MeetMusic
+  heard: boolean
+  mic: boolean
+  open: boolean
+}>()
 
+const sound = computed(() => musicSound(props.music, props.heard))
 /** The others get the music right now. */
-const live = computed(
-  () =>
-    props.heard &&
-    props.music.on.value &&
-    props.music.playing.value &&
-    !props.music.silent.value &&
-    props.music.volume.value > 0,
-)
+const live = computed(() => props.music.on.value && sound.value === 'live')
+const loudness = computed(() => musicLoudness(props.music))
 
-/** What goes to the others: the source as loud as the host made it. */
-const loudness = computed(() => Math.sqrt(props.music.level.value) * props.music.volume.value)
+/**
+ * Why there is no music, while its problem is still to be read. A start that
+ * failed under the open panel is not told twice: DSGN-83 keeps "the music is
+ * off" over it.
+ */
+const reason = computed(() => {
+  const problem = props.music.problem.value
+  if (!problem) return null
+  if (problem === 'ended') return t('user.screens.meetCall.music.strip.lost')
+  if (props.open && !props.music.stopped.value) return null
+  return problem === 'failed'
+    ? t('user.screens.meetCall.music.problem.failed')
+    : t(`user.screens.meetCall.music.problemTitle.${problem}`)
+})
 
 const title = computed(() => {
-  const { on, playing, silent, volume, problem, stopped } = props.music
-  if (!on.value) {
-    if (problem.value === 'ended') return t('user.screens.meetCall.music.strip.lost')
-    return stopped.value
+  if (!props.music.on.value) {
+    if (reason.value) return reason.value
+    return props.music.stopped.value
       ? t('user.screens.meetCall.music.strip.stopped')
       : t('user.screens.meetCall.music.strip.off')
   }
-  if (!props.heard) return t('user.screens.meetCall.music.notHeard')
-  if (silent.value) return t('user.screens.meetCall.music.strip.noSound')
-  if (!playing.value) return t('user.screens.meetCall.music.paused')
-  if (volume.value === 0) return t('user.screens.meetCall.music.strip.muted')
+  if (sound.value === 'unheard') return t('user.screens.meetCall.music.notHeard')
+  if (sound.value === 'silent') return t('user.screens.meetCall.music.strip.noSound')
+  if (sound.value === 'paused') return t('user.screens.meetCall.music.paused')
+  if (sound.value === 'muted') return t('user.screens.meetCall.music.strip.muted')
   return t('user.screens.meetCall.music.strip.live')
 })
 
 /** The second line; nothing while the call is broken and nobody hears anything. */
 const hears = computed(() => {
-  if (props.music.on.value && !props.heard) return ''
+  if (!props.heard) return ''
   if (live.value) {
     return props.mic
       ? t('user.screens.meetCall.music.hears.both')
@@ -128,6 +142,11 @@ const hears = computed(() => {
 
 .meet-strip__stop {
   flex-shrink: 0;
+}
+
+/* The frames draw it lighter than the kit's heading weight. */
+.meet-strip :deep(.v-btn) {
+  font-weight: var(--velo-fw-medium);
 }
 
 /* The narrowest phone: the words keep their room. */

@@ -83,7 +83,9 @@
     </template>
 
     <template v-else-if="view === 'tip'">
-      <p class="meet-music__text">{{ t('user.screens.meetCall.music.tip.lead') }}</p>
+      <p class="meet-music__text meet-music__text--lead">
+        {{ t('user.screens.meetCall.music.tip.lead') }}
+      </p>
       <div class="meet-music__card">
         <p class="meet-music__card-title">
           {{ t('user.screens.meetCall.music.tip.windowTitle') }}
@@ -263,6 +265,7 @@ import { activeHTMLElement } from '@/platform/dom'
 import { canShareTabSound } from '@/platform/meet-music'
 import { formatStopwatch } from '@/utils/audio'
 import MeetMusicBars from './MeetMusicBars.vue'
+import { musicLoudness, musicSound } from './musicSound'
 
 const props = defineProps<{
   id: string
@@ -332,15 +335,15 @@ const kind = computed(() => {
 })
 
 const percent = computed(() => Math.round(props.music.volume.value * 100))
+const sound = computed(() => musicSound(props.music, props.heard))
 /** Something of the source reaches the others. */
-const audible = computed(
-  () => props.heard && props.music.playing.value && props.music.volume.value > 0,
-)
-const loudness = computed(() => Math.sqrt(props.music.level.value) * props.music.volume.value)
+const audible = computed(() => sound.value === 'live')
+const loudness = computed(() => musicLoudness(props.music))
 const status = computed(() => {
-  if (!props.heard) return t('user.screens.meetCall.music.notHeard')
-  if (!props.music.playing.value) return t('user.screens.meetCall.music.pausedStatus')
-  if (props.music.volume.value === 0) return t('user.screens.meetCall.music.mutedStatus')
+  if (sound.value === 'unheard') return t('user.screens.meetCall.music.notHeard')
+  if (sound.value === 'paused') return t('user.screens.meetCall.music.pausedStatus')
+  if (sound.value === 'muted') return t('user.screens.meetCall.music.mutedStatus')
+  // A silent tab has a view of its own: this line is not on screen then.
   return t('user.screens.meetCall.music.sending')
 })
 
@@ -433,6 +436,19 @@ watch(
   color: var(--velo-text-secondary);
   font-size: var(--velo-fs-14);
   line-height: 1.35;
+}
+
+.meet-music__text--lead {
+  color: var(--velo-text-primary);
+}
+
+.meet-music__note {
+  font-size: var(--velo-fs-12);
+}
+
+/* The frames draw the panel's buttons lighter than the kit's heading weight. */
+.meet-music :deep(.v-btn) {
+  font-weight: var(--velo-fw-medium);
 }
 
 .meet-music__card {

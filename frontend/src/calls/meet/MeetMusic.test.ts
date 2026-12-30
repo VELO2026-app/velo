@@ -52,7 +52,7 @@ const newMusic = () => ({
 })
 let music: ReturnType<typeof newMusic>
 let app: App | null = null
-const screen = reactive({ heard: true, mic: true })
+const screen = reactive({ heard: true, mic: true, open: false })
 const onClose = vi.fn()
 const onToggle = vi.fn()
 
@@ -79,6 +79,11 @@ const press = async (id: string) => {
 }
 const panel = () => el('meet-music-panel')
 const view = () => panel().dataset.view
+/** How high the level's bars stand. */
+const barHeights = () =>
+  Array.from(el('meet-music-bars').querySelectorAll('i'), (bar) => bar.style.height)
+const FULL = ['10px', '16px', '13px', '8px']
+const FLAT = ['3px', '3px', '3px', '3px']
 
 async function mount(node: () => ReturnType<typeof h>): Promise<void> {
   app = createApp({ render: node }).use(createTestI18n())
@@ -100,6 +105,7 @@ const mountStrip = () =>
       music: music as unknown as Music,
       heard: screen.heard,
       mic: screen.mic,
+      open: screen.open,
     }),
   )
 
@@ -107,7 +113,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   music = newMusic()
   Object.assign(device, { canShare: false, computer: false })
-  Object.assign(screen, { heard: true, mic: true })
+  Object.assign(screen, { heard: true, mic: true, open: false })
 })
 afterEach(() => {
   app?.unmount()
@@ -226,6 +232,24 @@ describe('the panel, the music on', () => {
     screen.heard = false
     await settle()
     expect(status()).toContain(`${WORDS}.notHeard`)
+  })
+
+  it.each([
+    ['on a pause', () => (music.playing.value = false)],
+    ['turned down to zero', () => (music.volume.value = 0)],
+    ['in a broken call', () => (screen.heard = false)],
+  ])('%s the status is not green and the bars lie flat', async (_, mute) => {
+    playing()
+    music.level.value = 1
+    music.volume.value = 1
+    await mountPanel()
+    const green = () => el('meet-music-status').classList.contains('meet-music__status--live')
+    expect(green()).toBe(true)
+    expect(barHeights()).toEqual(FULL)
+    mute()
+    await settle()
+    expect(green()).toBe(false)
+    expect(barHeights()).toEqual(FLAT)
   })
 
   it('the volume is shown in percent and set by the slider', async () => {
@@ -370,6 +394,14 @@ describe('the strip', () => {
     expect(says()).toBe(`${WORDS}.notHeard`)
   })
 
+  it('on its way into the call it is not said to be heard yet', async () => {
+    music.source.value = file()
+    music.playing.value = true
+    await mountStrip()
+    expect(byId('meet-music-bars')).toBeNull()
+    expect(says()).toBe(`${WORDS}.strip.off${WORDS}.hears.voice`)
+  })
+
   it('the music is stopped in one press', async () => {
     playing()
     await mountStrip()
@@ -383,10 +415,53 @@ describe('the strip', () => {
     await mountStrip()
     expect(says()).toBe(`${WORDS}.strip.stopped${WORDS}.hears.voice`)
     music.problem.value = 'ended'
-    screen.heard = false
     await settle()
     expect(says()).toBe(`${WORDS}.strip.lost${WORDS}.hears.voice`)
     expect(el('meet-music-strip').classList).not.toContain('meet-strip--quiet')
+  })
+
+  it('a broken call: nobody is said to be heard, with no music too', async () => {
+    screen.heard = false
+    await mountStrip()
+    expect(says()).toBe(`${WORDS}.strip.off`)
+    screen.mic = false
+    music.stopped.value = true
+    await settle()
+    expect(says()).toBe(`${WORDS}.strip.stopped`)
+  })
+
+  it.each([
+    ['failed', 'problem.failed'],
+    ['unreadable', 'problemTitle.unreadable'],
+  ])('music that broke with %s names it, the panel open or not', async (problem, words) => {
+    music.stopped.value = true
+    music.problem.value = problem
+    await mountStrip()
+    expect(says()).toBe(`${WORDS}.${words}${WORDS}.hears.voice`)
+    screen.open = true
+    await settle()
+    expect(says()).toBe(`${WORDS}.${words}${WORDS}.hears.voice`)
+  })
+
+  it.each(['failed', 'unreadable', 'denied', 'noSound'])(
+    'a start refused with %s: told by the open panel, by the card once it is closed',
+    async (problem) => {
+      music.problem.value = problem
+      screen.open = true
+      await mountStrip()
+      expect(says()).toBe(`${WORDS}.strip.off${WORDS}.hears.voice`)
+      screen.open = false
+      await settle()
+      const words = problem === 'failed' ? 'problem.failed' : `problemTitle.${problem}`
+      expect(says()).toBe(`${WORDS}.${words}${WORDS}.hears.voice`)
+    },
+  )
+
+  it('a tab gone before its music is told under the open panel too', async () => {
+    music.problem.value = 'ended'
+    screen.open = true
+    await mountStrip()
+    expect(says()).toBe(`${WORDS}.strip.lost${WORDS}.hears.voice`)
   })
 
   it('on, it does not tell of another source that was refused', async () => {
@@ -396,10 +471,17 @@ describe('the strip', () => {
     expect(says()).toBe(`${WORDS}.strip.live${WORDS}.hears.both`)
   })
 
-  it('the bars stand only while the music goes out', async () => {
+  it('the bars stand only while the music goes out, as high as it is loud', async () => {
     playing()
+    music.level.value = 1
+    music.volume.value = 1
     await mountStrip()
-    expect(byId('meet-music-bars')).not.toBeNull()
+    expect(barHeights()).toEqual(FULL)
+    // A quarter of the source's level at half the slider: a quarter of the way up.
+    music.level.value = 0.25
+    music.volume.value = 0.5
+    await settle()
+    expect(barHeights()).toEqual(['5px', '8px', '7px', '4px'])
     music.playing.value = false
     await settle()
     expect(byId('meet-music-bars')).toBeNull()

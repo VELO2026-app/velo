@@ -82,7 +82,7 @@ vi.mock('@/composables/useMeetMedia', () => ({
   },
 }))
 const music = {
-  source: ref(null),
+  source: ref<unknown>(null),
   seconds: ref(null),
   stopped: ref(false),
   on: ref(false),
@@ -191,7 +191,9 @@ beforeEach(() => {
   moveMeeting.mockReset().mockResolvedValue(ENTRY)
   call.phase.value = 'idle'
   call.lostLong.value = false
+  call.stalled.value = false
   call.wasInCall.value = true
+  music.source.value = null
   music.on.value = false
   music.mixed.value = false
   music.playing.value = false
@@ -591,6 +593,35 @@ describe('MeetCall: the host has background music (FE-547)', () => {
     music.on.value = true
     await go('reconnecting')
     expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.notHeard')
+  })
+
+  it('a stalled call: neither the panel nor the card says the others hear', async () => {
+    await mount(true)
+    music.source.value = { kind: 'file', name: 'Rain.mp3' }
+    music.on.value = true
+    music.playing.value = true
+    await press(byId('meet-music'))
+    const status = () => byId('meet-music-status')
+    expect(status()?.classList).toContain('meet-music__status--live')
+    call.stalled.value = true
+    await settle()
+    expect(status()?.classList).not.toContain('meet-music__status--live')
+    expect(status()?.textContent).toContain('meetCall.music.notHeard')
+    // With no music the voice does not arrive either.
+    music.on.value = false
+    music.playing.value = false
+    await settle()
+    expect(byId('meet-music-strip')?.textContent).not.toContain('meetCall.music.hears')
+  })
+
+  it('a refused start: the card names it unless the panel is telling', async () => {
+    await mount(true)
+    music.problem.value = 'unreadable'
+    await settle()
+    const card = () => byId('meet-music-strip')?.textContent
+    expect(card()).toContain('meetCall.music.problemTitle.unreadable')
+    await press(byId('meet-music'))
+    expect(card()).toContain('meetCall.music.strip.off')
   })
 
   it('what the sound carries is told to the others only under the music', async () => {
