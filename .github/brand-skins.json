@@ -3,8 +3,8 @@
   "brands": {
     "velo-brand": {
       "repo": "VELO2026-app/velo-brand",
-      "tag": "v0.7.33",
-      "sha": "ebf4dff9d8073b40cc547402311ee284dc0bd562",
+      "tag": "v0.7.34",
+      "sha": "b60731f98a74bdca4e6d698cfc9c09700b77ab8e",
       "dir": "skin",
       "texts": "texts"
     },
