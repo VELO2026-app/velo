@@ -122,6 +122,9 @@ export const ERROR_CODES = [
   'series_slot_taken',
   'taxonomy_label_taken',
   'taxonomy_label_separator',
+  // BE-121: 409 on a curator or an admin creating a practice for a master whose
+  // own draft holds the slot (same title, time and recurrence). A brand code too.
+  'practice_exists_as_draft',
   'role_not_allowed',
   'no_active_booking',
   'checkin_window_closed',
