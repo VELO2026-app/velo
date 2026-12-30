@@ -28,9 +28,15 @@
   presses go through. It is not drawn under a dialog or a sheet of the call,
   and a line that is due waits for them to go. The timer's own sheet is closed
   when the time is out; opened again, it hides the line, and the seconds run on
-  under it. Beside the timer is the background music (MeetMusic, FE-547), which
-  everybody hears: useMeetMusic stands between the devices and the call and puts
-  the music into the microphone's track.
+  under it.
+
+  Beside the timer is the background music (FE-547), which everybody hears:
+  useMeetMusic stands between the devices and the call and puts the music into
+  the microphone's track. A card under the header says what it does
+  (MeetMusicStrip), and a panel holds its controls (MeetMusic). The panel is no
+  dialog (FE-560, DSGN-83): on a phone it lies over the people, who are dimmed
+  and out of reach, while the header, the card and the controls of the call stay
+  in use; on a computer it stands beside them.
 
   Emits `close`: `attended` says whether the person was in the call, the
   practice screen decides where they go next. Emits `moved` when they go on to
@@ -50,10 +56,14 @@
       :data-phase="place === 'lobby' ? step : phase"
       :style="{ '--meet-top': contentSafeTopCss }"
     >
-      <header class="meet__header">
+      <header class="meet__header" :class="{ 'meet__header--stage': place === 'stage' }">
         <VBackButton v-if="!gone && step === 'check' && place === 'lobby'" @click="close" />
         <!-- The end screen carries the logo itself, large. -->
-        <VeloLogo v-else-if="place !== 'end'" :size="56" class="meet__logo" />
+        <VeloLogo
+          v-else-if="place !== 'end'"
+          :size="place === 'stage' ? 36 : 56"
+          class="meet__logo"
+        />
         <div class="meet__heading">
           <p class="meet__title">{{ title }}</p>
           <p v-if="place === 'stage'" class="meet__count">
@@ -64,14 +74,21 @@
             }}
           </p>
         </div>
-        <MeetTimer
-          v-if="isHost && place === 'stage'"
-          v-model:open="timerOpen"
-          :speaker-id="media.speakerId.value"
-          :covered="covered"
-          @telling="timeUp = $event"
-        />
-        <MeetMusic v-if="isHost && place === 'stage'" v-model:open="musicOpen" :music="music" />
+        <div v-if="isHost && place === 'stage'" class="meet__tools">
+          <MeetTimer
+            v-model:open="timerOpen"
+            :speaker-id="media.speakerId.value"
+            :covered="covered"
+            @telling="timeUp = $event"
+          />
+          <MeetMusicButton
+            ref="musicButton"
+            :open="musicOpen"
+            :panel="MUSIC_PANEL"
+            :on="music.on.value"
+            @toggle="toggleMusic"
+          />
+        </div>
       </header>
 
       <div class="meet__lines">
@@ -91,52 +108,71 @@
         v-if="isHost && place === 'stage'"
         class="meet__strip"
         :music="music"
-        :heard="phase === 'inCall' && !call.stalled.value"
-        @more="musicOpen = true"
+        :heard="heard"
+        :mic="media.mic.on.value"
       />
 
-      <main v-if="!gone" class="meet__place">
-        <Transition name="meet-place" mode="out-in">
-          <MeetLobby
-            v-if="place === 'lobby'"
-            :step="step"
-            :name="selfName"
-            :avatar-url="selfAvatarUrl"
-            :is-host="isHost"
-            :media="media"
-            :wide="wide"
-            :entering="preparing"
-            @enter="enter"
+      <div v-if="!gone" class="meet__body">
+        <main class="meet__place" :inert="musicOver">
+          <Transition name="meet-place" mode="out-in">
+            <MeetLobby
+              v-if="place === 'lobby'"
+              :step="step"
+              :name="selfName"
+              :avatar-url="selfAvatarUrl"
+              :is-host="isHost"
+              :media="media"
+              :wide="wide"
+              :entering="preparing"
+              @enter="enter"
+            />
+            <MeetStage
+              v-else-if="place === 'stage'"
+              :class="{ 'meet__stage--away': phase === 'reconnecting' }"
+              :people="call.people.value"
+              :me="me"
+              :is-host="isHost"
+              :host-avatar-url="hostAvatarUrl"
+              :view="view"
+              :pinned="pinned"
+              :speaking="call.speaking.value"
+              :self-speaking="call.selfSpeaking.value"
+              :main-speaker="call.mainSpeaker.value"
+              @pin="pin"
+              @picture="call.setPicture"
+            />
+            <MeetEnd
+              v-else
+              :phase="phase"
+              :opens-at="call.opensAt.value"
+              :attended="attended"
+              :is-host="isHost"
+              :may-move="canMove"
+              @retry="enter"
+              @close="close"
+              @move="askMove"
+              @follow="goOn(null)"
+            />
+          </Transition>
+        </main>
+        <template v-if="musicShown">
+          <div
+            v-if="musicOver"
+            class="meet__scrim"
+            aria-hidden="true"
+            data-testid="meet-music-scrim"
+            @click="shutMusic"
           />
-          <MeetStage
-            v-else-if="place === 'stage'"
-            :class="{ 'meet__stage--away': phase === 'reconnecting' }"
-            :people="call.people.value"
-            :me="me"
-            :is-host="isHost"
-            :host-avatar-url="hostAvatarUrl"
-            :view="view"
-            :pinned="pinned"
-            :speaking="call.speaking.value"
-            :self-speaking="call.selfSpeaking.value"
-            :main-speaker="call.mainSpeaker.value"
-            @pin="pin"
-            @picture="call.setPicture"
+          <MeetMusic
+            :id="MUSIC_PANEL"
+            class="meet__music"
+            :class="{ 'meet__music--over': musicOver }"
+            :music="music"
+            :heard="heard"
+            @close="shutMusic"
           />
-          <MeetEnd
-            v-else
-            :phase="phase"
-            :opens-at="call.opensAt.value"
-            :attended="attended"
-            :is-host="isHost"
-            :may-move="canMove"
-            @retry="enter"
-            @close="close"
-            @move="askMove"
-            @follow="goOn(null)"
-          />
-        </Transition>
-      </main>
+        </template>
+      </div>
 
       <footer v-if="!gone && place !== 'end'" class="meet__footer">
         <MeetBar
@@ -249,6 +285,7 @@ import MeetDevices from './MeetDevices.vue'
 import MeetEnd from './MeetEnd.vue'
 import MeetLobby from './MeetLobby.vue'
 import MeetMusic from './MeetMusic.vue'
+import MeetMusicButton from './MeetMusicButton.vue'
 import MeetMusicStrip from './MeetMusicStrip.vue'
 import MeetSink from './MeetSink.vue'
 import MeetStage from './MeetStage.vue'
@@ -261,6 +298,10 @@ const { contentSafeTopCss } = useSafeArea()
 
 /** The same width the lobby turns into two columns at. */
 const wide = useMediaQuery('(min-width: 900px)')
+/** A computer's window: there is room for the music beside the people. A phone
+ *  on its side is wide too, and too low for it. */
+const roomy = useMediaQuery('(min-width: 900px) and (min-height: 481px)')
+const MUSIC_PANEL = 'meet-music-panel'
 
 const media = useMeetMedia((old, next) => music.swap(old, next))
 const music = useMeetMusic({
@@ -441,8 +482,26 @@ const hasChoice = computed(() => {
 const leaveOpen = ref(false)
 /** The timer's sheet. It would lie over a question asked under it. */
 const timerOpen = ref(false)
-/** The music's sheet, the same. */
+/** The music's panel. */
 const musicOpen = ref(false)
+const musicButton = ref<InstanceType<typeof MeetMusicButton> | null>(null)
+const musicShown = computed(() => musicOpen.value && props.isHost && place.value === 'stage')
+/** The panel lies over the people rather than beside them. */
+const musicOver = computed(() => musicShown.value && !roomy.value)
+/** The call carries what is sent: false while the connection is broken. */
+const heard = computed(() => phase.value === 'inCall' && !call.stalled.value)
+
+function toggleMusic(): void {
+  if (musicOpen.value) shutMusic()
+  else musicOpen.value = true
+}
+
+/** Closed by the host himself: what the panel told of has been read. */
+function shutMusic(): void {
+  musicOpen.value = false
+  music.dismiss()
+  musicButton.value?.focus()
+}
 /** The host's time is out, and the line in the middle of the screen says so. */
 const timeUp = ref(false)
 const canEnd = ref(false)
@@ -504,9 +563,9 @@ function goOn(entry: EntryResolveResponse | null): void {
 }
 const move = useMoveMeeting(goOn)
 
-/** A question or a sheet of the call lies over the screen. */
+/** A question, a sheet or the music's panel of the call lies over the screen. */
 const covered = computed(
-  () => settingsOpen.value || musicOpen.value || leaveOpen.value || move.reason.value !== null,
+  () => settingsOpen.value || musicOver.value || leaveOpen.value || move.reason.value !== null,
 )
 
 function askMove(): void {
@@ -646,6 +705,14 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+.meet__tools {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
 .meet__title {
   margin: 0;
   overflow: hidden;
@@ -662,6 +729,22 @@ onBeforeUnmount(() => {
   color: var(--velo-text-on-bg-secondary);
   font-size: var(--velo-fs-14);
   line-height: 1.3;
+}
+
+/* Among the people the name takes two lines beside the host's tools. */
+.meet__header--stage .meet__title {
+  display: -webkit-box;
+  font-weight: var(--velo-fw-medium);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  font-size: var(--velo-fs-16);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.meet__header--stage .meet__count {
+  font-size: var(--velo-fs-12);
 }
 
 .meet__lines {
@@ -693,8 +776,17 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
+.meet__body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  gap: var(--space-4);
+  min-height: 0;
+}
+
 .meet__place {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   container-type: size;
   /* What is stacked on the stage (the own picture) stays under the end of the
@@ -712,6 +804,34 @@ onBeforeUnmount(() => {
 
 .meet__footer {
   flex-shrink: 0;
+}
+
+/* Beside the people: as high as its parts, and no higher than they are. */
+.meet__music {
+  flex-shrink: 0;
+  align-self: flex-start;
+  width: 352px;
+  max-height: 100%;
+}
+
+/* Over the people: a card above the controls of the call. */
+.meet__music--over {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  width: auto;
+  max-width: 560px;
+  margin-inline: auto;
+}
+
+/* Down to the edges of the screen, under the controls (their z-index is above). */
+.meet__scrim {
+  position: absolute;
+  inset: 0 calc(-1 * (env(safe-area-inset-right, 0px) + var(--space-3))) calc(-1 * var(--space-3))
+    calc(-1 * (env(safe-area-inset-left, 0px) + var(--space-3)));
+  background: color-mix(in srgb, var(--velo-scrim) 56%, transparent);
 }
 
 /* The end of the host's time (FE-557, DSGN-80): over the whole screen, taking
@@ -811,6 +931,11 @@ onBeforeUnmount(() => {
     display: none;
   }
 
+  .meet__header--stage .meet__title {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+
   .meet__heading {
     display: flex;
     align-items: baseline;
@@ -828,10 +953,9 @@ onBeforeUnmount(() => {
 
   .meet__strip {
     grid-row: 3;
-    justify-self: center;
   }
 
-  .meet__place {
+  .meet__body {
     grid-row: 4;
   }
 
@@ -842,10 +966,11 @@ onBeforeUnmount(() => {
   }
 }
 
-/* The narrowest phone: the host's tools take the logo's place, the name stays. */
-@media (max-width: 359px) {
-  .meet__header:has(.meet-music) .meet__logo {
-    display: none;
+/* A computer's window: wider fields by the edges. */
+@media (min-width: 900px) and (min-height: 481px) {
+  .meet:has(.meet__header--stage) {
+    padding-right: calc(env(safe-area-inset-right, 0px) + var(--space-5));
+    padding-left: calc(env(safe-area-inset-left, 0px) + var(--space-5));
   }
 }
 

@@ -64,6 +64,10 @@ class Player extends FakeEmitter {
   pause = vi.fn()
   load = vi.fn()
   removeAttribute = vi.fn()
+  preload = ''
+  duration = 0
+  onloadedmetadata: (() => void) | null = null
+  onerror: (() => void) | null = null
 }
 let playing: () => Promise<void>
 let context: Context
@@ -87,7 +91,8 @@ vi.mock('@/platform/host', () => ({
   },
 }))
 
-const { canShareTabSound, openMeetMixer, openTabSound } = await import('@/platform/meet-music')
+const { canShareTabSound, fileSeconds, openMeetMixer, openTabSound } =
+  await import('@/platform/meet-music')
 
 const events = { playing: vi.fn(), finished: vi.fn(), lost: vi.fn() }
 const mic = new FakeTrack('audio', null, 'mic-1')
@@ -133,6 +138,34 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+})
+
+describe('how long a file is', () => {
+  const song = new File(['x'], 'Rain.mp3')
+
+  it('read from its header alone, and the file is let go of', async () => {
+    const revoke = vi.spyOn(URL, 'revokeObjectURL')
+    const length = fileSeconds(song)
+    expect(player.preload).toBe('metadata')
+    player.duration = 720
+    player.onloadedmetadata?.()
+    await expect(length).resolves.toBe(720)
+    expect(revoke).toHaveBeenCalledTimes(1)
+    expect(player.removeAttribute).toHaveBeenCalledWith('src')
+    expect(player.play).not.toHaveBeenCalled()
+    revoke.mockRestore()
+  })
+
+  it('unknown for a stream without an end and for a file that cannot be read', async () => {
+    const endless = fileSeconds(song)
+    player.duration = Infinity
+    player.onloadedmetadata?.()
+    await expect(endless).resolves.toBeNull()
+
+    const broken = fileSeconds(song)
+    player.onerror?.()
+    await expect(broken).resolves.toBeNull()
+  })
 })
 
 describe('where the sound of a tab can be had', () => {

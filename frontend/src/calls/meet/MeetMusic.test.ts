@@ -1,24 +1,36 @@
-// The host's music in a meet call (FE-547): what the buttons of the sheet do,
-// and what the strip says. The words live in the brand packages, so the
-// scenarios hold on to their keys. What the music itself does is
-// composables/useMeetMusic.test.ts's business.
+// The host's music in a meet call (FE-547, FE-560): what the panel offers in
+// each state, what its controls do, what the card under the header says. The
+// words live in the brand packages, so the scenarios hold on to their keys.
+// What the music itself does is composables/useMeetMusic.test.ts's business,
+// where the panel lies is CallScreen.test.ts's.
 
 import { createApp, h, nextTick, reactive, ref, type App } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTestI18n } from '@/locales/testing'
 import type { MeetMusic as Music } from '@/composables/useMeetMusic'
 import MeetMusic from '@/calls/meet/MeetMusic.vue'
+import MeetMusicButton from '@/calls/meet/MeetMusicButton.vue'
 import MeetMusicStrip from '@/calls/meet/MeetMusicStrip.vue'
 
-let canShare = true
-vi.mock('@/platform/meet-music', () => ({ canShareTabSound: () => canShare }))
+const device = vi.hoisted(() => ({ canShare: false, computer: false }))
+vi.mock('@/platform/meet-music', () => ({ canShareTabSound: () => device.canShare }))
+vi.mock('@/composables/useMediaQuery', async () => {
+  const { ref } = await import('vue')
+  return { useMediaQuery: () => ref(device.computer) }
+})
 
 const WORDS = 'user.screens.meetCall.music'
-const FILE = { kind: 'file', name: 'Rain', file: new File(['x'], 'Rain.mp3') } as const
+const file = () => ({
+  kind: 'file',
+  name: 'Rain.mp3',
+  file: new File(['x'], 'Rain.mp3'),
+})
 const TAB = { kind: 'tab', stream: {} as MediaStream } as const
 
 const newMusic = () => ({
   source: ref<unknown>(null),
+  seconds: ref<number | null>(null),
+  stopped: ref(false),
   on: ref(false),
   busy: ref(false),
   playing: ref(false),
@@ -35,41 +47,67 @@ const newMusic = () => ({
   resume: vi.fn(),
   setVolume: vi.fn(),
   setRepeat: vi.fn(),
+  listen: vi.fn(),
   dismiss: vi.fn(),
 })
 let music: ReturnType<typeof newMusic>
 let app: App | null = null
-const screen = reactive({ open: false, heard: true })
+const screen = reactive({ heard: true, mic: true })
+const onClose = vi.fn()
+const onToggle = vi.fn()
+
+/** The music is in the call and the others get it. */
+function playing(source: unknown = file()): void {
+  music.source.value = source
+  music.on.value = true
+  music.playing.value = true
+}
 
 async function settle(): Promise<void> {
   for (let i = 0; i < 6; i++) await nextTick()
 }
 const byId = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+/** One that must be there. */
+function el<T extends HTMLElement = HTMLElement>(id: string): T {
+  const found = byId(id)
+  if (!found) throw new Error(`no ${id}`)
+  return found as T
+}
 const press = async (id: string) => {
   byId(id)?.click()
   await settle()
 }
+const panel = () => el('meet-music-panel')
+const view = () => panel().dataset.view
 
-async function mount(): Promise<void> {
-  const shown = music as unknown as Music
-  app = createApp({
-    render: () => [
-      h(MeetMusic, {
-        music: shown,
-        open: screen.open,
-        'onUpdate:open': (open: boolean) => (screen.open = open),
-      }),
-      h(MeetMusicStrip, { music: shown, heard: screen.heard }),
-    ],
-  }).use(createTestI18n())
+async function mount(node: () => ReturnType<typeof h>): Promise<void> {
+  app = createApp({ render: node }).use(createTestI18n())
   app.mount(document.body.appendChild(document.createElement('div')))
   await settle()
 }
+const mountPanel = () =>
+  mount(() =>
+    h(MeetMusic, {
+      id: 'music',
+      music: music as unknown as Music,
+      heard: screen.heard,
+      onClose,
+    }),
+  )
+const mountStrip = () =>
+  mount(() =>
+    h(MeetMusicStrip, {
+      music: music as unknown as Music,
+      heard: screen.heard,
+      mic: screen.mic,
+    }),
+  )
 
 beforeEach(() => {
+  vi.clearAllMocks()
   music = newMusic()
-  canShare = true
-  Object.assign(screen, { open: false, heard: true })
+  Object.assign(device, { canShare: false, computer: false })
+  Object.assign(screen, { heard: true, mic: true })
 })
 afterEach(() => {
   app?.unmount()
@@ -77,13 +115,92 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-describe('the sheet', () => {
+describe('the panel, nothing picked', () => {
+  it('offers a file, and on a phone nothing else', async () => {
+    await mountPanel()
+    expect(view()).toBe('choose')
+    expect(byId('meet-music-file')?.textContent).toContain(`${WORDS}.filePhone`)
+    expect(byId('meet-music-tab')).toBeNull()
+  })
+
+  it('takes the focus', async () => {
+    await mountPanel()
+    expect(document.activeElement).toBe(panel())
+  })
+
+  it('a file chosen in the dialog is picked, the same one a second time too', async () => {
+    await mountPanel()
+    const input = panel().querySelector<HTMLInputElement>('input[type="file"]')
+    if (!input) throw new Error('no file input')
+    const picked = new File(['x'], 'Rain.mp3')
+    const open = vi.spyOn(input, 'click')
+    await press('meet-music-file')
+    expect(open).toHaveBeenCalledTimes(1)
+    Object.defineProperty(input, 'files', { value: [picked], configurable: true })
+    input.dispatchEvent(new Event('change'))
+    expect(music.pickFile).toHaveBeenCalledExactlyOnceWith(picked)
+    expect(input.value).toBe('')
+  })
+
+  it('on a computer the tab is told about, and asked for after the words', async () => {
+    device.computer = true
+    device.canShare = true
+    await mountPanel()
+    expect(byId('meet-music-file')?.textContent).toContain(`${WORDS}.fileComputer`)
+    await press('meet-music-tab')
+    expect(view()).toBe('tip')
+    expect(panel().textContent).toContain(`${WORDS}.tip.windowText`)
+    expect(music.pickTab).not.toHaveBeenCalled()
+    await press('meet-music-pick-tab')
+    expect(music.pickTab).toHaveBeenCalledTimes(1)
+  })
+
+  it('a computer that cannot share a tab says so, and offers a file', async () => {
+    device.computer = true
+    await mountPanel()
+    await press('meet-music-tab')
+    expect(view()).toBe('unsupported')
+    expect(byId('meet-music-trouble')?.textContent).toContain(`${WORDS}.unsupportedText`)
+    expect(byId('meet-music-file')).not.toBeNull()
+    expect(byId('meet-music-tab-again')).toBeNull()
+    expect(music.pickTab).not.toHaveBeenCalled()
+  })
+})
+
+describe('the panel, a source picked', () => {
+  it('shows the file with its length, and only starts or changes it', async () => {
+    music.source.value = file()
+    await mountPanel()
+    const source = () => el('meet-music-source').textContent
+    expect(source()).toContain('Rain.mp3')
+    expect(source()).toContain(`${WORDS}.fileTitle`)
+    music.seconds.value = 720
+    await settle()
+    expect(source()).toContain(`${WORDS}.fileLength`)
+    expect(panel().textContent).toContain(`${WORDS}.notYet`)
+    expect(byId('meet-music-volume')).toBeNull()
+    expect(byId('meet-music-repeat')).toBeNull()
+    await press('meet-music-start')
+    expect(music.start).toHaveBeenCalledTimes(1)
+  })
+
+  it('another source is chosen over it; a picked one shows itself again', async () => {
+    music.source.value = file()
+    await mountPanel()
+    await press('meet-music-change')
+    expect(view()).toBe('choose')
+    music.source.value = file()
+    await settle()
+    expect(view()).toBe('picked')
+  })
+})
+
+describe('the panel, the music on', () => {
+  const status = () => el('meet-music-status').textContent
+
   it('a file that plays is paused, a paused one goes on', async () => {
-    music.source.value = FILE
-    music.on.value = true
-    music.playing.value = true
-    await mount()
-    await press('meet-music')
+    playing()
+    await mountPanel()
     await press('meet-music-pause')
     expect(music.pause).toHaveBeenCalledTimes(1)
     expect(music.resume).not.toHaveBeenCalled()
@@ -96,97 +213,217 @@ describe('the sheet', () => {
     expect(music.pause).toHaveBeenCalledTimes(1)
   })
 
-  it('a tab is paused in the tab, and has no repeat', async () => {
-    music.source.value = TAB
-    music.on.value = true
-    await mount()
-    await press('meet-music')
-    expect(byId('meet-music-pause')).toBeNull()
-    expect(byId('meet-music-repeat')).toBeNull()
-    expect(byId('meet-music-sheet')?.textContent).toContain(`${WORDS}.tabControls`)
+  it('says whether the others get it', async () => {
+    playing()
+    await mountPanel()
+    expect(status()).toContain(`${WORDS}.sending`)
+    music.volume.value = 0
+    await settle()
+    expect(status()).toContain(`${WORDS}.mutedStatus`)
+    music.playing.value = false
+    await settle()
+    expect(status()).toContain(`${WORDS}.pausedStatus`)
+    screen.heard = false
+    await settle()
+    expect(status()).toContain(`${WORDS}.notHeard`)
+  })
+
+  it('the volume is shown in percent and set by the slider', async () => {
+    playing()
+    music.volume.value = 0.35
+    await mountPanel()
+    const slider = byId('meet-music-volume') as HTMLInputElement
+    expect(slider.value).toBe('35')
+    expect(panel().textContent).toContain('35' + String.fromCharCode(160) + '%')
+    slider.value = '60'
+    slider.dispatchEvent(new Event('input'))
+    expect(music.setVolume).toHaveBeenCalledExactlyOnceWith(0.6)
   })
 
   it('the repeat of a file is switched', async () => {
-    music.source.value = FILE
-    await mount()
-    await press('meet-music')
+    playing()
+    await mountPanel()
     await press('meet-music-repeat')
     expect(music.setRepeat).toHaveBeenCalledTimes(1)
     expect(music.setRepeat.mock.calls[0]?.[0]).toBe(true)
   })
 
-  it('the sound of a tab is asked for', async () => {
-    await mount()
-    await press('meet-music')
-    await press('meet-music-tab')
-    expect(music.pickTab).toHaveBeenCalledTimes(1)
+  it('a tab is paused in the tab, and has no repeat', async () => {
+    playing(TAB)
+    await mountPanel()
+    expect(byId('meet-music-pause')).toBeNull()
+    expect(byId('meet-music-repeat')).toBeNull()
+    expect(panel().textContent).toContain(`${WORDS}.tabControls`)
   })
 
-  it('a tab is not offered where the browser cannot give its sound', async () => {
-    canShare = false
-    await mount()
-    await press('meet-music')
-    expect(byId('meet-music-file')).not.toBeNull()
-    expect(byId('meet-music-tab')).toBeNull()
+  it('it is stopped from the panel', async () => {
+    playing()
+    await mountPanel()
+    await press('meet-music-stop')
+    expect(music.stop).toHaveBeenCalledTimes(1)
   })
 
-  it('another source is offered over a silent tab, not over one that sounds', async () => {
-    music.source.value = TAB
-    music.on.value = true
-    await mount()
-    await press('meet-music')
-    expect(byId('meet-music-file')).toBeNull()
+  it('a silent tab: told of, listened to again, or given up for a file', async () => {
+    playing(TAB)
+    await mountPanel()
+    expect(byId('meet-music-check')).toBeNull()
     music.silent.value = true
     await settle()
+    expect(view()).toBe('silent')
+    expect(byId('meet-music-trouble')?.textContent).toContain(`${WORDS}.silentTitle`)
     expect(byId('meet-music-file')).not.toBeNull()
-    expect(byId('meet-music-trouble')?.textContent).toContain(`${WORDS}.silent`)
+    await press('meet-music-check')
+    expect(music.listen).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the panel, a problem', () => {
+  it('takes the place of the rest, with the ways on', async () => {
+    device.canShare = true
+    music.problem.value = 'denied'
+    await mountPanel()
+    expect(view()).toBe('trouble')
+    expect(byId('meet-music-trouble')?.textContent).toContain(`${WORDS}.problemTitle.denied`)
+    expect(byId('meet-music-trouble')?.textContent).toContain(`${WORDS}.problem.denied`)
+    await press('meet-music-tab-again')
+    expect(music.pickTab).toHaveBeenCalledTimes(1)
+    expect(byId('meet-music-file')).not.toBeNull()
   })
 
-  it('closed, it has been read: the problem is dismissed', async () => {
+  it('a broken file leaves no tab to ask for, a phone has none at all', async () => {
+    device.canShare = true
+    music.problem.value = 'unreadable'
+    await mountPanel()
+    expect(byId('meet-music-tab-again')).toBeNull()
+    device.canShare = false
+    app?.unmount()
     music.problem.value = 'ended'
-    await mount()
-    await press('meet-music')
-    expect(byId('meet-music-trouble')?.textContent).toContain(`${WORDS}.problem.ended`)
-    expect(music.dismiss).not.toHaveBeenCalled()
+    await mountPanel()
+    expect(byId('meet-music-tab-again')).toBeNull()
+  })
+
+  it('a failure with nothing to say of its own stands above the source', async () => {
+    music.source.value = file()
+    music.problem.value = 'failed'
+    await mountPanel()
+    expect(view()).toBe('picked')
+    expect(byId('meet-music-trouble')?.textContent).toContain(`${WORDS}.problem.failed`)
+    expect(byId('meet-music-start')).not.toBeNull()
+  })
+
+  it('the focus stays with the panel when the pressed button is gone', async () => {
+    music.source.value = file()
+    await mountPanel()
+    el('meet-music-start').focus()
+    music.on.value = true
+    music.playing.value = true
+    await settle()
+    expect(document.activeElement).toBe(panel())
+  })
+})
+
+describe('the panel, closing', () => {
+  it('by its cross and by Escape', async () => {
+    await mountPanel()
+    await press('meet-music-close')
+    expect(onClose).toHaveBeenCalledTimes(1)
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await settle()
-    expect(screen.open).toBe(false)
-    expect(music.dismiss).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledTimes(2)
   })
 })
 
 describe('the strip', () => {
-  const says = () => byId('meet-music-strip')?.querySelector('[role="status"]')?.textContent
+  const says = () => el('meet-music-strip').querySelector('[role="status"]')?.textContent
 
-  it('says what the others hear', async () => {
-    music.on.value = true
-    music.playing.value = true
-    await mount()
-    expect(says()).toBe(`${WORDS}.forAll`)
+  it('is there with no music, and says who is heard', async () => {
+    await mountStrip()
+    expect(says()).toBe(`${WORDS}.strip.off${WORDS}.hears.voice`)
+    expect(byId('meet-music-strip-stop')).toBeNull()
+    expect(el('meet-music-strip').classList).toContain('meet-strip--quiet')
+    screen.mic = false
+    await settle()
+    expect(says()).toBe(`${WORDS}.strip.off${WORDS}.hears.none`)
+  })
+
+  it('says what the music does and what the others hear', async () => {
+    playing()
+    await mountStrip()
+    expect(says()).toBe(`${WORDS}.strip.live${WORDS}.hears.both`)
+    screen.mic = false
+    await settle()
+    expect(says()).toBe(`${WORDS}.strip.live${WORDS}.forAll`)
+    screen.mic = true
+    music.volume.value = 0
+    await settle()
+    expect(says()).toBe(`${WORDS}.strip.muted${WORDS}.hears.voice`)
+    music.volume.value = 0.5
     music.playing.value = false
     await settle()
-    expect(says()).toBe(`${WORDS}.paused`)
+    expect(says()).toBe(`${WORDS}.paused${WORDS}.hears.voice`)
     music.playing.value = true
     music.silent.value = true
     await settle()
-    expect(says()).toBe(`${WORDS}.silent`)
+    expect(says()).toBe(`${WORDS}.strip.noSound${WORDS}.hears.voice`)
     screen.heard = false
     await settle()
     expect(says()).toBe(`${WORDS}.notHeard`)
   })
 
-  it('on, it does not tell of another source that was refused', async () => {
-    music.on.value = true
-    music.playing.value = true
-    music.problem.value = 'denied'
-    await mount()
-    expect(says()).toBe(`${WORDS}.forAll`)
+  it('the music is stopped in one press', async () => {
+    playing()
+    await mountStrip()
+    await press('meet-music-strip-stop')
+    expect(music.stop).toHaveBeenCalledTimes(1)
+    expect(el('meet-music-strip').classList).not.toContain('meet-strip--quiet')
   })
 
-  it('stopped by itself while the call is broken: tells why, not that it is not heard', async () => {
+  it('after the music: stopped, or the source gone', async () => {
+    music.stopped.value = true
+    await mountStrip()
+    expect(says()).toBe(`${WORDS}.strip.stopped${WORDS}.hears.voice`)
     music.problem.value = 'ended'
     screen.heard = false
-    await mount()
-    expect(says()).toBe(`${WORDS}.problem.ended`)
+    await settle()
+    expect(says()).toBe(`${WORDS}.strip.lost${WORDS}.hears.voice`)
+    expect(el('meet-music-strip').classList).not.toContain('meet-strip--quiet')
+  })
+
+  it('on, it does not tell of another source that was refused', async () => {
+    playing()
+    music.problem.value = 'denied'
+    await mountStrip()
+    expect(says()).toBe(`${WORDS}.strip.live${WORDS}.hears.both`)
+  })
+
+  it('the bars stand only while the music goes out', async () => {
+    playing()
+    await mountStrip()
+    expect(byId('meet-music-bars')).not.toBeNull()
+    music.playing.value = false
+    await settle()
+    expect(byId('meet-music-bars')).toBeNull()
+  })
+})
+
+describe('the button', () => {
+  const mountButton = (open: boolean) =>
+    mount(() => h(MeetMusicButton, { open, panel: 'music', on: false, onToggle }))
+
+  it('names the panel it has opened', async () => {
+    await mountButton(true)
+    const button = el('meet-music')
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    expect(button.getAttribute('aria-controls')).toBe('music')
+    expect(button.textContent?.trim()).toBe(`${WORDS}.title`)
+  })
+
+  it('points nowhere while there is no panel', async () => {
+    await mountButton(false)
+    const button = el('meet-music')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    expect(button.hasAttribute('aria-controls')).toBe(false)
+    button.click()
+    expect(onToggle).toHaveBeenCalledTimes(1)
   })
 })
