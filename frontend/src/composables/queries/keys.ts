@@ -103,7 +103,8 @@ export const keys = {
     membersAll: (schoolId: string) => ['schools', 'detail', schoolId, 'members'] as const,
     /**
      * `GET /schools/mine` (+ the create right) as one screen shows it: the user
-     * zone's schools tab for a role, or the master's schools hub.
+     * zone's schools tab for a role, the master's schools hub, or the shells'
+     * own fact (`all`) for a role -- the answer depends on it (BE-167).
      */
     mine: (view: 'participant' | 'master-hub' | 'all', role = '') =>
       ['schools', 'list', 'mine', { view, role }] as const,

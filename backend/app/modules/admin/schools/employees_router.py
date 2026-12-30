@@ -18,6 +18,8 @@
 # decisions about a person in a company, as closing a school (BE-247) and
 # its share (BE-302) are about the school.
 #
+# SCHOOLS OFF (BE-120): 404, all four.
+#
 # AUTH: get_current_admin, like every other endpoint under this prefix.
 # SESSION: get_db_reader for the read; get_db_session for the writes.
 #
@@ -30,6 +32,7 @@ from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_reader, get_db_session
+from app.core.options import option_dependency
 from app.core.search import SearchText
 from app.modules.admin.schools.employees_schemas import (
     AdminCompanyEmployee,
@@ -48,7 +51,10 @@ from app.modules.admin.schools.service import (
 from app.modules.auth.dependencies import get_current_admin
 from app.modules.users.models import User
 
-router = APIRouter(prefix="/schools")
+# Schools off -- no company, no employees (BE-120): every endpoint here is 404.
+router = APIRouter(
+    prefix="/schools", dependencies=[option_dependency("schools")],
+)
 
 
 @router.get(

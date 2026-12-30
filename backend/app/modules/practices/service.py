@@ -159,6 +159,7 @@ from app.modules.practices.schemas import (
 from app.modules.practices.series_service import (
     _TERMINAL_CHILD_STATUSES,
     generate_series_occurrences,
+    recurrence_in_zone,
 )
 from app.modules.practices.service_kinds import (
     check_service_kind_change,
@@ -2053,6 +2054,55 @@ async def _same_school_or_409(
         )
 
 
+async def _repeat_or_409(
+    candidate: Practice,
+    body: CreatePracticeRequest,
+    for_another_master: bool,
+    session: AsyncSession,
+) -> None:
+    """Whether the practice that holds the slot answers this request as its
+    repeat -- one rule for both places create_practice finds one: the window
+    check and the lost INSERT.
+
+    The school first (_same_school_or_409): a curator does not learn of a
+    draft outside his school.
+
+    A DRAFT IS NO REPEAT OF A CREATION FOR ANOTHER MASTER (BE-121). What a
+    curator or an admin creates is born published, so a draft in the slot is
+    the master's own, unfinished: given back, it would pass for the practice
+    he asked to publish. 409, the draft untouched. The master himself gets his
+    draft back as before -- he creates drafts.
+    """
+    await _same_school_or_409(candidate, body, session)
+    if for_another_master and candidate.status == PracticeStatus.DRAFT.value:
+        raise ConflictError(
+            "The master has a draft with the same title and time",
+            code="practice_exists_as_draft",
+        )
+
+
+async def _in_the_masters_zone(
+    body: CreatePracticeRequest, master_id: UUID, session: AsyncSession,
+) -> CreatePracticeRequest:
+    """The request of a curator, said in the master's time zone (BE-438).
+
+    The curator's form works in the curator's zone, and a master reads his
+    practices, their notifications and the days of a series in the PRACTICE's:
+    it is his own, as in the practices he creates. scheduled_at is an instant
+    and stays; the days of a recurrence are the curator's calendar and move
+    with the zone (recurrence_in_zone).
+    """
+    zone = (
+        await session.execute(select(User.timezone).where(User.id == master_id))
+    ).scalar_one()
+    recurrence = body.recurrence
+    if recurrence is not None:
+        recurrence = recurrence_in_zone(
+            recurrence, body.scheduled_at, body.timezone, zone,
+        )
+    return body.model_copy(update={"timezone": zone, "recurrence": recurrence})
+
+
 async def _find_recent_duplicate_practice(
     user_id: UUID,
     body: CreatePracticeRequest,
@@ -2306,7 +2356,10 @@ async def create_practice(
     master_id. The CALLER stays the one who acted: the logs' actor_id, the
     school check of _usable_school_or_400, and the audit row plus
     the master's notification written when a practice was really created
-    for somebody else (_tell_master_of_act).
+    for somebody else (_tell_master_of_act). Its time zone is the master's
+    too, not the curator's form's (BE-438, _in_the_masters_zone); a draft of
+    the master in the slot is a 409 practice_exists_as_draft (BE-121,
+    _repeat_or_409).
 
     BE-373: as_admin -- an admin creates it for any master (the admin's
     route, POST /admin/practices; _admin_target_or_4xx says for whom).
@@ -2332,9 +2385,14 @@ async def create_practice(
         user, body, session, as_admin=as_admin,
     )
     for_another_master = master_id != user.id
+    # BE-438: before the dedup, which compares the stored recurrence -- a
+    # repeat of this request must find it. An admin names the zone himself
+    # (BE-381).
+    if for_another_master and not as_admin:
+        body = await _in_the_masters_zone(body, master_id, session)
     duplicate = await _find_recent_duplicate_practice(master_id, body, session)
     if duplicate is not None:
-        await _same_school_or_409(duplicate, body, session)
+        await _repeat_or_409(duplicate, body, for_another_master, session)
         logger.info(
             "practice_create_deduplicated",
             master_id=str(master_id),
@@ -2481,7 +2539,7 @@ async def create_practice(
         practice, master_id, body, effective_school_id, session,
     )
     if winner is not None:
-        await _same_school_or_409(winner, body, session)
+        await _repeat_or_409(winner, body, for_another_master, session)
         logger.info(
             "practice_create_race_lost",
             master_id=str(master_id),

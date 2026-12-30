@@ -188,7 +188,9 @@ def master_link_clause(
             )
         )
 
-    if action is MasterLinkAction.OPEN_CHAT:
+    # Schools off -- no shared school either (BE-120); a conversation already
+    # there is the source above.
+    if action is MasterLinkAction.OPEN_CHAT and settings.option_on("schools"):
         person_school = SchoolMember.__table__.alias("person_school")
         master_school = SchoolMember.__table__.alias("master_school")
         sources.append(
@@ -270,6 +272,7 @@ async def has_master_link(
     (student or master) in a school where this master has a master row or
     is the curator. The curator is not a member row (schools/
     models.py, I-2), so the school's own curator_user_id is read for that.
+    Not while the option `schools` is off.
 
     ONE STATEMENT, by design: every caller turns False into the same
     refusal it used to give for a missing user, so "no such user" and "no

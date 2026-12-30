@@ -253,10 +253,8 @@ function routeFor(
 
   // Links (3 October): every school notice carries open_school with
   // school_id and opens the school page -- the Telegram button does the same.
-  // The one exception is the block notice: the school is closed to the
-  // person it is about, so it stays mark-read only (BE-79 (2)).
-  if (item.type === 'school.member_blocked') return null
-
+  // The block notice carries no verb: the school is closed to the person it is
+  // about (BE-113).
   switch (action) {
     case 'open_school':
       // FE-151: with the schools option off the row is mark-read only.

@@ -1023,13 +1023,14 @@ async def list_my_schools_endpoint(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_reader),
 ) -> SchoolMineResponse:
-    """Schools I belong to -- curated first, then by when I joined.
+    """Schools I belong to -- curated first, then by when I joined. The
+    curated ones in the master's mode only (BE-167).
 
     Only ACTIVE schools (I-6): one whose curator is currently suspended
     disappears from this list and comes back on re-verification, with no row
     written either way.
     """
-    items = await list_my_schools(user.id, session)
+    items = await list_my_schools(user.id, user.role, session)
     return SchoolMineResponse(
         items=[SchoolMineItem(**item) for item in items],
     )

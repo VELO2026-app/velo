@@ -35,6 +35,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import OPTIONS, settings
 from app.core.options import require_option
 from app.main import app
+from app.modules.admin.schools.employees_router import (
+    router as school_employees_router,
+)
+from app.modules.admin.schools.router import router as admin_schools_router
 from app.modules.ai.transcription_router import router as transcription_router
 from app.modules.auth.account_router import router as account_router
 from app.modules.auth.email_router import router as auth_email_router
@@ -183,7 +187,14 @@ CLOSED: dict[str, set[tuple[str, str]]] = {
         # BE-330: the held velpay facts and the mark "refund made".
         velpay_held_router,
     ),
-    "schools": _routes(schools_router, schools_member_router),
+    # BE-120: the admin's endpoints of a school too, but its list and its card.
+    "schools": _routes(
+        schools_router, schools_member_router, school_employees_router,
+    )
+    | (
+        _routes(admin_schools_router)
+        - {("/schools", "GET"), ("/schools/{school_id}", "GET")}
+    ),
     "llm": _routes(transcription_router)
     | {
         (
@@ -243,7 +254,9 @@ def test_every_endpoint_of_an_option_is_closed_by_it_and_nothing_else() -> None:
 
 
 def _path(template: str) -> str:
-    out = template
+    # The admin's modules are served under admin/router.py's prefix; the walk
+    # above meets them by their own.
+    out = template if template.startswith("/api/") else f"/api/v1/admin{template}"
     while "{" in out:
         i, j = out.index("{"), out.index("}")
         out = out[:i] + str(uuid4()) + out[j + 1 :]

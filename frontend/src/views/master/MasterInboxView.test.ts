@@ -354,17 +354,22 @@ describe('MasterInboxView', () => {
   })
 
   // BE-79 (2): the block notices of a school. Blocked -> the school is closed
-  // to the reader: mark-read only. Unblocked -> the school page.
+  // to the reader: the notice carries no verb (BE-113), mark-read only.
+  // Unblocked -> the school page. The verb decides, not the type.
   it.each([
-    ['school.member_blocked', null],
-    ['school.member_unblocked', { name: 'master-school', params: { id: 'g7' } }],
-  ] as const)('BE-79: %s -> its own target', async (type, target) => {
+    ['school.member_blocked', { school_name: 'S', actor_name: 'A' }, null],
+    [
+      'school.member_unblocked',
+      { action: 'open_school', params: { school_id: 'g7' } },
+      { name: 'master-school', params: { id: 'g7' } },
+    ],
+  ] as const)('BE-79: %s -> its own target', async (type, actionData, target) => {
     vi.mocked(notificationsApi.listNotifications).mockResolvedValue({
       items: [
         item({
           id: 'bl',
           type,
-          action_data: { action: 'open_school', params: { school_id: 'g7' } },
+          action_data: actionData,
         }),
       ],
       next_cursor: null,

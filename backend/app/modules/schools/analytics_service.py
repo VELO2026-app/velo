@@ -80,7 +80,7 @@ from app.modules.schools.models import (
     SchoolMember,
     SchoolMemberKind,
 )
-from app.modules.schools.service import _get_school_or_404
+from app.modules.schools.service import _get_school_or_404, get_school_counts
 from app.modules.users.helpers import master_name_sql
 from app.modules.users.models import User
 
@@ -129,18 +129,13 @@ async def get_school_analytics(
         + by_status.get(PracticeStatus.LIVE.value, 0)
     )
 
-    # -- Active memberships, grouped in one pass (the page's counters read
-    #    the same rows; the two screens must never disagree).
-    member_rows = (
-        await session.execute(
-            select(SchoolMember.kind, func.count())
-            .where(SchoolMember.school_id == school.id)
-            .group_by(SchoolMember.kind)
-        )
-    ).all()
-    by_kind = {kind: count for kind, count in member_rows}
+    # -- The page's own counters (BE-121): a master counts while verified, so
+    #    the two screens never disagree.
+    masters, students = await get_school_counts(school.id, session)
 
-    payload = await _feedback_and_top(school.id, session, completed, upcoming, by_kind)
+    payload = await _feedback_and_top(
+        school.id, session, completed, upcoming, masters, students,
+    )
     payload["engagement"] = await _engagement(
         school.id, window_start, window_end, session,
     )
@@ -152,7 +147,8 @@ async def _feedback_and_top(
     session: AsyncSession,
     completed: int,
     upcoming: int,
-    by_kind: dict,
+    masters: int,
+    students: int,
 ) -> dict:
     """The second half of the aggregate: the two zone distributions and
     the top-practices ranking. Split out only to keep each function's shape
@@ -244,8 +240,8 @@ async def _feedback_and_top(
             "upcoming": upcoming,
         },
         "members": {
-            "masters": by_kind.get("master", 0),
-            "students": by_kind.get("student", 0),
+            "masters": masters,
+            "students": students,
         },
         "feedback": {
             "checkins_count": sum(mood.values()),

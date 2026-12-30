@@ -14,7 +14,8 @@
 # definition, so a suspended master loses this screen exactly when the school
 # stops showing them. Everyone else -- admin included -- gets the masked 404
 # (P-08), checked BEFORE the status, so the 400 "not completed" is only ever
-# seen by someone entitled to the practice.
+# seen by someone entitled to the practice. With schools off (BE-120) there is
+# no second half: the leading master only.
 #
 # ONE POPULATION: the practice's ATTENDED bookings. Every block counts only
 # them, so every "X of N" uses N = attended and they reconcile. A PRE
@@ -56,6 +57,7 @@ from uuid import UUID
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.exceptions import BadRequestError, NotFoundError
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.diary.insights_service import score_zone, zone_counts
@@ -97,7 +99,7 @@ async def _load_readable_practice(
     role: PracticeAnalyticsViewerRole | None = None
     if practice.master_id == user.id:
         role = PracticeAnalyticsViewerRole.LEADER
-    elif practice.school_id is not None:
+    elif practice.school_id is not None and settings.option_on("schools"):
         curator_user_id = await session.scalar(
             select(School.curator_user_id).where(
                 School.id == practice.school_id,

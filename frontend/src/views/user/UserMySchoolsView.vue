@@ -6,12 +6,10 @@
   (i18n:user.screens.userProfile.section.account) is gone -- schools have their
   own tab in the dock (SchoolsView, route /user/schools); this screen is the back
   target of the school page (SchoolPageView, listRoute). A FLAT list of GET /schools/mine
-  -- the schools I PARTICIPATE in, by join time. FE-93: /mine's curated rows
-  are the master list's curator tab (i18n:masterScreens.masterSchools.tab.curator)
-  and every management surface
-  behind them 403s outside master mode, so this zone lists memberships only
-  (a curator switched to user mode reads as an ordinary member). Rows are
-  the shared SchoolRow; tap -> the school page in this zone.
+  -- the schools I PARTICIPATE in, by join time: in user mode the backend
+  answers with no other (BE-167; FE-93: a curator switched to user mode reads
+  as an ordinary member). Rows are the shared SchoolRow; tap -> the school page
+  in this zone.
 
   The honest empty state names the only way in: an invite link from a curator
   -- there is no catalogue and no search (v1 non-goal, owner-ruled).
@@ -81,10 +79,7 @@ async function load(): Promise<void> {
   error.value = false
   try {
     const res = await getMySchools()
-    // FE-93: this zone lists the schools I PARTICIPATE in -- the curated
-    // rows /mine still returns (relation is role-independent) are the
-    // master list's curator tab (i18n:masterScreens.masterSchools.tab.curator).
-    schools.value = res.items.filter((school) => school.relation !== 'curator')
+    schools.value = res.items
   } catch {
     error.value = true
   } finally {

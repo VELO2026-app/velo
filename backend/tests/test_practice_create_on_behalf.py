@@ -553,8 +553,16 @@ async def test_dedup_is_by_the_master_and_announces_nothing_new(
     """The target already holds this slot in the school: the curator's
     request returns THAT practice (the slot is the master's), writes no
     audit and no notification -- nothing new was created. The
-    public link stays the master's."""
-    existing = await _seed_practice(s.id("target"), s.school)
+    public link stays the master's.
+
+    The practice in the slot is a PUBLISHED one. This test used to hold a
+    draft of the master there and pinned that the curator got it back --
+    right while a repeat was told by the slot alone; under "published" on the
+    screen he was shown a draft (BE-121). A draft is a 409 now:
+    tests/test_be438_practice_for_a_master.py."""
+    existing = await _seed_practice(
+        s.id("target"), s.school, status=PracticeStatus.SCHEDULED.value,
+    )
     resp = await _post(
         client, s.token("curator"),
         master_id=s.id("target"), school_id=str(s.school),
@@ -641,7 +649,8 @@ async def test_a_curator_cannot_add_an_occurrence_to_the_masters_series(
     add an occurrence for a master. The ruling removed that: for a master a
     curator creates only a standalone practice or a series root (born
     published). THE PAIR: the curator's request for a standalone practice
-    for the same master in the same school is created.
+    for the same master in the same school is created -- on another day: on
+    the root's own it met the root, a draft, and was answered with it (BE-121).
     """
     series = PracticeType.SERIES.value
     root = await _seed_practice(s.id("target"), s.school, practice_type=series)
@@ -658,10 +667,12 @@ async def test_a_curator_cannot_add_an_occurrence_to_the_masters_series(
 
     standalone = await _post(
         client, s.token("curator"),
+        scheduled_at=(_SLOT + timedelta(days=1)).isoformat(),
         master_id=s.id("target"), school_id=str(s.school),
     )
     assert standalone.status_code == 201, standalone.text
     assert standalone.json()["parent_practice_id"] is None
+    assert standalone.json()["deduplicated"] is False
 
 
 # ===========================================================================

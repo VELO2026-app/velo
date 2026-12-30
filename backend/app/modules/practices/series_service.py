@@ -32,9 +32,64 @@ from app.modules.practices.models import (
     PracticeType,
     is_slot_taken,
 )
+from app.modules.practices.schemas import RecurrenceSpec
 from app.modules.stream.meetings import want_meeting
 
 logger = structlog.get_logger()
+
+
+class _WeekFrom(RecurrenceSpec):
+    """A stored recurrence whose fortnight does not begin on a Monday.
+
+    Written by recurrence_in_zone alone: no request brings week_start and no
+    answer carries it."""
+
+    # ISO weekday (1=Mon .. 7=Sun) the weeks of the series are counted from.
+    week_start: int
+
+
+def _moved(day: date, by: int) -> date:
+    """`day` moved, within the calendar: a request may name its very end."""
+    return date.fromordinal(
+        max(1, min(day.toordinal() + by, date.max.toordinal()))
+    )
+
+
+def recurrence_in_zone(
+    spec: RecurrenceSpec, start: datetime, zone: str, to_zone: str,
+) -> RecurrenceSpec:
+    """The same sessions, said by the calendar of another zone (BE-438).
+
+    A recurrence is days of a local calendar, and `start`, the root's instant,
+    may be a day later or earlier in `to_zone`: Monday 22:00 in Berlin is
+    Tuesday 02:00 in Almaty. Every weekday and until_date move by that
+    difference; the instant, the count and the period do not change. From the
+    root on, the series keeps the hour of `to_zone`, across its own changes of
+    the clocks.
+
+    BIWEEKLY counts whole weeks from the root's. When the move carries some of
+    its days (the root's among them) over the edge of the week and leaves
+    others, the days of one fortnight are no longer in one Monday week:
+    Wednesday and Sunday become Thursday and the NEXT Monday. The edge moves
+    with them, and only then is it stored (week_start).
+    """
+    local = start.astimezone(ZoneInfo(zone))
+    shift = (start.astimezone(ZoneInfo(to_zone)).date() - local.date()).days
+    if shift == 0:
+        return spec
+    moved = {
+        "period": spec.period,
+        "days": [(day - 1 + shift) % 7 + 1 for day in spec.days],
+        "end": spec.end,
+        "count": spec.count,
+        "until_date": _moved(spec.until_date, shift) if spec.until_date else None,
+    }
+    weeks = {
+        (day - 1 + shift) // 7 for day in {*spec.days, local.isoweekday()}
+    }
+    if spec.period == "biweekly" and len(weeks) > 1:
+        return _WeekFrom(**moved, week_start=shift % 7 + 1)
+    return RecurrenceSpec(**moved)
 
 
 def _series_occurrence_starts(
@@ -56,7 +111,8 @@ def _series_occurrence_starts(
       daily    -- every calendar day after the root (days are ignored).
       weekly   -- on the spec's ISO weekdays (1=Mon..7=Sun), every week.
       biweekly -- on the spec's ISO weekdays, every OTHER week (parity measured
-                  from the root's week, Monday-anchored).
+                  from the root's week, Monday-anchored unless the spec holds
+                  a week_start: recurrence_in_zone).
 
     end / cap (root included in the total):
       after_count -- total occurrences is min(count, cap).
@@ -85,7 +141,11 @@ def _series_occurrence_starts(
     tz = ZoneInfo(root.timezone)
     anchor_local = root.scheduled_at.astimezone(tz)
     anchor_date = anchor_local.date()
-    anchor_monday = anchor_date - timedelta(days=anchor_date.weekday())
+    # Days since the week began, of an ISO weekday.
+    week_start = spec.get("week_start", 1)
+    anchor_week = anchor_date - timedelta(
+        days=(anchor_date.isoweekday() - week_start) % 7,
+    )
 
     # Absolute safety ceiling on the forward day-walk so a pathological spec can
     # never loop unbounded. cap=40 with biweekly single-day needs ~78 weeks;
@@ -108,8 +168,7 @@ def _series_occurrence_starts(
             elif period == "weekly":
                 qualifies = True
             else:  # biweekly: even week offset from the root's week
-                cursor_monday = cursor - timedelta(days=cursor.weekday())
-                week_offset = (cursor_monday - anchor_monday).days // 7
+                week_offset = (cursor - anchor_week).days // 7
                 qualifies = week_offset % 2 == 0
 
         if not qualifies:

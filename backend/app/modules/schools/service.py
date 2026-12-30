@@ -161,7 +161,7 @@ from app.modules.users.helpers import (
     master_name_of,
     master_name_sql,
 )
-from app.modules.users.models import User
+from app.modules.users.models import User, UserRole
 
 _NAME_TAKEN_CODE = "school_name_taken"
 _NO_CREATE_RIGHT_CODE = "school_creation_not_allowed"
@@ -503,6 +503,17 @@ def _record_school_event(
     return row
 
 
+_OPEN_SCHOOL = "open_school"
+# BE-59: a NEW action verb, on the same contract as open_school was
+# when it arrived: an unmapped action falls back to mark-read-only in the
+# inbox, so naming the intent now lets the frontend map it to
+# /master/apply later without touching velo again.
+_OPEN_MASTER_APPLICATION = "open_master_application"
+# school.master_offered (Links, 3 October): the front maps it to the
+# consent screen, school-master-offer, with school_id.
+_OPEN_MASTER_OFFER = "open_master_offer"
+
+
 async def _notify_school_event(
     session: AsyncSession,
     *,
@@ -512,7 +523,7 @@ async def _notify_school_event(
     school_id: UUID,
     school_name: str,
     actor_name: str,
-    action: str | None = None,
+    action: str | None = _OPEN_SCHOOL,
 ) -> None:
     """Queue one school notification, in the caller's transaction (BE-25).
 
@@ -541,11 +552,10 @@ async def _notify_school_event(
     before that must still reach the previous owner: silence there is not
     privacy, it is losing the only signal that your school is gone.
 
-    open_school is a NEW action verb, and the inbox does not know it
-    yet. That is safe by the inbox's own contract: "an unmapped action or a
-    missing/malformed id falls back to mark-read-only -- honest, never a
-    broken route" (UserInboxView.vue). Naming the intent now is what lets
-    the frontend card map it later without touching velo again.
+    action: what the notice opens -- the school, unless the caller says
+    otherwise. None -- nothing (BE-113): comms then makes no button in
+    Telegram and no link in the letter, and the bell marks the row read. For
+    the person whom the school is closed to.
     """
     await _notify_school(
         session,
@@ -554,20 +564,8 @@ async def _notify_school_event(
         recipient_id=recipient_id,
         school_id=school_id,
         variables={"school_name": school_name, "actor_name": actor_name},
-        # None -> the shared school verb (defined below this function).
-        action=action or _OPEN_SCHOOL,
+        action=action,
     )
-
-
-_OPEN_SCHOOL = "open_school"
-# BE-59: a NEW action verb, on the same contract as open_school was
-# when it arrived: an unmapped action falls back to mark-read-only in the
-# inbox, so naming the intent now lets the frontend map it to
-# /master/apply later without touching velo again.
-_OPEN_MASTER_APPLICATION = "open_master_application"
-# school.master_offered (Links, 3 October): the front maps it to the
-# consent screen, school-master-offer, with school_id.
-_OPEN_MASTER_OFFER = "open_master_offer"
 
 
 async def _notify_school(
@@ -578,7 +576,7 @@ async def _notify_school(
     recipient_id: UUID,
     school_id: UUID,
     variables: dict[str, str],
-    action: str = _OPEN_SCHOOL,
+    action: str | None = _OPEN_SCHOOL,
 ) -> None:
     """Queue one notification about a school to one person, in-transaction.
 
@@ -600,11 +598,15 @@ async def _notify_school(
         type=type,
         target_type="user",
         target_value=str(recipient_id),
-        action_data={
-            "action": action,
-            "params": {"school_id": str(school_id)},
-            **variables,
-        },
+        action_data=(
+            dict(variables)
+            if action is None
+            else {
+                "action": action,
+                "params": {"school_id": str(school_id)},
+                **variables,
+            }
+        ),
     )
 
 
@@ -1669,6 +1671,7 @@ async def _block_member_core(
         school_id=school.id,
         school_name=school.name,
         actor_name=journal.data[EVENT_DATA_ACTOR_NAME],
+        action=None,  # the school is closed to him from now on (BE-113)
     )
     return True
 
@@ -2306,9 +2309,14 @@ async def _curator_refs(
 
 
 async def list_my_schools(
-    user_id: UUID, session: AsyncSession,
+    user_id: UUID, role: UserRole, session: AsyncSession,
 ) -> list[dict]:
     """Every ACTIVE school this user belongs to, curated ones first.
+
+    THE CURATED ONES IN THE MASTER'S MODE ONLY (BE-167): a school is run in
+    the master's zone, whose endpoints answer 403 in any other mode, so in
+    the user's mode a school he curates is none of his here. The ones he
+    joined do not depend on the mode.
 
     Two queries plus the shared counter, not a UNION: the two sides live in
     different tables and carry different order keys (a curated school has no
@@ -2320,20 +2328,22 @@ async def list_my_schools(
     school is inactive for EVERYONE including its owner, which is what makes
     "inactive" a property of the school rather than a per-viewer rule.
     """
-    curated = list(
-        (
-            await session.execute(
-                select(School)
-                .where(
-                    School.curator_user_id == user_id,
-                    _active_school_clause(),
+    curated: list[School] = []
+    if role == UserRole.MASTER:
+        curated = list(
+            (
+                await session.execute(
+                    select(School)
+                    .where(
+                        School.curator_user_id == user_id,
+                        _active_school_clause(),
+                    )
+                    .order_by(School.created_at.desc(), School.id)
                 )
-                .order_by(School.created_at.desc(), School.id)
             )
+            .scalars()
+            .all()
         )
-        .scalars()
-        .all()
-    )
 
     joined = (
         await session.execute(
@@ -4579,7 +4589,13 @@ async def announce_pending_master_offers(
     that rolls back takes its outbox rows with it (same transaction), and
     a request repeated after a commit meets the profile already verified
     -- 409 on every caller, before this is reached.
+
+    SCHOOLS OFF (BE-120): nobody is asked and nothing is written -- there is
+    no school to answer. The offer stays as it was: once schools are on
+    again its curator withdraws it and offers anew.
     """
+    if not settings.option_on("schools"):
+        return 0
     taken = (
         await session.execute(
             update(SchoolMasterOffer)
@@ -4639,7 +4655,13 @@ async def close_pending_master_offers(
     decision. NO JOURNAL ROW, for the reason the event vocabulary gives
     (models.py, MASTER_OFFER_CANCELLED): the decision is an admin's, about a
     person. The key is the offer itself -- one offer is closed once.
+
+    SCHOOLS OFF (BE-120): nothing is closed and nobody is told. The offer
+    stays and waits for this person's next verification, as the switch
+    writes nothing.
     """
+    if not settings.option_on("schools"):
+        return 0
     closed = (
         await session.execute(
             delete(SchoolMasterOffer)
