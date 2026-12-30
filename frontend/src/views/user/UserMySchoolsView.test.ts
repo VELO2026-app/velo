@@ -87,18 +87,15 @@ describe('UserMySchoolsView', () => {
     expect(host?.querySelector('.ucg__state')).toBeTruthy()
   })
 
-  it('renders the PARTICIPATION rows (FE-93 filters the curated ones) with counts, and navigates on tap', async () => {
+  it('renders the rows as the backend answers them (BE-167: no curated ones in user mode) with counts, and navigates on tap', async () => {
     vi.mocked(cgApi.getMySchools).mockResolvedValue(
-      mineResponse([row('g1', 'student'), row('g2', 'curator')]),
+      mineResponse([row('g1', 'student'), row('g2', 'master')]),
     )
     mount()
     await flush()
 
-    // FE-93: the curated rows are the master list's curator tab
-    // (i18n:masterScreens.masterSchools.tab.curator) --
-    // this zone lists the schools I participate in.
-    expect(text()).not.toContain('Школа g2')
     expect(text()).toContain('Школа g1')
+    expect(text()).toContain('Школа g2')
     // §1.4 stats line: two icon+number pairs, students first, no words.
     const firstRow = host?.querySelector('.cg-row') as HTMLElement
     const stats = Array.from(firstRow.querySelectorAll('.cg-row__stat')).map((s) =>

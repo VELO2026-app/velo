@@ -1966,7 +1966,7 @@
         "saved": "The limit is saved",
         "failed": "Could not save the limit",
         "badCount": "A whole number from 0 to {max}",
-        "note": "Applies to new bookings. Company events do not count. An empty field means no limit."
+        "note": "Applies to new bookings. Company events do not count. An empty field means no limit. Unused sessions do not carry over to the next period."
       }
     },
     "search": {

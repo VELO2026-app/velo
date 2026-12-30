@@ -4,6 +4,8 @@
   The Calendar screen:
     - Title (i18n:user.screens.calendar.titlePlain)
     - WeekStrip: week selector with day dot-markers (frame 1)
+    - MonthSheet: the month view behind the strip's month button (FE-402),
+      under the same filters and scope
     - The practice-picker control (i18n:user.screens.calendar.pickPractices):
         collapsed -> pill + funnel icon (opens CalendarFilterModal)
         expanded  -> active-filter chips (tap a chip to remove) + collapse
@@ -17,7 +19,8 @@
   The week comes from useCalendarWeek (a Colada query keyed by the
   calendar store's window, filters and scope; separate from the Dashboard feed).
   The whole visible week is loaded in one request; the selected-day list
-  and dot-markers are derived client-side.
+  and dot-markers are derived client-side. The month sheet's dots come from
+  useCalendarMonthMarks, asked only while the sheet is open.
 -->
 
 <template>
@@ -74,6 +77,7 @@
           :max-back-days="store.maxBackDays"
           @select-day="store.selectDay"
           @shift-days="store.shiftDays"
+          @open-month="monthShown = $event"
         />
       </div>
     </Teleport>
@@ -213,6 +217,21 @@
       </div>
     </VLoadingSwap>
 
+    <!-- The month view (FE-402) -->
+    <MonthSheet
+      :open="monthShown !== null"
+      :month="monthShown ?? store.selectedDate.slice(0, 7)"
+      :selected-date="store.selectedDate"
+      :min-date="store.localDateKey(new Date(now))"
+      :marked-days="markedDays"
+      :loading="monthMarks.loading.value"
+      :error="monthError"
+      @update:month="monthShown = $event"
+      @retry="monthMarks.refetch()"
+      @select="store.showDay"
+      @close="monthShown = null"
+    />
+
     <!-- Filter modal -->
     <CalendarFilterModal
       :open="showFilter"
@@ -230,12 +249,13 @@ import { ref, computed, onUnmounted, onActivated, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { optionalRouteParam, routeParam } from '@/router/routeParam'
 import { useCalendarStore } from '@/stores/calendar'
-import { useCalendarWeek } from '@/composables/queries/calendar'
+import { useCalendarMonthMarks, useCalendarWeek } from '@/composables/queries/calendar'
 import { useTopics } from '@/composables/queries/topics'
 import { extractApiError } from '@/composables/useApiError'
 import { useNow } from '@/composables/useNow'
 import { VSkeletonPracticeCard, VLoadingSwap, VEmptyState, VButton, VCard } from '@/components/ui'
 import WeekStrip from '@/components/shared/WeekStrip.vue'
+import MonthSheet from '@/components/shared/MonthSheet.vue'
 import { useFloatingHeader } from '@/components/layout/useFloatingHeader'
 import { useKeptActive } from '@/composables/useKeptActive'
 import { historyHasBack } from '@/platform'
@@ -296,17 +316,21 @@ store.init()
 
 // The week on screen (Colada): practices, day markers, loading / error state.
 const week = useCalendarWeek()
-/** The error rung's text (ADR: the screen words the raw error). */
-const weekError = computed(() => {
-  const error = week.error.value
-  // A retry running: the loader, not the old error.
-  if (error == null || !week.failed.value) return ''
+/** The screen words a failed request of its own feed (the week, or the month sheet's). */
+function wordFeedError(error: unknown): string {
   return extractApiError(
     error,
     schoolMode.value
       ? t('storeErrors.calendar.schoolPractices')
       : t('storeErrors.calendar.calendar'),
   )
+}
+/** The error rung's text (ADR: the screen words the raw error). */
+const weekError = computed(() => {
+  const error = week.error.value
+  // A retry running: the loader, not the old error.
+  if (error == null || !week.failed.value) return ''
+  return wordFeedError(error)
 })
 
 onUnmounted(() => {
@@ -364,6 +388,16 @@ const now = useNow(60_000)
 // Practices on the selected day (already sorted by useCalendarWeek).
 const dayPractices = computed<PracticeResponse[]>(() => week.selectedDayPractices(now.value))
 const daysWithPractices = computed<Set<string>>(() => week.daysWithPractices(now.value))
+
+// -- The month sheet (FE-402) --
+/** The month on view, 'YYYY-MM'; null while the sheet is closed. */
+const monthShown = ref<string | null>(null)
+const monthMarks = useCalendarMonthMarks(monthShown, week)
+const markedDays = computed<Set<string>>(() => monthMarks.markedDays(now.value))
+const monthError = computed(() =>
+  monthMarks.failed.value ? wordFeedError(monthMarks.error.value) : null,
+)
+
 // Skeleton in the size of the last settled day (see useRememberedCount).
 const daySkeletons = useRememberedCount(
   'calendar-day',

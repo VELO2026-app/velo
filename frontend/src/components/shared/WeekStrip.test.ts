@@ -43,10 +43,12 @@ let host: HTMLElement | null = null
 let app: App | null = null
 let shiftDays: ReturnType<typeof vi.fn>
 let selectDay: ReturnType<typeof vi.fn>
+let openMonth: ReturnType<typeof vi.fn>
 
 function mount(maxBackDays = 7, days: Date[] = DAYS): void {
   shiftDays = vi.fn()
   selectDay = vi.fn()
+  openMonth = vi.fn()
   host = document.createElement('div')
   document.body.appendChild(host)
   app = createApp(WeekStrip, {
@@ -57,6 +59,7 @@ function mount(maxBackDays = 7, days: Date[] = DAYS): void {
     maxBackDays,
     onShiftDays: shiftDays,
     onSelectDay: selectDay,
+    onOpenMonth: openMonth,
   }).use(createTestI18n())
   app.mount(host)
 }
@@ -77,6 +80,12 @@ function viewport(): HTMLElement {
   const el = host?.querySelector('.week-strip__viewport')
   if (!el) throw new Error('viewport did not render')
   return el as HTMLElement
+}
+
+function monthButton(): HTMLButtonElement {
+  const el = host?.querySelector<HTMLButtonElement>('.week-strip__month-chip')
+  if (!el) throw new Error('the month button did not render')
+  return el
 }
 
 interface PointerExtras {
@@ -288,6 +297,124 @@ describe('WeekStrip -- day ribbon', () => {
     mount(7, straddle)
     expect(lines()).toEqual(['Авг', 'Сен'])
     unmount()
+  })
+})
+
+describe('WeekStrip -- the month button (FE-402)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    unmount()
+    vi.useRealTimers()
+  })
+
+  /** The name a screen reader takes from the button's content. */
+  const spokenName = () => monthButton().textContent?.replace(/\s+/g, ' ').trim()
+
+  it('a tap asks for the month sheet; its name says the months and what it does', () => {
+    mount()
+
+    // Named by the content itself: an aria-label could drift from the visible text.
+    expect(monthButton().hasAttribute('aria-label')).toBe(false)
+    expect(spokenName()).toBe('Авг Выберите дату')
+    monthButton().click()
+
+    expect(openMonth).toHaveBeenCalledTimes(1)
+    expect(openMonth).toHaveBeenCalledWith('2026-08')
+  })
+
+  // The selected day of every mount is 27 August.
+  it.each([
+    ['another month only: that month', [5, 6, 7, 8, 9, 10, 11], 9, '2026-10'],
+    ["two months, one the selected day's: that one", [30, 31, 32, 33, 34, 35, 36], 7, '2026-08'],
+    [
+      'two months, neither the selected: the one with most of the five days',
+      [29, 30, 31, 32, 33, 34, 35],
+      8,
+      '2026-10',
+    ],
+  ])('opens a month the button names (%s)', (_name, dates, monthIndex, month) => {
+    mount(
+      7,
+      dates.map((d) => new Date(2026, monthIndex, d)),
+    )
+
+    monthButton().click()
+
+    expect(openMonth).toHaveBeenCalledWith(month)
+  })
+
+  it('a drag that starts on it moves the ribbon and opens nothing', async () => {
+    mount()
+    const down = new MouseEvent('pointerdown', { clientX: 200, clientY: 10, bubbles: true })
+    monthButton().dispatchEvent(down)
+    ptr('pointermove', 140)
+    ptr('pointerup', 140)
+    monthButton().click() // the click a release can still send
+    await settle()
+
+    expect(shiftDays).toHaveBeenCalledWith(1)
+    expect(openMonth).not.toHaveBeenCalled()
+  })
+
+  it('keeps two visible months two words in its name', () => {
+    // 28 Aug .. 3 Sep.
+    mount(
+      7,
+      [28, 29, 30, 31, 32, 33, 34].map((d) => new Date(2026, 7, d)),
+    )
+
+    expect(spokenName()).toBe('Авг Сен Выберите дату')
+  })
+
+  /** The pills the resting strip does not draw, by the day each would select. */
+  const undrawn = () =>
+    Array.from(root().querySelectorAll<HTMLElement>('.week-strip__day'))
+      .map((pill, index) => ({ pill, index }))
+      .filter(({ pill }) => pill.matches('.week-strip__days--rest .week-strip__day--under-month'))
+      .map(({ index }) => index)
+
+  it('does not draw the pill in its column while the ribbon rests', async () => {
+    // maxBackDays 7: seven pills of headroom, then five visible days, then the covered one.
+    mount()
+    expect(undrawn()).toEqual([12])
+
+    ptr('pointerdown', 200)
+    await nextTick()
+    expect(undrawn()).toEqual([])
+
+    ptr('pointermove', 180) // short of a day: springs back
+    ptr('pointerup', 180)
+    await nextTick()
+    expect(undrawn()).toEqual([]) // still sliding under the button
+
+    await settle()
+    expect(undrawn()).toEqual([12])
+  })
+
+  const adjacentMonths = () =>
+    Array.from(root().querySelectorAll('.week-strip__month--adjacent'), (s) => s.textContent)
+
+  it('of two months, the one without the selected day is the dimmed one', () => {
+    // 30 Aug .. 5 Sep, the selected day (27 August) left of the window.
+    mount(
+      7,
+      [30, 31, 32, 33, 34, 35, 36].map((d) => new Date(2026, 7, d)),
+    )
+
+    expect(adjacentMonths()).toEqual(['Сен'])
+  })
+
+  it('dims neither month when the selected day is in none of them', () => {
+    // 29 Sep .. 5 Oct.
+    mount(
+      7,
+      [29, 30, 31, 32, 33, 34, 35].map((d) => new Date(2026, 8, d)),
+    )
+
+    expect(adjacentMonths()).toEqual([])
   })
 })
 

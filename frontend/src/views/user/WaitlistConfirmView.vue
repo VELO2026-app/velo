@@ -42,6 +42,12 @@
   says who pays before the press -- a package of sessions, the person's company
   or their balance (the quote of POST preview-purchase, the same decision the
   confirmation takes). A quote that never came says so; the button stays.
+
+  FE-387: a company's limit can run out after the screen said it pays. The
+  press asks again first: a changed answer is shown and waits for a second
+  press, a failed read confirms nothing. The preview does not count the
+  person's own booking in, so before naming a price the practice (is_booked)
+  says whether a lost answer to an earlier press already confirmed the spot.
 -->
 
 <template>
@@ -117,12 +123,15 @@
 import { t } from '@/locales'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useQueryCache } from '@pinia/colada'
 import { backOrHome } from '@/router/backOrHome'
 import { routeParam } from '@/router/routeParam'
 import { getMyWaitlist } from '@/api/waitlist'
-import { useConfirmWaitlist } from '@/composables/queries/bookings'
+import { useBookingMade, useConfirmWaitlist } from '@/composables/queries/bookings'
+import { invalidateAfter } from '@/composables/queries/invalidation'
 import { ApiResponseError } from '@/api/client'
 import { previewPurchase } from '@/api/bookings'
+import { getPractice } from '@/api/practices'
 import type {
   PracticeSummary,
   PreviewPurchaseResponse,
@@ -150,7 +159,9 @@ const STATE_TEXT: Record<Exclude<State, 'open'>, string> = {
 const route = useRoute()
 const router = useRouter()
 const toast = useToast()
+const queryCache = useQueryCache()
 const confirmSpot = useConfirmWaitlist()
+const bookingMade = useBookingMade()
 const waitlistId = computed(() => routeParam(route, 'id'))
 const viewerTz = useViewerTimezone()
 const balanceStore = useBalanceStore()
@@ -214,19 +225,41 @@ async function readPayer(practice: PracticeSummary): Promise<void> {
   quote.value = null
   if (!isOptionEnabled('payments') || practice.is_free) return
   try {
-    const answer = await previewPurchase(practice.id)
-    quote.value = answer
-    if (answer.package_id) payerNote.value = t('user.screens.packages.booking.pays')
-    else if (answer.company_school_id) {
-      payerNote.value = t('user.screens.packages.booking.company')
-    } else {
-      payerNote.value = t('user.screens.packages.booking.balance', {
-        price: formatMoney(answer.paid_cents, answer.currency),
-      })
-    }
+    showQuote(await previewPurchase(practice.id))
   } catch {
     payerNote.value = t('user.screens.packages.booking.unchecked')
   }
+}
+
+/** Keep the quote and say in a sentence who pays it. */
+function showQuote(answer: PreviewPurchaseResponse): void {
+  quote.value = answer
+  if (answer.package_id) payerNote.value = t('user.screens.packages.booking.pays')
+  else if (answer.company_school_id) {
+    payerNote.value = t('user.screens.packages.booking.company')
+  } else {
+    payerNote.value = t('user.screens.packages.booking.balance', {
+      price: formatMoney(answer.paid_cents, answer.currency),
+    })
+  }
+}
+
+/** FE-387: ask again who pays before a confirmation the company was to pay.
+ *  False -- nothing is sent: either the spot is booked already, or the company
+ *  no longer pays and the new payer is on screen. A failed read rejects, and
+ *  nothing is sent. */
+async function companyStillPays(practice: PracticeSummary): Promise<boolean> {
+  const answer = await previewPurchase(practice.id)
+  if (answer.company_school_id) return true
+  if ((await getPractice(practice.id)).is_booked) {
+    bookingMade()
+    onConfirmed()
+    return false
+  }
+  showQuote(answer)
+  toast.info(t('user.screens.companyDue.changed'))
+  void invalidateAfter(queryCache, 'companyCoverageLost')
+  return false
 }
 
 async function onConfirm(): Promise<void> {
@@ -234,9 +267,9 @@ async function onConfirm(): Promise<void> {
   confirming.value = true
   shortOfMoney.value = false
   try {
+    if (quote.value?.company_school_id && !(await companyStillPays(entry.value.practice))) return
     await confirmSpot.mutateAsync({ waitlistId: waitlistId.value })
-    toast.success(t('user.screens.waitlistConfirm.toast.confirmed'))
-    openPractice()
+    onConfirmed()
   } catch (e) {
     if (e instanceof ApiResponseError && e.code === 'insufficient_balance') {
       // The hold is unchanged: no re-read, the button stays for after the top-up.
@@ -257,6 +290,11 @@ async function onConfirm(): Promise<void> {
   } finally {
     confirming.value = false
   }
+}
+
+function onConfirmed(): void {
+  toast.success(t('user.screens.waitlistConfirm.toast.confirmed'))
+  openPractice()
 }
 
 function openPractice(): void {

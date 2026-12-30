@@ -108,7 +108,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { getLocale, t } from '@/locales'
-import { daysInMonth, firstWeekdayMonFirst, shiftMonthParts } from '@/utils/calendarMath'
+import { daysInMonth, monthGrid, shiftMonthParts } from '@/utils/calendarMath'
 import { weekdayAbbrUpper } from '@/utils/displayHelpers'
 import { todayLocalISO } from '@/utils/format'
 import { VBottomSheet, VWheel } from '@/components/ui'
@@ -234,33 +234,14 @@ interface Cell {
   disabled: boolean
 }
 
-const cells = computed((): Cell[] => {
-  const leading = firstWeekdayMonFirst(viewYear.value, viewMonth.value + 1)
-  const dim = daysInMonth(viewYear.value, viewMonth.value + 1)
-  const prevDays = daysInMonth(
-    viewMonth.value === 0 ? viewYear.value - 1 : viewYear.value,
-    viewMonth.value === 0 ? 12 : viewMonth.value,
-  )
-  const total = Math.ceil((leading + dim) / 7) * 7
-  const out: Cell[] = []
-  for (let i = 0; i < total; i++) {
-    const dayNum = i - leading + 1
-    if (i < leading) {
-      out.push({ day: prevDays - leading + 1 + i, current: false, selected: false, disabled: true })
-    } else if (dayNum <= dim) {
-      const ymd = `${viewYm.value}-${pad2(dayNum)}`
-      out.push({
-        day: dayNum,
-        current: true,
-        selected: selDay.value === dayNum,
-        disabled: (!!props.min && ymd < props.min) || (!!props.max && ymd > props.max),
-      })
-    } else {
-      out.push({ day: dayNum - dim, current: false, selected: false, disabled: true })
-    }
-  }
-  return out
-})
+const cells = computed((): Cell[] =>
+  monthGrid(viewYear.value, viewMonth.value + 1).map(({ key, day, inMonth }) => ({
+    day,
+    current: inMonth,
+    selected: inMonth && selDay.value === day,
+    disabled: !inMonth || (!!props.min && key < props.min) || (!!props.max && key > props.max),
+  })),
+)
 
 function shiftMonth(delta: number): void {
   const shifted = shiftMonthParts(viewYear.value, viewMonth.value + 1, delta)

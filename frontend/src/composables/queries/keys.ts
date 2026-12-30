@@ -40,6 +40,8 @@ export const keys = {
      * master scope (composables/queries/calendar.ts).
      */
     calendarWeek: (params: object) => ['practices', 'list', { calendar: params }] as const,
+    /** `GET /practices` for one month of the calendar's month sheet, with the week's facets and scope. */
+    calendarMonth: (params: object) => ['practices', 'list', { month: params }] as const,
     /** `GET /schools/{id}/practices`, every page -- the stacked school calendar's whole feed. */
     schoolUpcoming: (schoolId: string) => ['practices', 'list', { schoolId, all: true }] as const,
     /** `GET /schools/{id}/practices` -- the school's upcoming practices, first `limit`. */
@@ -101,7 +103,8 @@ export const keys = {
     membersAll: (schoolId: string) => ['schools', 'detail', schoolId, 'members'] as const,
     /**
      * `GET /schools/mine` (+ the create right) as one screen shows it: the user
-     * zone's schools tab for a role, or the master's schools hub.
+     * zone's schools tab for a role, the master's schools hub, or the shells'
+     * own fact (`all`) for a role -- the answer depends on it (BE-167).
      */
     mine: (view: 'participant' | 'master-hub' | 'all', role = '') =>
       ['schools', 'list', 'mine', { view, role }] as const,
@@ -216,6 +219,13 @@ export const keys = {
     mine: () => ['packages', 'mine'] as const,
     /** `POST /practices/{id}/preview-purchase` -- who would pay a booking of one practice. */
     payer: (practiceId: string) => ['packages', 'payer', practiceId] as const,
+  },
+  /** The sessions a company pays for the signed-in employee (FE-387). */
+  companySessions: {
+    /** Prefix of every company-sessions key. */
+    root: () => ['company-sessions'] as const,
+    /** `GET /company-sessions/me` -- the limit and the remainder in each company. */
+    mine: () => ['company-sessions', 'mine'] as const,
   },
   /** The velpay top-up (FE-379). */
   payments: {

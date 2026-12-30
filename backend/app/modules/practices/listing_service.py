@@ -92,14 +92,14 @@ async def list_master_practices(
     )
     if bucket == "upcoming":
         base_filter = (*base_filter, Practice.status.in_(_UPCOMING_STATUSES))
-        order_clause = Practice.scheduled_at.asc()
+        order = (Practice.scheduled_at.asc(), Practice.id.asc())
     elif bucket == "past":
         base_filter = (*base_filter, Practice.status == PracticeStatus.COMPLETED.value)
-        order_clause = Practice.scheduled_at.desc()
+        order = (Practice.scheduled_at.desc(), Practice.id.desc())
     else:
         if status is not None:
             base_filter = (*base_filter, Practice.status == status)
-        order_clause = Practice.scheduled_at.desc()
+        order = (Practice.scheduled_at.desc(), Practice.id.desc())
 
     # -- Total count --
     count_query = select(func.count(Practice.id)).where(*base_filter)
@@ -110,7 +110,7 @@ async def list_master_practices(
     stmt = (
         select(Practice, master_name_sql(Practice.master_id))
         .where(*base_filter)
-        .order_by(order_clause)
+        .order_by(*order)
         .limit(limit)
         .offset(offset)
     )
@@ -505,16 +505,17 @@ async def list_public_practices(
     if date_to is not None:
         filters.append(Practice.scheduled_at <= date_to)
 
-    # -- Sort --
+    # -- Sort: the id second, the same way (BE-441) -- rows of one time or one
+    #    price keep one order across the pages of an offset.
     sort_column = (
         Practice.price_cents
         if sort_by == "price_cents"
         else Practice.scheduled_at
     )
     if sort_order == "desc":
-        sort_column = sort_column.desc()
+        order = (sort_column.desc(), Practice.id.desc())
     else:
-        sort_column = sort_column.asc()
+        order = (sort_column.asc(), Practice.id.asc())
 
     # -- Total count --
     count_query = select(func.count(Practice.id)).where(*filters)
@@ -525,7 +526,7 @@ async def list_public_practices(
     query = (
         select(Practice, master_name_sql(Practice.master_id))
         .where(*filters)
-        .order_by(sort_column)
+        .order_by(*order)
         .limit(limit)
         .offset(offset)
     )

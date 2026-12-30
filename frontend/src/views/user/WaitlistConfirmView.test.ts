@@ -18,6 +18,7 @@ import { useAuthStore } from '@/stores/auth'
 import WaitlistConfirmView from '@/views/user/WaitlistConfirmView.vue'
 import * as waitlistApi from '@/api/waitlist'
 import * as bookingsApi from '@/api/bookings'
+import * as practicesApi from '@/api/practices'
 import { applyInstanceConfig } from '@/platform/instance'
 import { ApiResponseError } from '@/api/client'
 import type {
@@ -28,6 +29,13 @@ import type {
 
 vi.mock('@/api/waitlist')
 vi.mock('@/api/bookings')
+vi.mock('@/api/practices')
+
+// Which row the screen asks to refresh is this file's; what a row refreshes is
+// composables/queries/invalidation.test.ts's.
+const invalidateAfter = vi.hoisted(() => vi.fn(() => Promise.resolve()))
+const bookingMade = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/queries/invalidation', () => ({ invalidateAfter }))
 
 const confirmVars = vi.hoisted((): Array<{ waitlistId: string }> => [])
 
@@ -37,6 +45,7 @@ const confirmVars = vi.hoisted((): Array<{ waitlistId: string }> => [])
 vi.mock('@/composables/queries/bookings', async () => {
   const api = await import('@/api/waitlist')
   return {
+    useBookingMade: () => bookingMade,
     useConfirmWaitlist: () => ({
       mutateAsync: (vars: { waitlistId: string }) => {
         confirmVars.push(vars)
@@ -57,8 +66,9 @@ vi.mock('vue-router', () => ({
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
+const toastInfo = vi.fn()
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ error: toastError, success: toastSuccess, info: vi.fn() }),
+  useToast: () => ({ error: toastError, success: toastSuccess, info: toastInfo }),
 }))
 
 const HOUR = 3600 * 1000
@@ -155,6 +165,7 @@ beforeEach(() => {
   back.mockReset()
   toastError.mockReset()
   toastSuccess.mockReset()
+  toastInfo.mockReset()
   vi.mocked(waitlistApi.getMyWaitlist)
     .mockReset()
     .mockResolvedValue(page([entry()]))
@@ -165,6 +176,11 @@ beforeEach(() => {
       booking_id: 'b1',
     } as never)
   vi.mocked(bookingsApi.previewPurchase).mockReset().mockResolvedValue(quote())
+  vi.mocked(practicesApi.getPractice)
+    .mockReset()
+    .mockResolvedValue({ is_booked: false } as never)
+  invalidateAfter.mockClear()
+  bookingMade.mockClear()
 })
 
 afterEach(() => {
@@ -441,5 +457,88 @@ describe('WaitlistConfirmView · who pays (FE-437)', () => {
     mount()
     await flush()
     expect(bookingsApi.previewPurchase).not.toHaveBeenCalled()
+  })
+})
+
+describe('WaitlistConfirmView · the company stops paying (FE-387)', () => {
+  const company = quote({ paid_cents: 0, company_school_id: 's1' })
+
+  /** A press, then every answer it was waiting for. */
+  async function press(): Promise<void> {
+    buttonWith('Подтвердить место')?.click()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    await flush()
+  }
+
+  it('still paying: asked again, then confirmed', async () => {
+    vi.mocked(bookingsApi.previewPurchase).mockResolvedValue(company)
+    mount()
+    await flush()
+
+    await press()
+
+    expect(bookingsApi.previewPurchase).toHaveBeenCalledTimes(2)
+    expect(waitlistApi.confirmWaitlist).toHaveBeenCalledExactlyOnceWith('w1')
+  })
+
+  it('no longer paying: the balance is named and nothing is confirmed until a second press', async () => {
+    vi.mocked(bookingsApi.previewPurchase).mockResolvedValueOnce(company)
+    mount()
+    await flush()
+
+    await press()
+
+    expect(waitlistApi.confirmWaitlist).not.toHaveBeenCalled()
+    expect(payer()).toContain('С баланса спишется 15')
+    // The words live in the brand packages: with no package the key shows.
+    expect(toastInfo).toHaveBeenCalledExactlyOnceWith('user.screens.companyDue.changed')
+    expect(invalidateAfter).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      'companyCoverageLost',
+    )
+
+    await press()
+
+    expect(waitlistApi.confirmWaitlist).toHaveBeenCalledTimes(1)
+  })
+
+  it('the second read drops on the network: nothing is confirmed, the press can be repeated', async () => {
+    vi.mocked(bookingsApi.previewPurchase)
+      .mockResolvedValueOnce(company)
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(company)
+    mount()
+    await flush()
+
+    await press()
+
+    expect(waitlistApi.confirmWaitlist).not.toHaveBeenCalled()
+    expect(toastError).toHaveBeenCalledTimes(1)
+
+    await press()
+
+    expect(waitlistApi.confirmWaitlist).toHaveBeenCalledTimes(1)
+  })
+
+  it('a lost answer confirmed the spot: told as confirmed, no price is asked', async () => {
+    vi.mocked(bookingsApi.previewPurchase)
+      .mockResolvedValueOnce(company)
+      .mockResolvedValueOnce(company)
+      .mockResolvedValue(quote())
+    vi.mocked(waitlistApi.confirmWaitlist).mockRejectedValueOnce(new TypeError('net'))
+    vi.mocked(practicesApi.getPractice).mockResolvedValue({ is_booked: true } as never)
+    mount()
+    await flush()
+    await press()
+    expect(toastError).toHaveBeenCalledTimes(1)
+
+    await press()
+
+    expect(practicesApi.getPractice).toHaveBeenCalledExactlyOnceWith('p1')
+    expect(waitlistApi.confirmWaitlist).toHaveBeenCalledTimes(1)
+    expect(toastInfo).not.toHaveBeenCalled()
+    expect(bookingMade).toHaveBeenCalledTimes(1)
+    expect(toastSuccess).toHaveBeenCalledExactlyOnceWith('Место подтверждено')
+    expect(push).toHaveBeenCalledWith({ name: 'practice-detail', params: { id: 'p1' } })
   })
 })

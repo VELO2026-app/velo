@@ -403,6 +403,10 @@ verbs:
   # the same file the old prod runs through psql, the same lines on the
   # same database.
   db-census:             { run: python scripts/db_census.py }
+  # The masters whose profile has no name, or the placeholder of before
+  # BE-127 (BE-450): read only, on every role -- user_id, status and the
+  # kind, never a name.
+  master-names-missing:  { run: python scripts/master_names_missing.py }
   # The storage init's read-only check, on demand (BE-193 part 1): the job of
   # velo-storage in a one-off container. Its words follow the job's
   # entrypoint, so `run` is the one argument the script takes, in $1.

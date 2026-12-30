@@ -200,7 +200,7 @@ async def _journal(school_id: str) -> list[str]:
     return [e for (e,) in rows]
 
 
-async def _types_for(person: dict) -> list[str]:
+async def _told(person: dict) -> list[dict]:
     rows = (
         await fresh_execute(
             select(OutboxEvent).where(
@@ -208,7 +208,20 @@ async def _types_for(person: dict) -> list[str]:
             )
         )
     ).scalars().all()
-    return [(row.payload or {}).get("type", "") for row in rows]
+    return [row.payload or {} for row in rows]
+
+
+async def _types_for(person: dict) -> list[str]:
+    return [payload.get("type", "") for payload in await _told(person)]
+
+
+async def _opens(person: dict, kind: str) -> list[str | None]:
+    """The action of every notice of this type he was sent."""
+    return [
+        payload["action_data"].get("action")
+        for payload in await _told(person)
+        if payload.get("type") == kind
+    ]
 
 
 async def _mine_ids(client: AsyncClient, auth: dict) -> list[str]:
@@ -301,7 +314,8 @@ async def test_journal_and_notifications_follow_the_block_once(
 ) -> None:
     """One member_blocked and one notification for a block; a second block
     of the same person is a 204 that writes neither. The unblock writes its
-    own pair."""
+    own pair. The first opens nothing -- the school is closed to its reader
+    (BE-113) --, the second the school."""
     curator = await _verified_master(client, db_session, _TID_CURATOR)
     person = await _student(client, _TID_STUDENT)
     school_id = await _school(client, curator)
@@ -314,13 +328,14 @@ async def test_journal_and_notifications_follow_the_block_once(
     assert journal.count(SchoolEventKind.MEMBER_BLOCKED.value) == 1
     types = await _types_for(person)
     assert types.count("school.member_blocked") == 1
+    assert await _opens(person, "school.member_blocked") == [None]
     assert "school.member_unblocked" not in types
 
     assert (await _unblock(client, curator, school_id, person)).status_code == 204
 
     journal = await _journal(school_id)
     assert journal.count(SchoolEventKind.MEMBER_UNBLOCKED.value) == 1
-    assert (await _types_for(person)).count("school.member_unblocked") == 1
+    assert await _opens(person, "school.member_unblocked") == ["open_school"]
 
 
 @pytest.mark.asyncio

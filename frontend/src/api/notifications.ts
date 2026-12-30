@@ -34,7 +34,8 @@ import { path } from '@/api/path'
 
 /** One bell item (comms app/api/inbox.py `_serialize_item`, frozen). Every
  *  key below is ALWAYS present on the wire; `action_data` and `read_at` are
- *  the two that may be null. `action_data` is the navigational intent,
+ *  the two that may be null. `action_data` without an `action` opens nothing
+ *  (the notice of a school's block, BE-113). It is the navigational intent,
  *  read by BOTH inbox deep-link maps (FE-11 + master parity 2026-09-08):
  *  the user inbox routes `open_practice / confirm_waitlist -> the practice page`,
  *  `open_feedback -> feedback`, `open_wallet -> top-up`,
@@ -46,7 +47,12 @@ export interface NotificationItem {
   type: string
   title: string
   body: string
-  action_data: { action: string; params: Record<string, unknown> } | null
+  action_data: {
+    action?: string
+    params?: Record<string, unknown>
+    /** The words' variables, beside them. */
+    [variable: string]: unknown
+  } | null
   priority: number
   sent_at: string
   read_at: string | null

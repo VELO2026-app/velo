@@ -683,7 +683,8 @@ class Settings(BaseSettings):
     # needs to see what they switched off, and whether it is time to switch
     # it back. The cockpit does not go dark with the engine. It is read-only,
     # admin-gated, and cannot affect anyone outside schools, so it is not
-    # what this flag is for.
+    # what this flag is for. The list and the card alone: the admin's other
+    # endpoints of a school are 404 with the rest (BE-120).
     #
     # KNOWN AND ACCEPTED, not overlooked: with the flag off a master can
     # still CREATE a practice targeting a school (that validation lives in

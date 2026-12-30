@@ -338,14 +338,10 @@ describe('UserShell', () => {
     })
 
     it('a school CURATOR (relation=curator) keeps «Дневник», but no «Школы» without participations (FE-93)', async () => {
-      // Curatorship still rides the membership for the diary: in user mode
-      // the account keeps the plain-user dock. FE-93 closes the tab side:
-      // the curated rows /mine still returns are the master list's section
-      // (every management surface behind them 403s in user mode), so a
-      // curator with no JOINED schools reads as "no schools" here.
-      schoolsMock.getMySchools.mockResolvedValue({
-        items: [{ id: 'g1', name: 'Тихая школа', relation: 'curator' }],
-      })
+      // In user mode the account keeps the plain-user dock: the backend
+      // answers /mine with the JOINED schools alone (BE-167, FE-93), so a
+      // curator with none reads as "no schools" here.
+      schoolsMock.getMySchools.mockResolvedValue({ items: [] })
       await mount('user-dashboard', {}, seedAccount(['user']))
       await flush()
       await flush()

@@ -28,7 +28,6 @@ import { coladaOptions, useQueryScopeStore } from '@/composables/queries/setup'
 import {
   cachedHasSchools,
   ensureSchoolsHub,
-  hasSchoolsFor,
   membershipChanged,
   useSchoolsHub,
 } from '@/composables/queries/schools'
@@ -136,9 +135,10 @@ describe('the schools hub', () => {
     expect(hub.hasSchools.value).toBe(false)
   })
 
-  it('FE-93: in user mode a curated-only /mine keeps the tab hidden and the master surface undialed', async () => {
+  it('FE-93: in user mode a curator who joined nothing has no tab, and the master surface is undialed', async () => {
     seedRoles(['user', 'master'], 'user')
-    vi.mocked(cgApi.getMySchools).mockResolvedValue({ items: [mineItem({ relation: 'curator' })] })
+    // The curated schools are not in the answer of this mode (BE-167).
+    vi.mocked(cgApi.getMySchools).mockResolvedValue({ items: [] })
     mountShell()
     await flush()
 
@@ -146,8 +146,11 @@ describe('the schools hub', () => {
     expect(cgApi.getSchools).not.toHaveBeenCalled()
   })
 
-  it('the same /mine counts the curated school in master mode (no re-probe on a role switch)', async () => {
+  // BE-167 took the premise of the old test ("no re-probe": one answer for
+  // both modes): the curated schools come in the master's answer alone.
+  it('a switch to master mode asks again and shows the curated school; the way back asks nothing', async () => {
     seedRoles(['user', 'master'], 'user')
+    vi.mocked(cgApi.getMySchools).mockResolvedValueOnce({ items: [] })
     vi.mocked(cgApi.getMySchools).mockResolvedValue({ items: [mineItem({ relation: 'curator' })] })
     vi.mocked(cgApi.getSchools).mockResolvedValue({ items: [], can_create_schools: false })
     mountShell()
@@ -158,13 +161,15 @@ describe('the schools hub', () => {
     await flush()
 
     expect(hub.hasSchools.value).toBe(true)
-    expect(cgApi.getMySchools).toHaveBeenCalledTimes(1)
-  })
+    expect(hub.mine.value.map((g) => g.relation)).toEqual(['curator'])
+    expect(cgApi.getMySchools).toHaveBeenCalledTimes(2)
 
-  it('FE-93: in user mode a joined school keeps the tab up beside the curated ones', () => {
-    expect(hasSchoolsFor([mineItem({ relation: 'curator' }), mineItem({ id: 'g2' })], 'user')).toBe(
-      true,
-    )
+    seedRoles(['user', 'master'], 'user')
+    await flush()
+
+    expect(hub.hasSchools.value).toBe(false)
+    expect(hub.mine.value).toEqual([])
+    expect(cgApi.getMySchools).toHaveBeenCalledTimes(2)
   })
 
   it('a FAILED probe keeps the tab hidden and is retried by the next shell mount', async () => {
@@ -319,6 +324,13 @@ describe('the schools hub', () => {
 })
 
 describe('the hub outside a component (first-screen gate, idle prefetch)', () => {
+  it('without an account nothing is asked', async () => {
+    await ensureSchoolsHub(useQueryCache(pinia))
+
+    expect(cgApi.getMySchools).not.toHaveBeenCalled()
+    expect(cachedHasSchools(useQueryCache(pinia))).toBe(false)
+  })
+
   it('ensureSchoolsHub loads both facts in master mode and never rejects', async () => {
     seedRoles(['user', 'master'])
     vi.mocked(cgApi.getMySchools).mockResolvedValue({ items: [mineItem()] })

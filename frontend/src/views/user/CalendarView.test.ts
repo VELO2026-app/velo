@@ -104,8 +104,9 @@ import { createTestI18n } from '@/locales/testing'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createApp, nextTick, reactive, type App } from 'vue'
 import { setActivePinia, createPinia, type Pinia } from 'pinia'
-import { PiniaColada } from '@pinia/colada'
+import { PiniaColada, useQueryCache } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
+import { keys } from '@/composables/queries/keys'
 import { APP_SETTINGS_START, applyAppSettings } from '@/utils/appSettings'
 import CalendarView from '@/views/user/CalendarView.vue'
 import * as practicesApi from '@/api/practices'
@@ -369,7 +370,9 @@ afterEach(() => {
   app = null
   host = null
 
-  document.body.querySelectorAll('.v-modal__overlay').forEach((el) => el.remove())
+  document.body
+    .querySelectorAll('.v-modal__overlay, .v-sheet__overlay')
+    .forEach((el) => el.remove())
 
   vi.useRealTimers()
   vi.clearAllMocks()
@@ -1061,6 +1064,278 @@ describe('CalendarView', () => {
       // gone, the tab calendar's key is the viewer's own week again.
       expect(store.schoolScope).toBeNull()
       expect(store.weekParams.school).toBeNull()
+    })
+  })
+
+  describe('the month sheet (FE-402)', () => {
+    const inSheet = <T extends HTMLElement>(selector: string): T | null =>
+      document.body.querySelector<T>(`.v-sheet__overlay:not(.v-sheet-leave-active) ${selector}`)
+    const sheetDay = (key: string) =>
+      must(inSheet<HTMLButtonElement>(`[data-day="${key}"]`), `the sheet day ${key}`)
+    const sheetMonth = () => inSheet('.month-sheet__month')?.textContent?.trim()
+    const dottedSheetDays = () =>
+      Array.from(document.body.querySelectorAll('.month-sheet__day--marked'), (el) =>
+        el.getAttribute('data-day'),
+      )
+    async function openMonth(): Promise<void> {
+      host?.querySelector<HTMLButtonElement>('.week-strip__month-chip')?.click()
+      await flush()
+    }
+
+    it('opens on the month of the selected day and asks for that month under the chosen filters', async () => {
+      const store = (await import('@/stores/calendar')).useCalendarStore()
+      store.filters.time_of_day = 'morning'
+      mount()
+      await flush()
+      vi.mocked(practicesApi.getPractices).mockClear()
+
+      await openMonth()
+
+      expect(sheetMonth()).toBe('Июль 2026')
+      expect(practicesApi.getPractices).toHaveBeenCalledTimes(1)
+      const [query] = at(vi.mocked(practicesApi.getPractices).mock.calls, 0)
+      expect(query).toMatchObject({ time_of_day: 'morning', sort_by: 'scheduled_at' })
+      // Every instant that can read as 1..31 July in the viewer's own zone.
+      const range = query as { date_from: string; date_to: string }
+      expect(Date.parse(range.date_from)).toBeLessThanOrEqual(Date.parse('2026-06-30T12:00:00Z'))
+      expect(Date.parse(range.date_to)).toBeGreaterThanOrEqual(Date.parse('2026-08-01T09:00:00Z'))
+    })
+
+    it('asks nothing for a month while the sheet is closed', async () => {
+      mount()
+      await flush()
+
+      expect(practicesApi.getPractices).toHaveBeenCalledTimes(1) // the week only
+      expect(inSheet('.month-sheet')).toBeNull()
+    })
+
+    it('dots the days its list would fill: not the started ones, not those taken by another', async () => {
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(
+        page([
+          practice('p1', { scheduled_at: '2026-07-20T09:00:00Z' }), // started
+          practice('p2', { scheduled_at: '2026-07-28T09:00:00Z' }),
+          // 22:00 UTC is the next day in the viewer's zone.
+          practice('p3', { scheduled_at: '2026-07-29T22:00:00Z' }),
+          practice('p4', {
+            scheduled_at: '2026-07-24T09:00:00Z',
+            max_participants: 1,
+            current_participants: 1,
+          }),
+        ]),
+      )
+      mount()
+      await flush()
+
+      await openMonth()
+
+      expect(dottedSheetDays()).toEqual(['2026-07-28', '2026-07-30'])
+    })
+
+    it('a day picked there is selected on the strip and its list is shown, filters kept', async () => {
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(
+        page([practice('later', { scheduled_at: '2026-07-28T09:00:00Z' })]),
+      )
+      const store = (await import('@/stores/calendar')).useCalendarStore()
+      store.filters.time_of_day = 'morning'
+      mount()
+      await flush()
+      expect(practiceCards()).toHaveLength(0)
+      await openMonth()
+
+      sheetDay('2026-07-28').click()
+      await flush()
+
+      expect(inSheet('.month-sheet')).toBeNull()
+      expect(dayCellByNum(28)?.getAttribute('aria-pressed')).toBe('true')
+      expect(practiceCards().map(cardTitle)).toEqual(['Практика later'])
+      expect(store.filters.time_of_day).toBe('morning')
+    })
+
+    it('turning the month keeps the selected day; closing keeps it too', async () => {
+      mount()
+      await flush()
+      const store = useCalendarStore()
+      const selected = store.selectedDate
+      await openMonth()
+
+      inSheet<HTMLButtonElement>('.month-sheet__next')?.click()
+      await flush()
+      expect(sheetMonth()).toBe('Август 2026')
+      expect(store.selectedDate).toBe(selected)
+
+      inSheet<HTMLButtonElement>('[aria-label="Закрыть"]')?.click()
+      await flush()
+
+      expect(inSheet('.month-sheet')).toBeNull()
+      expect(store.selectedDate).toBe(selected)
+    })
+
+    it('shows a loader while the month is on its way, also on a retry after a failure', async () => {
+      mount()
+      await flush()
+      vi.mocked(practicesApi.getPractices).mockRejectedValue(new Error('offline'))
+      await openMonth()
+      vi.mocked(practicesApi.getPractices).mockReturnValue(new Promise(() => {}))
+
+      inSheet<HTMLButtonElement>('.month-sheet__foot button')?.click()
+      await flush()
+
+      expect(inSheet('.month-sheet__foot [role="status"]')).not.toBeNull()
+      expect(inSheet('.month-sheet__foot button')).toBeNull()
+    })
+
+    it("a curator's school context marks only that school's sessions of the master", async () => {
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(
+        page([
+          practice('own', { scheduled_at: '2026-07-28T09:00:00Z' }),
+          practice('school', { scheduled_at: '2026-07-30T09:00:00Z', school_id: 'g1' }),
+        ]),
+      )
+      mount({ masterId: 'm9' }, { schoolId: 'g1' })
+      await flush()
+
+      await openMonth()
+
+      expect(dottedSheetDays()).toEqual(['2026-07-30'])
+    })
+
+    it('a month that did not load says so and retries', async () => {
+      mount()
+      await flush()
+      vi.mocked(practicesApi.getPractices).mockRejectedValue(new Error('offline'))
+
+      await openMonth()
+
+      expect(inSheet('.month-sheet__foot')?.textContent).toContain('Не удалось загрузить календарь')
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(
+        page([practice('p2', { scheduled_at: '2026-07-28T09:00:00Z' })]),
+      )
+      inSheet<HTMLButtonElement>('.month-sheet__foot button')?.click()
+      await flush()
+
+      expect(dottedSheetDays()).toEqual(['2026-07-28'])
+    })
+
+    it("a school's calendar marks the month from the school's own feed", async () => {
+      vi.mocked(cgApi.getSchoolPractices).mockResolvedValue({
+        items: [practice('sp1', { scheduled_at: '2026-07-28T09:00:00Z' })],
+        total: 1,
+        limit: 100,
+        offset: 0,
+      })
+      mount({ schoolId: 'g7' })
+      await flush()
+
+      await openMonth()
+
+      expect(dottedSheetDays()).toEqual(['2026-07-28'])
+      expect(practicesApi.getPractices).not.toHaveBeenCalled()
+    })
+
+    it("a school's feed that did not load is said in the sheet, and «Повторить» reads it", async () => {
+      vi.mocked(cgApi.getSchoolPractices).mockRejectedValue(new Error('offline'))
+      mount({ schoolId: 'g7' })
+      await flush()
+
+      await openMonth()
+
+      expect(inSheet('.month-sheet__foot button')).not.toBeNull()
+      let answer: (feed: PaginatedPracticesResponse) => void = () => {}
+      vi.mocked(cgApi.getSchoolPractices).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      inSheet<HTMLButtonElement>('.month-sheet__foot button')?.click()
+      await flush()
+      expect(inSheet('.month-sheet__foot [role="status"]')).not.toBeNull()
+
+      answer(page([practice('sp1', { scheduled_at: '2026-07-28T09:00:00Z' })]))
+      await flush()
+      expect(dottedSheetDays()).toEqual(['2026-07-28'])
+    })
+
+    it('opens the month the ribbon was scrolled to, the selected day kept', async () => {
+      mount()
+      await flush()
+      const store = useCalendarStore()
+      const selected = store.selectedDate
+      store.shiftDays(20) // the five visible days: 9..13 August
+      await flush()
+
+      await openMonth()
+
+      expect(sheetMonth()).toBe('Август 2026')
+      expect(store.selectedDate).toBe(selected)
+    })
+
+    it('reads a busy month past the five pages a week reads', async () => {
+      // One session a day, two a page: each page after the first adds one day.
+      const dates = [21, 22, 23, 24, 25, 26, 27, 28].map((d) => `2026-07-${d}`)
+      const busy = dates.map((d) => practice(d, { scheduled_at: `${d}T09:00:00Z` }))
+      vi.mocked(practicesApi.getPractices).mockImplementation(async (query) => {
+        const from = Date.parse((query as { date_from: string }).date_from)
+        const rest = busy.filter((p) => Date.parse(p.scheduled_at) >= from)
+        return page(rest.slice(0, 2), rest.length)
+      })
+      mount()
+      await flush()
+
+      await openMonth()
+      await flush()
+
+      expect(dottedSheetDays()).toEqual(dates)
+    })
+
+    it('a reset of the practice lists rereads the open month, its dots kept meanwhile and after a failure', async () => {
+      vi.mocked(practicesApi.getPractices).mockResolvedValue(
+        page([practice('p2', { scheduled_at: '2026-07-28T09:00:00Z' })]),
+      )
+      mount()
+      await flush()
+      await openMonth()
+      let fail: () => void = () => {}
+      const held = new Promise<PaginatedPracticesResponse>((_, reject) => {
+        fail = () => reject(new Error('offline'))
+      })
+      vi.mocked(practicesApi.getPractices).mockClear().mockReturnValue(held)
+
+      void useQueryCache(pinia)
+        .invalidateQueries({ key: keys.practices.lists() })
+        .catch(() => {})
+      await flush()
+
+      // The week asks again, and so does the month.
+      expect(practicesApi.getPractices).toHaveBeenCalledTimes(2)
+      expect(inSheet('.month-sheet__foot [role="status"]')).toBeNull()
+      fail()
+      await flush()
+      expect(inSheet('.month-sheet__foot button')).toBeNull()
+      expect(dottedSheetDays()).toEqual(['2026-07-28'])
+    })
+
+    it("leaves a school's calendar rereading after a reset, on a return and after the sheet", async () => {
+      vi.mocked(cgApi.getSchoolPractices).mockResolvedValue({
+        items: [],
+        total: 0,
+        limit: 100,
+        offset: 0,
+      })
+      mount({ schoolId: 'g7' })
+      await flush()
+      // The screen again, over the feed still cached: nothing re-reads it on its own.
+      app?.unmount()
+      host?.remove()
+      mount({ schoolId: 'g7' })
+      await flush()
+      await openMonth()
+      inSheet<HTMLButtonElement>('[aria-label="Закрыть"]')?.click()
+      await flush()
+      expect(cgApi.getSchoolPractices).toHaveBeenCalledTimes(1)
+
+      await useQueryCache(pinia).invalidateQueries({ key: keys.practices.lists() })
+
+      expect(cgApi.getSchoolPractices).toHaveBeenCalledTimes(2)
     })
   })
 

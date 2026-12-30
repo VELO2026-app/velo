@@ -20,6 +20,27 @@ export function firstWeekdayMonFirst(year: number, month: number): number {
   return weekday - 1
 }
 
+/** One cell of a month grid: a day of the month, or of a neighbour filling its first or last week. */
+export interface MonthCell {
+  /** The calendar day as YYYY-MM-DD. */
+  key: string
+  day: number
+  inMonth: boolean
+}
+
+/** The whole weeks, Monday first, that hold the month (month is 1..12). */
+export function monthGrid(year: number, month: number): MonthCell[] {
+  const leading = firstWeekdayMonFirst(year, month)
+  const start = DateTime.fromObject({ year, month, day: 1 }, { zone: 'utc' }).minus({
+    days: leading,
+  })
+  const total = Math.ceil((leading + daysInMonth(year, month)) / 7) * 7
+  return Array.from({ length: total }, (_, i) => {
+    const date = start.plus({ days: i })
+    return { key: date.toFormat('yyyy-MM-dd'), day: date.day, inMonth: date.month === month }
+  })
+}
+
 /** The (year, month) shifted by delta months; the year normalizes across the boundary. */
 export function shiftMonthParts(
   year: number,

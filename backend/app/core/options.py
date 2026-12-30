@@ -23,7 +23,12 @@
 #             on cancel, earnings on finalize).
 #   schools   both school routers; the 'schools' audience goes dark
 #             (practices/audience_service.py, practices/service.py,
-#             schools/service.py -- the reads of the flag there).
+#             schools/service.py -- the reads of the flag there); the
+#             admin's endpoints of a school but its list and its card
+#             (admin/schools/); outside them: the offers of mastership say
+#             nothing, a practice's analytics answers its leading master
+#             only, a shared school opens no new chat (BE-120). The money
+#             moves on: a company pays, a curator gets his share.
 #   stream    no route: no stream service is connected (stream/connected.py),
 #             so no practice gets a meeting, the worker of their life does not
 #             start (main.py), and a practice that had one is unavailable to

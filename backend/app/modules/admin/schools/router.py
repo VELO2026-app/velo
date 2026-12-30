@@ -32,6 +32,10 @@
 # limit. The fourth (owner 21.12, BE-365): a company's requisites. The
 # fifth (BE-375): a company's link, which Goodo hands to the company itself.
 #
+# SCHOOLS OFF (owner 28.12, BE-120): the list and the card stay -- the admin
+# sees what is switched off; everything else here answers 404, as the
+# schools' own endpoints do.
+#
 # AUTH: get_current_admin, like every other endpoint under this prefix.
 # SESSION: get_db_reader for the reads; get_db_session for the writes.
 #
@@ -47,6 +51,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_reader, get_db_session
 from app.core.instance_time import instance_today
+from app.core.options import option_dependency
 from app.core.search import SearchText
 from app.modules.admin.schools.schemas import (
     AdminSchoolKind,
@@ -79,6 +84,9 @@ from app.modules.users.models import User
 logger = structlog.get_logger()
 
 router = APIRouter(prefix="/schools")
+
+# Every endpoint here but the list and the card (the header, SCHOOLS OFF).
+_SCHOOLS_ON = [option_dependency("schools")]
 
 
 @router.get("", response_model=PaginatedAdminSchoolsResponse)
@@ -124,7 +132,10 @@ async def get_school_endpoint(
     return await get_school_for_admin(school_id, session)
 
 
-@router.patch("/{school_id}", response_model=SetSchoolClosedResponse)
+@router.patch(
+    "/{school_id}", response_model=SetSchoolClosedResponse,
+    dependencies=_SCHOOLS_ON,
+)
 async def set_school_closed_endpoint(
     school_id: UUID,
     body: SetSchoolClosedRequest,
@@ -139,7 +150,10 @@ async def set_school_closed_endpoint(
     return await set_school_closed(school_id, body.is_closed, admin, session)
 
 
-@router.put("/{school_id}/share", response_model=SchoolShareResponse)
+@router.put(
+    "/{school_id}/share", response_model=SchoolShareResponse,
+    dependencies=_SCHOOLS_ON,
+)
 async def set_school_share_endpoint(
     school_id: UUID,
     body: SetSchoolShareRequest,
@@ -156,7 +170,10 @@ async def set_school_share_endpoint(
     return await set_school_share(school_id, body.share_percent, admin, session)
 
 
-@router.put("/{school_id}/session-limit", response_model=SchoolSessionLimitResponse)
+@router.put(
+    "/{school_id}/session-limit", response_model=SchoolSessionLimitResponse,
+    dependencies=_SCHOOLS_ON,
+)
 async def set_school_session_limit_endpoint(
     school_id: UUID,
     body: SetSchoolSessionLimitRequest,
@@ -180,7 +197,10 @@ async def set_school_session_limit_endpoint(
     )
 
 
-@router.put("/{school_id}/requisites", response_model=AdminSchoolListItem)
+@router.put(
+    "/{school_id}/requisites", response_model=AdminSchoolListItem,
+    dependencies=_SCHOOLS_ON,
+)
 async def set_school_requisites_endpoint(
     school_id: UUID,
     body: SetSchoolRequisitesRequest,
@@ -199,7 +219,10 @@ async def set_school_requisites_endpoint(
     return await set_school_requisites(school_id, body, admin, session)
 
 
-@router.get("/{school_id}/session-limit", response_model=SessionLimitUsageResponse)
+@router.get(
+    "/{school_id}/session-limit", response_model=SessionLimitUsageResponse,
+    dependencies=_SCHOOLS_ON,
+)
 async def get_school_session_limit_endpoint(
     school_id: UUID,
     on: date | None = Query(default=None),
@@ -220,7 +243,10 @@ async def get_school_session_limit_endpoint(
     )
 
 
-@router.post("/{school_id}/invite", response_model=SchoolInviteResponse)
+@router.post(
+    "/{school_id}/invite", response_model=SchoolInviteResponse,
+    dependencies=_SCHOOLS_ON,
+)
 async def get_company_invite_endpoint(
     school_id: UUID,
     admin: User = Depends(get_current_admin),
@@ -236,7 +262,10 @@ async def get_company_invite_endpoint(
     )
 
 
-@router.post("/{school_id}/invite/rotate", response_model=SchoolInviteResponse)
+@router.post(
+    "/{school_id}/invite/rotate", response_model=SchoolInviteResponse,
+    dependencies=_SCHOOLS_ON,
+)
 async def change_company_invite_endpoint(
     school_id: UUID,
     admin: User = Depends(get_current_admin),

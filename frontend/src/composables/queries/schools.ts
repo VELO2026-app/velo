@@ -226,9 +226,9 @@ export interface SchoolsList {
  * @remarks
  * The flag lives on the master surface, which answers 403 outside master
  * mode (FE-93), so it is only dialed there -- anywhere else false is the
- * honest «+». The curated rows /mine still returns (relation is
- * role-independent) belong to the master hub's curator tab and would 403
- * their way through this zone's screens, so they are dropped here.
+ * honest «+». In master mode /mine answers with the curated schools too
+ * (BE-167): they belong to the master hub's curator tab, so they are dropped
+ * here.
  */
 export const userSchoolsQuery = defineQueryOptions((role: string) => ({
   key: keys.schools.mine('participant', role),
@@ -276,12 +276,10 @@ export const masterSchoolsQuery = defineQueryOptions(() => ({
 // mounts (tz-curator.md §1.2; this used to be stores/schoolsHub.ts).
 //
 // THE TAB FOLLOWS MEMBERSHIP (owner 2026-09-22, FE-88), not curatorship:
-//   - USER zone: >= 1 JOINED school (FE-93: master / student memberships;
-//     the curated rows /mine still answers -- relation is role-independent
-//     -- are the master list's curator section
-//     (i18n:masterScreens.masterSchools.tab.curator), so a curator switched
-//     to user mode counts their participations only). /schools/mine is a
-//     user surface, so EVERY authenticated account is probed.
+//   - USER zone: >= 1 school of /schools/mine -- a user surface, so EVERY
+//     authenticated account is probed. The server answers by the account's
+//     mode (BE-167): in user mode the JOINED schools alone (FE-93), so a
+//     curator switched to it counts their participations only.
 //   - MASTER zone: the same membership (any relation), OR the admin-issued
 //     right to found a school (can_create_schools, BE-18). A right holder
 //     with zero schools keeps their entrance -- the empty hub with its create
@@ -296,19 +294,24 @@ export const masterSchoolsQuery = defineQueryOptions(() => ({
 // Fail-closed: until a probe has answered once, it reads as "no schools" /
 // "no right"; a failed probe is retried by the next shell mount (Colada
 // refetches an entry in error), and a failed refresh keeps the last answer.
-// Freshness: like the store before it, one answer per session (staleTime
-// Infinity) while a shell holds it -- a mount of another consumer (a
+// Freshness: like the store before it, one answer per session and role
+// (staleTime Infinity) while a shell holds it -- a switch of the role asks
+// for its own; a mount of another consumer (a
 // practice card, the other zone's shell) asks nothing; an entry nobody holds
 // for gcTime is dropped and asked again by the next shell. Every membership
 // change made in this app -- a join, an accepted master offer, a leave, an
 // accepted transfer -- goes through membershipChanged (below); one made
 // elsewhere (an invite accepted in the bot) shows from the next session.
 
-/** Query options for every school I belong to, any relation (`GET /schools/mine` items). */
-export const mySchoolsQuery = defineQueryOptions(() => ({
-  key: keys.schools.mine('all'),
+/**
+ * Query options for the schools I belong to in this role (`GET /schools/mine`
+ * items): the answer is the role's (BE-167), so the key holds it.
+ */
+export const mySchoolsQuery = defineQueryOptions((role: string) => ({
+  key: keys.schools.mine('all', role),
   query: async (): Promise<SchoolMineItem[]> => (await getMySchools()).items,
-  enabled: isOptionEnabled('schools'),
+  // No role = no session: nothing to ask as (userSchoolsQuery).
+  enabled: isOptionEnabled('schools') && role !== '',
   staleTime: Number.POSITIVE_INFINITY,
   refetchOnWindowFocus: false,
 }))
@@ -327,20 +330,6 @@ export const schoolCreateRightQuery = defineQueryOptions((onMasterSurface: boole
   refetchOnWindowFocus: false,
 }))
 
-/**
- * The USER-zone tab condition over the /mine answer. FE-93: in user mode only
- * JOINED schools count; in master mode any relation does. The answer does
- * not depend on the role, so a role switch recomputes it -- no re-probe.
- */
-export function hasSchoolsFor(
-  mine: readonly SchoolMineItem[] | undefined,
-  role: string | null,
-): boolean {
-  if (!mine) return false
-  if (role === 'master') return mine.length > 0
-  return mine.some((g) => g.relation !== 'curator')
-}
-
 /** Whether the signed-in account may read the master surface (role master + capability). */
 function onMasterSurface(auth: ReturnType<typeof useAuthStore>): boolean {
   return auth.role === 'master' && auth.allowedRoles.includes('master')
@@ -353,8 +342,10 @@ function onMasterSurface(auth: ReturnType<typeof useAuthStore>): boolean {
  */
 export async function ensureSchoolsHub(queryCache: QueryCache = useQueryCache()): Promise<void> {
   const auth = useAuthStore()
-  if (!isOptionEnabled('schools')) return
-  const probes: Promise<unknown>[] = [queryCache.refresh(queryCache.ensure(mySchoolsQuery()))]
+  if (!isOptionEnabled('schools') || !auth.role) return
+  const probes: Promise<unknown>[] = [
+    queryCache.refresh(queryCache.ensure(mySchoolsQuery(auth.role))),
+  ]
   if (onMasterSurface(auth)) {
     probes.push(queryCache.refresh(queryCache.ensure(schoolCreateRightQuery(true))))
   }
@@ -382,15 +373,16 @@ export async function membershipChanged(
 
 /** The user-zone tab condition from the cache, outside a component (the idle prefetch). */
 export function cachedHasSchools(queryCache: QueryCache): boolean {
-  return hasSchoolsFor(
-    queryCache.getQueryData<SchoolMineItem[]>(keys.schools.mine('all')),
-    useAuthStore().role,
+  const mine = queryCache.getQueryData<SchoolMineItem[]>(
+    keys.schools.mine('all', useAuthStore().role ?? ''),
   )
+  return (mine?.length ?? 0) > 0
 }
 
-/** My schools, any relation ([] until the probe answers) -- for a screen that needs only them (a curator check). */
+/** My schools in my role ([] until the probe answers) -- for a screen that needs only them (a curator check). */
 export function useMySchools() {
-  const mine = useQuery(() => mySchoolsQuery())
+  const auth = useAuthStore()
+  const mine = useQuery(() => mySchoolsQuery(auth.role ?? ''))
   return computed<SchoolMineItem[]>(() => mine.data.value ?? [])
 }
 
@@ -400,13 +392,13 @@ export function useMySchools() {
  */
 export function useSchoolsHub() {
   const auth = useAuthStore()
-  const mine = useQuery(() => mySchoolsQuery())
+  const mine = useQuery(() => mySchoolsQuery(auth.role ?? ''))
   const right = useQuery(() => schoolCreateRightQuery(onMasterSurface(auth)))
   return {
-    /** Schools I belong to, any relation ([] until the probe answers). */
+    /** Schools I belong to in my role ([] until the probe answers). */
     mine: computed<SchoolMineItem[]>(() => mine.data.value ?? []),
     /** The user-zone tab condition (fail-closed). */
-    hasSchools: computed(() => hasSchoolsFor(mine.data.value, auth.role)),
+    hasSchools: computed(() => (mine.data.value?.length ?? 0) > 0),
     /** The founding right (false until the master-surface probe answers). */
     canCreate: computed(() => right.data.value ?? false),
   }
