@@ -53,7 +53,7 @@ const SEQUENCE: readonly HeldReason[] = [
   'currency_mismatch',
   'key_already_paid',
   'overpaid',
-  'currency_not_instance',
+  'currency_mismatch',
   'overpaid',
   'amount_mismatch',
   'bad_profile',
@@ -66,7 +66,7 @@ const SEQUENCE: readonly HeldReason[] = [
   'bad_field',
   'key_already_paid',
   'unknown_key',
-  'currency_not_instance',
+  'currency_mismatch',
 ]
 
 const AMOUNTS = [500_00, 1_200_00, 300_00, 2_000_00, 750_00, 1_000_00]
@@ -90,7 +90,6 @@ function isRefundable(reason: HeldReason, type: string): boolean {
     case 'key_already_paid':
     case 'amount_mismatch':
     case 'currency_mismatch':
-    case 'currency_not_instance':
       return true
     case 'unknown_key':
       return type === 'invoice.paid' || type === 'invoice.overpaid'
@@ -177,7 +176,7 @@ function heldFact(reason: HeldReason, index: number, now: number): AdminHeldFact
           id: `${DEMO_HELD}invoice-${n}`,
           status: statusOf(reason),
           amount_cents: invoiceAmount,
-          currency: reason === 'currency_not_instance' ? other : currency,
+          currency,
           issued_at: new Date(heldAt - 26 * HOUR_MS).toISOString(),
         }
       : null,

@@ -45,7 +45,7 @@ services:
       # 5.2.2, BE-196): LANGUAGES is codes joined by commas, `en,ru,uk`.
       LANGUAGES: ${LANGUAGES:?}
       DEFAULT_LANGUAGE: ${DEFAULT_LANGUAGE:?}
-      # The instance's currency (BE-295): lowercase ISO 4217, `eur` or `uah`.
+      # The instance's currency (BE-295): lowercase ISO 4217, two decimals.
       CURRENCY: ${CURRENCY:?}
       # The instance's time zone (BE-246): an IANA name, `Europe/Kyiv`.
       TIMEZONE: ${TIMEZONE:?}

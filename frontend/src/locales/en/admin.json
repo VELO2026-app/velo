@@ -1582,10 +1582,6 @@
             "label": "Currency differs",
             "meaning": "The currency paid is not the invoice currency. The money is not credited."
           },
-          "currency_not_instance": {
-            "label": "Other currency",
-            "meaning": "The invoice is not in the instance's currency. The money is not credited."
-          },
           "bad_field": {
             "label": "Malformed fact",
             "meaning": "The fact lacks a required field, or a field has the wrong form. The fact is not applied."

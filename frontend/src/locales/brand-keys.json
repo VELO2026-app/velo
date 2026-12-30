@@ -260,6 +260,7 @@
     "errors.series_slot_taken",
     "errors.taxonomy_label_taken",
     "errors.taxonomy_label_separator",
+    "errors.practice_exists_as_draft",
     "user.screens.checkin.sentNote",
     "common.fieldTooLong",
     "masterScreens.masterNewPromocode.validation.codeTooShort",

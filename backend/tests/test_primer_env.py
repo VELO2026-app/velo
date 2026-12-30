@@ -903,7 +903,7 @@ def test_the_domain_pay_and_its_route_go_into_velpays_app() -> None:
     """The page of velpay is on a domain of its own (contract 1.6, DM-264):
     pay, under payments -- the option of the dependency the route goes
     into (R38.route-when); the route goes into velpay's `app` on 8000, its
-    stacks.velpay.app at v0.9.0 (service and port of its compose), with a
+    stacks.velpay.app at v0.11.0 (service and port of its compose), with a
     body limit of its own. The frontend and the API stay always on.
 
     Until BE-327 the route was exactly `{"to": "velpay/app:8000"}` -- the
@@ -939,7 +939,7 @@ VELPAY_PUBLIC_PATHS = frozenset(
 )
 # Contract 4.1: the feed and the profile, never reached from outside.
 VELPAY_FEED_PATHS = ("/v1/facts", "/v1/facts/ack", "/v1/profile")
-# velpay v0.9.0 (the lock): the routes its page and the agents call, one
+# velpay v0.11.0 (the lock): the routes its page and the agents call, one
 # address for the callback's `{connection}`.
 VELPAY_PAGE_REQUESTS = (
     "/",
@@ -951,6 +951,9 @@ VELPAY_PAGE_REQUESTS = (
     "/v1/page/texts",
     "/v1/page/invoice",
     "/v1/page/payment",
+    "/v1/page/attempt",
+    "/v1/page/embedded.js",
+    "/v1/page/embedded/card",
     "/v1/callback/some-connection",
 )
 

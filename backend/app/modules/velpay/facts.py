@@ -27,10 +27,13 @@
 #     (issued, expired -- a late payment, 5.3; refused, whatever its code --
 #     no_method is not final, 6), the amount and the currency the
 #     invoice's (5.5; the invoice keeps velo's lowercase form, the fact
-#     carries velpay's upper case) and the currency the instance's: the
-#     credit -- user +N, company -N (TOPUP), reason topup:{invoice.id} --
-#     the invoice paid, wallet.topup_confirmed. Money left the person's account and the
-#     invoice is ours: it is credited.
+#     carries velpay's upper case): the credit -- user +N, company -N
+#     (TOPUP), reason topup:{invoice.id} -- the invoice paid,
+#     wallet.topup_confirmed. Money left the person's account and the
+#     invoice is ours: it is credited. The currency is the invoice's, not
+#     the instance's (BE-456): an invoice issued before the passport's
+#     currency changed is credited by the number it was issued for, and the
+#     balance is read in the instance's currency (core/currency.py).
 #   invoice.overpaid -- held, never credited (owner, 08.12: until a manual
 #     refund at the agent).
 #   invoice.attempt_failed -- the invoice's last_code; its state stays.
@@ -45,8 +48,8 @@
 # same -- the feed does not stop, 4.3, 5.1, 5.5): a field of 5.1 missing or
 # not of its form; an invoice.* fact of a key velo has no invoice of; a
 # paid fact whose amount or currency is not the invoice's, or of an invoice
-# already paid; an invoice whose currency is not the instance's; overpaid;
-# a profile.changed whose data is not the form of 4.7.
+# already paid; overpaid; a profile.changed whose data is not the form of
+# 4.7.
 #
 # THE FORM OF A FACT is read by the readers below (fact_id, fact_seq,
 # fact_type, fact_amount, fact_currency, fact_payment, fact_at): what the
@@ -477,8 +480,6 @@ async def _apply_invoice_fact(
         # fact is another code.
         if currency != invoice.currency.upper():
             return await _hold(session, fact, fid, HeldReason.CURRENCY_MISMATCH)
-        if invoice.currency != settings.currency:
-            return await _hold(session, fact, fid, HeldReason.CURRENCY_NOT_INSTANCE)
         await _credit(session, invoice, fid)
         return await _settle(session, fid, FactOutcome.APPLIED)
 

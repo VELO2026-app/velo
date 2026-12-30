@@ -36,10 +36,6 @@ describe('the reason tables', () => {
       expect(HELD_REASON_ACTIONS[reason]).toBe('report')
   })
 
-  it("name no step for a currency that is not the instance's: the card names none", () => {
-    expect(HELD_REASON_ACTIONS.currency_not_instance).toBeNull()
-  })
-
   it('colour the refund owed as an error, and nothing else as one', () => {
     expect(HELD_REASON_TONES.overpaid).toBe('error')
     for (const reason of HELD_FACT_REASONS.filter((r) => r !== 'overpaid'))
