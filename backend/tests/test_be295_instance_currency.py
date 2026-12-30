@@ -1,16 +1,18 @@
 """BE-295 -- the instance's currency comes from the passport.
 
-One currency per instance: `settings.currency` (params.velo.CURRENCY), from
-a closed list of lowercase ISO 4217 codes (core/currency.py). A practice
-has no currency of its own; the money records (purchases, withdrawals)
-keep theirs, written from settings with no default, and the start refuses
-a passport whose currency is not the recorded money's
-(core/currency_guard.py).
+One currency per instance: `settings.currency` (params.velo.CURRENCY). Which
+codes it takes is BE-456's (core/currency.py, test_be456_currency.py); until
+then it was a closed list of the two instances' currencies, held here. A
+practice has no currency of its own; the money records (purchases, invoices,
+withdrawals) keep theirs, written from settings with no default, and on
+preview and prod the start refuses a passport whose currency is not the
+recorded money's (core/currency_guard.py). A test server starts with a
+warning since BE-456 (test_be456_currency.py).
 
 The doubles, by input:
-  CURRENCY       -- each code of the list passes; another code, the same
-                    code in capitals, an empty and an absent value refuse.
-  money records  -- none (the check passes), all in the currency (passes),
+  CURRENCY       -- an absent value refuses.
+  money records, on preview and on prod
+                 -- none (the check passes), all in the currency (passes),
                     one in another (refused, the table and the code named),
                     several tables in other codes (each named).
   responses      -- an instance in hryvnias answers and records hryvnias for
@@ -35,7 +37,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import currency_guard
 from app.core.config import settings
-from app.core.currency import INSTANCE_CURRENCIES
 from app.core.currency_guard import (
     RecordedCurrencyMismatchError,
     check_recorded_currency,
@@ -63,7 +64,7 @@ _STUDENT = BAND_MIN + 2
 
 BACKEND = Path(__file__).resolve().parent.parent
 
-# The one currency of the list that is not the suite's (ci.env CURRENCY=eur).
+# A currency that is not the suite's (ci.env CURRENCY=eur).
 _OTHER = "uah"
 
 
@@ -81,33 +82,8 @@ async def _clean(db_session: AsyncSession) -> AsyncGenerator[None, None]:
 # ---------------------------------------------------------------------------
 
 
-def test_the_list_is_the_two_currencies_of_the_instances() -> None:
-    assert frozenset({"eur", "uah"}) == INSTANCE_CURRENCIES
-    assert settings.currency != _OTHER and _OTHER in INSTANCE_CURRENCIES
-
-
-@pytest.mark.parametrize("code", sorted(INSTANCE_CURRENCIES))
-def test_each_currency_of_the_list_starts(
-    monkeypatch: pytest.MonkeyPatch, code: str,
-) -> None:
-    assert build_settings(monkeypatch, currency=code).currency == code
-
-
-@pytest.mark.parametrize(
-    "code",
-    [
-        "usd",  # a real currency, not one of velo's
-        "EUR",  # velo's, but not the form velo keeps (lowercase inside)
-        "UAH",
-        "",
-        " eur",
-    ],
-)
-def test_a_currency_off_the_list_refuses_the_start(
-    monkeypatch: pytest.MonkeyPatch, code: str,
-) -> None:
-    with pytest.raises(ValueError, match="is not a currency of velo"):
-        build_settings(monkeypatch, currency=code)
+def test_the_other_currency_of_this_file_is_another() -> None:
+    assert settings.currency != _OTHER
 
 
 def test_no_currency_refuses_the_start(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -157,8 +133,17 @@ async def test_the_schema_matches_the_models(db_session: AsyncSession) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 3. The start's check
+# 3. The start's check, on preview and on prod
 # ---------------------------------------------------------------------------
+
+
+@pytest.fixture(params=["preview", "prod"])
+def _guarded(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The roles the check refuses on. The suite itself runs as a test server
+    (ci.env), where the start goes on since BE-456."""
+    monkeypatch.setattr(settings, "server_role", request.param)
 
 
 async def _scratch_money(
@@ -183,6 +168,7 @@ async def _scratch_money(
     monkeypatch.setattr(currency_guard, "money_tables", lambda: tables)
 
 
+@pytest.mark.usefixtures("_guarded")
 async def test_no_money_recorded_starts(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -190,6 +176,7 @@ async def test_no_money_recorded_starts(
     await check_recorded_currency(db_session)
 
 
+@pytest.mark.usefixtures("_guarded")
 async def test_money_in_the_passport_s_currency_starts(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -202,6 +189,7 @@ async def test_money_in_the_passport_s_currency_starts(
     await check_recorded_currency(db_session)
 
 
+@pytest.mark.usefixtures("_guarded")
 async def test_money_in_another_currency_refuses_and_names_it(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -216,6 +204,7 @@ async def test_money_in_another_currency_refuses_and_names_it(
     assert f"CURRENCY={settings.currency!r}" in said
 
 
+@pytest.mark.usefixtures("_guarded")
 async def test_every_table_in_another_currency_is_named(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -230,6 +219,7 @@ async def test_every_table_in_another_currency_is_named(
     assert f"be295_money_1: {settings.currency.upper()}" in said
 
 
+@pytest.mark.usefixtures("_guarded")
 async def test_a_real_withdrawal_in_another_currency_refuses(
     client: AsyncClient, db_session: AsyncSession,
 ) -> None:

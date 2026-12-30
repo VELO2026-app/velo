@@ -186,7 +186,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
         # BE-295: the passport's currency against the money already recorded
         # -- another currency under live money refuses the start, before any
-        # worker runs (core/currency_guard.py).
+        # worker runs; a test server starts and says so
+        # (core/currency_guard.py).
         async with get_session_factory()() as session:
             await check_recorded_currency(session)
 

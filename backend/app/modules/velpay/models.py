@@ -79,9 +79,6 @@ class HeldReason(enum.StrEnum):
     AMOUNT_MISMATCH = "amount_mismatch"
     # invoice.paid whose currency is not the invoice's, case and all (5.5)
     CURRENCY_MISMATCH = "currency_mismatch"
-    # the invoice's currency is not the instance's: velo's ledgers are kept
-    # in the instance's currency
-    CURRENCY_NOT_INSTANCE = "currency_not_instance"
     # invoice.overpaid: held until a manual refund at the agent (owner, 08.12)
     OVERPAID = "overpaid"
     # profile.changed whose data is not the form of contract 4.7

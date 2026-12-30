@@ -793,16 +793,39 @@ async def test_paid_with_another_amount_or_currency_is_held(
     assert (await fresh_invoice(inv.key)).status == "issued"
 
 
-async def test_paid_of_an_invoice_in_another_currency_than_the_instance_is_held(
+async def test_paid_of_an_invoice_in_another_currency_than_the_instance_is_credited(
     person: UUID,
 ) -> None:
-    """velo's ledgers are kept in the instance's currency."""
+    """The fact is checked against its invoice's currency alone (BE-456): an
+    invoice issued before the instance's currency changed is credited by its
+    number, both ledgers and the golden rule as ever. Until BE-456 it was held
+    (currency_not_instance), as velo's ledgers are kept in the instance's
+    currency: they still are -- they have none of their own, and the old
+    number is read in the new currency (owner, 30.12.2026)."""
     other = "uah" if settings.currency != "uah" else "eur"
     inv = await invoice(person, currency=other)
     item = fact("invoice.paid", inv.key, currency=other.upper())
+    assert await apply_one(item) is Applied.APPLIED
+    assert await held() == []
+    balance, user_sum, company, rows = await money(person, inv.id)
+    assert (balance, user_sum, company, rows) == (50000, 50000, -50000, 1)
+    paid = await fresh_invoice(inv.key)
+    assert (paid.status, paid.currency) == ("paid", other)
+    assert paid.paid_fact_id == UUID(item["id"])
+    assert len(await topup_jobs(person)) == 1
+
+
+async def test_a_fact_in_the_instances_currency_does_not_pay_an_invoice_of_another(
+    person: UUID,
+) -> None:
+    """The pair: the instance's code is no pass where the invoice has another."""
+    other = "uah" if settings.currency != "uah" else "eur"
+    inv = await invoice(person, currency=other)
+    item = fact("invoice.paid", inv.key, currency=settings.currency.upper())
     assert await apply_one(item) is Applied.HELD
-    assert [r.reason for r in await held()] == ["currency_not_instance"]
+    assert [r.reason for r in await held()] == ["currency_mismatch"]
     assert (await money(person, inv.id))[3] == 0
+    assert (await fresh_invoice(inv.key)).status == "issued"
 
 
 @pytest.mark.parametrize("status", ["issued", "paid", "expired"])

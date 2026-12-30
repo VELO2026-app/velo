@@ -23,11 +23,10 @@
 #
 # REFUNDABLE (owner's ruling 47): the mark is for a fact whose money left
 # the client's card and was not credited by velo --
-#   overpaid, key_already_paid, amount_mismatch, currency_mismatch,
-#   currency_not_instance, and unknown_key of invoice.paid or
-#   invoice.overpaid (the key is checked before the type, facts.py
-#   _apply_invoice_fact, so a fact of either type with its money of form
-#   may be held for its key).
+#   overpaid, key_already_paid, amount_mismatch, currency_mismatch, and
+#   unknown_key of invoice.paid or invoice.overpaid (the key is checked
+#   before the type, facts.py _apply_invoice_fact, so a fact of either type
+#   with its money of form may be held for its key).
 # Not bad_field -- not even a payment that came without its id, seq or key
 # (ruling 47, 14.12: velpay's breach of contract 5.1, seen in the list,
 # sorted out with PAYMENTS) -- nor bad_profile, nor unknown_key of a type
@@ -89,7 +88,6 @@ REFUNDABLE_REASONS = (
     HeldReason.KEY_ALREADY_PAID,
     HeldReason.AMOUNT_MISMATCH,
     HeldReason.CURRENCY_MISMATCH,
-    HeldReason.CURRENCY_NOT_INSTANCE,
 )
 
 EVENT_REFUNDED = "held_fact_refunded"

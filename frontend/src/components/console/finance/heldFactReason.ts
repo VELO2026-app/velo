@@ -6,8 +6,7 @@
 // card's: a second payment is given back by hand at the agent, a double one is
 // checked there, a malformed fact or profile is a defect of the payment service,
 // any other mismatch may be a defect of either side, and both go to the payment
-// service's support. A currency that is not the instance's only says the money
-// was not credited. Whatever the step, money the server marks as refundable is
+// service's support. Whatever the step, money the server marks as refundable is
 // also said to go back (owner, 14.12). Nothing here touches an amount.
 // =============================================================================
 
@@ -24,19 +23,17 @@ export const HELD_REASON_TONES: Record<HeldReason, ConsoleTone> = {
   unknown_key: 'warning',
   amount_mismatch: 'warning',
   currency_mismatch: 'warning',
-  currency_not_instance: 'warning',
   bad_field: 'warning',
   bad_profile: 'muted',
 }
 
-/** The step the admin takes for a reason; null -- the card names none. */
-export const HELD_REASON_ACTIONS: Record<HeldReason, HeldAction | null> = {
+/** The step the admin takes for a reason. */
+export const HELD_REASON_ACTIONS: Record<HeldReason, HeldAction> = {
   overpaid: 'refund',
   key_already_paid: 'check_agent',
   unknown_key: 'report',
   amount_mismatch: 'report',
   currency_mismatch: 'report',
-  currency_not_instance: null,
   bad_field: 'service_defect',
   bad_profile: 'service_defect',
 }
@@ -55,7 +52,6 @@ export const HELD_REASON_REFUNDS: Record<HeldReason, HeldRefundStep | null> = {
   unknown_key: 'return',
   amount_mismatch: 'return',
   currency_mismatch: 'return',
-  currency_not_instance: 'return',
   bad_field: 'return',
   bad_profile: 'return',
 }

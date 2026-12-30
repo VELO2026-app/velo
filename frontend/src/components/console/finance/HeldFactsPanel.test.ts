@@ -362,18 +362,11 @@ describe('HeldFactsPanel', () => {
     expect(field('held-fact-at')).toContain('2026')
   })
 
-  it('names the step only where the reason has one, and not the order of a fact that is not a refund', async () => {
-    held = [
-      fact('1', { reason: 'currency_not_instance', payment: null }),
-      fact('2', { reason: 'amount_mismatch', payment: null }),
-    ]
+  it('names the step of the reason, and not the order of a fact that is not a refund', async () => {
+    held = [fact('1', { reason: 'amount_mismatch', payment: null })]
     await mount()
 
-    expect(host?.querySelector('[data-testid="held-action"]')).toBeNull()
     expect(host?.querySelector('[data-testid="held-order"]')).toBeNull()
-
-    rows()[1]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-    await flush()
     expect(text(get('[data-testid="held-action"]'))).toContain('поддержку платёжного сервиса')
   })
 
@@ -386,7 +379,6 @@ describe('HeldFactsPanel', () => {
     ['unknown_key', `${GIVE_BACK} ${THEN_MARK}`],
     ['amount_mismatch', `${GIVE_BACK} ${THEN_MARK}`],
     ['currency_mismatch', `${GIVE_BACK} ${THEN_MARK}`],
-    ['currency_not_instance', `${GIVE_BACK} ${THEN_MARK}`],
     ['key_already_paid', `${IF_TWICE} ${THEN_MARK}`],
     // Its own step already says to give the payment back.
     ['overpaid', THEN_MARK],

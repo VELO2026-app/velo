@@ -49,7 +49,6 @@ const REASON_ORDER: Record<HeldReason, true> = {
   unknown_key: true,
   amount_mismatch: true,
   currency_mismatch: true,
-  currency_not_instance: true,
   bad_field: true,
   bad_profile: true,
 }

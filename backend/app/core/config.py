@@ -42,7 +42,7 @@ from urllib.parse import urlsplit
 from pydantic import BeforeValidator, Field, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from app.core.currency import INSTANCE_CURRENCIES
+from app.core.currency import currency_problem
 from app.core.editions import EDITIONS
 from app.core.i18n import SUPPORTED_LANGUAGES
 from app.core.telegram_links import TELEGRAM_LINK_DOMAIN, normalize_telegram_url
@@ -440,10 +440,10 @@ class Settings(BaseSettings):
     # -- The instance's currency (BE-295) --
     # One per instance: a param of the passport (params.velo.CURRENCY), no
     # default -- an instance without it does not start. Lowercase ISO 4217,
-    # one of INSTANCE_CURRENCIES (core/currency.py, with its KNOWN CEILING);
-    # checked below. Every money record is written in it, a practice's price
-    # is in it, and the start compares it with the money already recorded
-    # (core/currency_guard.py).
+    # any currency with two decimals (core/currency.py, with its KNOWN
+    # CEILING); checked below. Every money record is written in it, a
+    # practice's price is in it, and the start compares it with the money
+    # already recorded (core/currency_guard.py).
     currency: str
 
     # -- The instance's time zone (BE-246) --
@@ -817,11 +817,12 @@ class Settings(BaseSettings):
                 f"the instance's languages: {', '.join(self.languages)}"
             )
 
-        # BE-295: the instance's currency, lowercase, from the closed list.
-        if self.currency not in INSTANCE_CURRENCIES:
+        # BE-295, BE-456: the instance's currency, lowercase ISO 4217 with
+        # two decimals (core/currency.py).
+        problem = currency_problem(self.currency)
+        if problem is not None:
             raise ValueError(
-                f"CURRENCY={self.currency!r} is not a currency of velo: "
-                f"{', '.join(sorted(INSTANCE_CURRENCIES))} (lowercase ISO 4217)"
+                f"CURRENCY={self.currency!r} is not a currency of velo: {problem}"
             )
 
         # BE-246: the instance's time zone, an IANA name in the one form

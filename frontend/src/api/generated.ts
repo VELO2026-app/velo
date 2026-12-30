@@ -28,7 +28,7 @@ export type BookingStatus = 'pending' | 'confirmed' | 'attended' | 'no_show' | '
 export type ExternalActivityType = 'vocal' | 'nail_standing' | 'meditation' | 'massage' | 'yoga' | 'dance' | 'custom'
 
 /** Why a fact was held instead of applied (velpay_held_facts.reason). */
-export type HeldReason = 'bad_field' | 'unknown_key' | 'key_already_paid' | 'amount_mismatch' | 'currency_mismatch' | 'currency_not_instance' | 'overpaid' | 'bad_profile'
+export type HeldReason = 'bad_field' | 'unknown_key' | 'key_already_paid' | 'amount_mismatch' | 'currency_mismatch' | 'overpaid' | 'bad_profile'
 
 /** Where the feed has taken an invoice. ISSUED: signed, nothing heard yet. PAID: credited -- the one terminal state. EXPIRED, REFUSED: no payment yet; a later invoice.paid still credits (contract 5.3, 6 no_method). */
 export type InvoiceStatus = 'issued' | 'paid' | 'expired' | 'refused'

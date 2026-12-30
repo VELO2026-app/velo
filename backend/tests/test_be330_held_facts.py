@@ -231,13 +231,11 @@ async def zoo(world: dict) -> dict[str, UUID]:
     every one made by apply_fact."""
     issued = await _invoice(world["named"])
     paid = await _invoice(world["named"], status="paid")
-    foreign = await _invoice(world["named"], currency=OTHER.lower())
     names = [
         "overpaid",
         "key_already_paid",
         "amount_mismatch",
         "currency_mismatch",
-        "currency_not_instance",
         "unknown_key_paid",
         "unknown_key_overpaid",
         "unknown_key_expired",
@@ -257,11 +255,6 @@ async def zoo(world: dict) -> dict[str, UUID]:
             issued.key,
             data={"amount": 50000, "currency": OTHER},
         ),
-        _fact(
-            "invoice.paid",
-            foreign.key,
-            data={"amount": 50000, "currency": OTHER},
-        ),
         _fact("invoice.paid", "no-such-key-1"),
         _fact("invoice.overpaid", "no-such-key-2"),
         _fact("invoice.expired", "no-such-key-3"),
@@ -278,7 +271,6 @@ REFUNDABLE = {
     "key_already_paid": True,
     "amount_mismatch": True,
     "currency_mismatch": True,
-    "currency_not_instance": True,
     "unknown_key_paid": True,
     "unknown_key_overpaid": True,
     "unknown_key_expired": False,
@@ -302,7 +294,7 @@ async def test_each_reason_is_held_and_listed_with_its_reason(
 async def test_the_mark_is_for_money_that_left_the_card_alone(
     client: AsyncClient, world: dict, zoo: dict[str, UUID],
 ) -> None:
-    """Owner's ruling 47: the five reasons and unknown_key of a paid or an
+    """Owner's ruling 47: the four reasons and unknown_key of a paid or an
     overpaid fact; not bad_field (a payment without its key included), not
     bad_profile, not unknown_key of a type with no money."""
     body = await _list(client, world["admin"])
@@ -319,7 +311,6 @@ async def test_the_mark_is_for_money_that_left_the_card_alone(
         "unknown_key",
         "amount_mismatch",
         "currency_mismatch",
-        "currency_not_instance",
         "bad_field",
         "bad_profile",
     ],
