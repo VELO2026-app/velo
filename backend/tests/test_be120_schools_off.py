@@ -261,7 +261,8 @@ async def test_a_shared_school_opens_no_chat_while_schools_are_off(
             "operator_value": str(uuid4()), "assignee": None, "kind": "dm",
             "status": "open", "subject_type": None, "subject_id": None,
             "title": None, "priority": None, "last_message_at": None,
-            "last_seq": 0, "created_at": "2026-08-01T10:00:00+00:00",
+            "created_at": "2026-08-01T10:00:00+00:00", "revision": 1,
+            "created": True,
         }
     )
     monkeypatch.setattr("app.modules.chats.router.comms_request", comms)
