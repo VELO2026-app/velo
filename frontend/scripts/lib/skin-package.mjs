@@ -116,8 +116,10 @@ export const SKIN_CONTRACT_MAJOR = 2
  *      velo.checkin.done.bg, velo.checkin.done.text, velo.practice.checkins.bg
  *      and velo.friend.badge.bg.
  *  2.12 (FE-381): the package may carry the default direction icon
- *      (assets/direction/). */
-export const SKIN_CONTRACT = '2.12'
+ *      (assets/direction/).
+ *  2.13 (FE-558): the package may set velo.button.secondary.text (the label of
+ *      the light button). */
+export const SKIN_CONTRACT = '2.13'
 /** Optional brand-record fields and the first minor of contract 2 that
  *  knows each: a reader of an older minor refuses the field as unknown, so
  *  a package that carries it must declare that minor or later. */
@@ -150,6 +152,7 @@ const TOKEN_MINORS = [
   { prefix: 'velo.checkin.done.', minor: 11 }, // FE-499, FE-500: the Done status of a check-in
   { prefix: 'velo.practice.checkins.bg', minor: 11 }, // FE-501: the Check-ins button
   { prefix: 'velo.friend.badge.bg', minor: 11 }, // FE-502: the "Friend" badge
+  { prefix: 'velo.button.secondary.text', minor: 13 }, // FE-558: the light button's label
 ]
 /** The custom property that holds the weight of headings, header titles and
  *  buttons (FE-278): the one place to choose medium or bold. */
