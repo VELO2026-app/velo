@@ -69,6 +69,26 @@ export function canShareTabSound(): boolean {
   )
 }
 
+/** How long a file plays, in seconds; null: the browser cannot tell. Only its
+ *  header is read, nothing is played. */
+export function fileSeconds(file: File): Promise<number | null> {
+  return new Promise((resolve) => {
+    const probe = new host.Audio()
+    const url = URL.createObjectURL(file)
+    const done = (seconds: number | null): void => {
+      probe.onloadedmetadata = null
+      probe.onerror = null
+      probe.removeAttribute('src')
+      URL.revokeObjectURL(url)
+      resolve(seconds)
+    }
+    probe.preload = 'metadata'
+    probe.onloadedmetadata = () => done(Number.isFinite(probe.duration) ? probe.duration : null)
+    probe.onerror = () => done(null)
+    probe.src = url
+  })
+}
+
 /** Let go of a tab: the browser takes its "sharing" bar away. */
 export function releaseTab(stream: MediaStream): void {
   for (const track of stream.getTracks()) track.stop()

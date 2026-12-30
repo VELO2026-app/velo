@@ -1,28 +1,31 @@
 <!--
-  VELO Frontend -- MeetMusicStrip: the music is on (FE-547)
+  VELO Frontend -- MeetMusicStrip: what goes on with the music (FE-547, the look
+  of DSGN-83: FE-560)
 
-  A line under the header of the call for as long as the others hear the
-  host's music, with the way to stop it in one press: the sheet it was started
-  from is closed, and the microphone may be off. The same line tells why the
-  music stopped, until the sheet is opened (`more`).
+  A card under the header of the host's call, always there: what the music does
+  and, under it, what the others hear. While the music is in the call, one press
+  stops it: the panel it was started from may be closed, and the microphone off.
 
   `heard` is false while the call itself is broken: the music plays on the
-  host's device, and nobody receives it.
+  host's device, and nobody receives it. `mic` says whether the voice goes too.
+  `open` says whether the panel is on screen: a music that broke names its
+  reason here, unless the panel beside is telling a start that failed.
 -->
 
 <template>
   <div
-    v-if="music.on.value || music.problem.value"
     class="meet-strip"
+    :class="{ 'meet-strip--quiet': !music.on.value && !music.problem.value }"
     data-testid="meet-music-strip"
   >
-    <span v-if="music.on.value" class="meet-strip__meter" aria-hidden="true"
-      ><i :style="{ transform: `scaleX(${loudness})` }"
-    /></span>
-    <IconWarning v-else class="meet-strip__icon" :size="18" />
-    <span class="meet-strip__words" role="status">{{ words }}</span>
+    <MeetMusicBars v-if="live" class="meet-strip__bars" :level="loudness" />
+    <div class="meet-strip__words" role="status">
+      <p class="meet-strip__title" :class="{ 'meet-strip__title--live': live }">{{ title }}</p>
+      <p v-if="hears" class="meet-strip__hears">{{ hears }}</p>
+    </div>
     <VButton
       v-if="music.on.value"
+      class="meet-strip__stop"
       size="sm"
       variant="danger"
       data-testid="meet-music-strip-stop"
@@ -30,9 +33,6 @@
       @click="music.stop()"
       >{{ t('user.screens.meetCall.music.stopShort') }}</VButton
     >
-    <VButton v-else size="sm" data-testid="meet-music-strip-more" @click="emit('more')">{{
-      t('user.screens.meetCall.music.title')
-    }}</VButton>
   </div>
 </template>
 
@@ -40,26 +40,62 @@
 import { computed } from 'vue'
 import { t } from '@/locales'
 import { VButton } from '@/components/ui'
-import { IconWarning } from '@/components/icons'
 import type { MeetMusic } from '@/composables/useMeetMusic'
-import { musicTrouble } from './musicTrouble'
+import MeetMusicBars from './MeetMusicBars.vue'
+import { musicLoudness, musicSound } from './musicSound'
 
-const props = defineProps<{ music: MeetMusic; heard: boolean }>()
-const emit = defineEmits<{ more: [] }>()
+const props = defineProps<{
+  music: MeetMusic
+  heard: boolean
+  mic: boolean
+  open: boolean
+}>()
 
-/** What goes to the others: the source as loud as the host made it. */
-const loudness = computed(() =>
-  props.heard ? Math.sqrt(props.music.level.value) * props.music.volume.value : 0,
-)
+const sound = computed(() => musicSound(props.music, props.heard))
+/** The others get the music right now. */
+const live = computed(() => props.music.on.value && sound.value === 'live')
+const loudness = computed(() => musicLoudness(props.music))
 
-const words = computed(() => {
-  const { on, playing, silent } = props.music
-  // Why it stopped; while it is on, a problem is of another source, refused in the sheet.
-  if (!on.value) return musicTrouble(props.music)
-  if (!props.heard) return t('user.screens.meetCall.music.notHeard')
-  if (silent.value) return t('user.screens.meetCall.music.silent')
-  if (!playing.value) return t('user.screens.meetCall.music.paused')
-  return t('user.screens.meetCall.music.forAll')
+/**
+ * Why there is no music, while its problem is still to be read. A start that
+ * failed under the open panel is not told twice: DSGN-83 keeps "the music is
+ * off" over it.
+ */
+const reason = computed(() => {
+  const problem = props.music.problem.value
+  if (!problem) return null
+  if (problem === 'ended') return t('user.screens.meetCall.music.strip.lost')
+  if (props.open && !props.music.stopped.value) return null
+  return problem === 'failed'
+    ? t('user.screens.meetCall.music.problem.failed')
+    : t(`user.screens.meetCall.music.problemTitle.${problem}`)
+})
+
+const title = computed(() => {
+  if (!props.music.on.value) {
+    if (reason.value) return reason.value
+    return props.music.stopped.value
+      ? t('user.screens.meetCall.music.strip.stopped')
+      : t('user.screens.meetCall.music.strip.off')
+  }
+  if (sound.value === 'unheard') return t('user.screens.meetCall.music.notHeard')
+  if (sound.value === 'silent') return t('user.screens.meetCall.music.strip.noSound')
+  if (sound.value === 'paused') return t('user.screens.meetCall.music.paused')
+  if (sound.value === 'muted') return t('user.screens.meetCall.music.strip.muted')
+  return t('user.screens.meetCall.music.strip.live')
+})
+
+/** The second line; nothing while the call is broken and nobody hears anything. */
+const hears = computed(() => {
+  if (!props.heard) return ''
+  if (live.value) {
+    return props.mic
+      ? t('user.screens.meetCall.music.hears.both')
+      : t('user.screens.meetCall.music.forAll')
+  }
+  return props.mic
+    ? t('user.screens.meetCall.music.hears.voice')
+    : t('user.screens.meetCall.music.hears.none')
 })
 </script>
 
@@ -68,39 +104,76 @@ const words = computed(() => {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  align-self: center;
-  gap: var(--space-3);
-  max-width: min(100%, 560px);
-  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-  border-radius: var(--velo-radius-22);
+  gap: var(--velo-gap-10);
+  padding: var(--velo-inset-12);
+  border: 1px solid var(--velo-border-light);
+  border-radius: var(--velo-radius-12);
   background: var(--velo-bg-card-solid);
-  font-size: var(--velo-fs-14);
-  line-height: 1.35;
+}
+
+.meet-strip__bars {
+  color: var(--velo-success-text);
 }
 
 .meet-strip__words {
+  flex: 1;
   min-width: 0;
+  line-height: 1.35;
 }
 
-.meet-strip__icon {
+.meet-strip__title,
+.meet-strip__hears {
+  margin: 0;
+}
+
+.meet-strip__title {
+  font-size: var(--velo-fs-14);
+  font-weight: var(--velo-fw-medium);
+}
+
+.meet-strip__title--live {
+  color: var(--velo-success-text);
+}
+
+.meet-strip__hears {
+  color: var(--velo-text-secondary);
+  font-size: var(--velo-fs-12);
+}
+
+.meet-strip__stop {
   flex-shrink: 0;
 }
 
-.meet-strip__meter {
-  flex-shrink: 0;
-  width: 36px;
-  height: 6px;
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  background: var(--velo-glass-blue-15);
+/* The frames draw it lighter than the kit's heading weight. */
+.meet-strip :deep(.v-btn) {
+  font-weight: var(--velo-fw-medium);
 }
 
-.meet-strip__meter i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--velo-primary);
-  transform-origin: left;
-  transition: transform 100ms linear;
+/* The narrowest phone: the words keep their room. */
+@media (max-width: 359px) {
+  .meet-strip {
+    gap: var(--space-2);
+    padding: var(--space-2);
+  }
+
+  .meet-strip__title {
+    font-size: var(--velo-fs-12);
+  }
+
+  .meet-strip__hears {
+    font-size: var(--velo-fs-10);
+  }
+}
+
+/* A phone on its side: the height goes to the people while there is nothing to
+   tell. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .meet-strip--quiet {
+    display: none;
+  }
+
+  .meet-strip {
+    padding-block: var(--space-1);
+  }
 }
 </style>

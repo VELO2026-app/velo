@@ -21,8 +21,10 @@ class MeetMusicError extends Error {
 const openMeetMixer = vi.fn()
 const openTabSound = vi.fn()
 const releaseTab = vi.fn()
+const fileSeconds = vi.fn()
 vi.mock('@/platform/meet-music', () => ({
   MeetMusicError,
+  fileSeconds: (file: File) => fileSeconds(file),
   openMeetMixer: (...a: unknown[]) => openMeetMixer(...a),
   openTabSound: () => openTabSound(),
   releaseTab: (stream: unknown) => releaseTab(stream),
@@ -74,6 +76,7 @@ beforeEach(() => {
   })
   openTabSound.mockReset()
   releaseTab.mockReset()
+  fileSeconds.mockReset().mockResolvedValue(null)
   swap.mockReset().mockImplementation(async (old: FakeTrack | null, next: FakeTrack | null) => {
     if ((next ?? old)?.getType() === 'audio') inCall = next
   })
@@ -95,7 +98,7 @@ async function playFile(): Promise<void> {
 describe('starting', () => {
   it('a picked file is heard by nobody until the press', async () => {
     await music.pickFile(FILE)
-    expect(music.source.value).toMatchObject({ kind: 'file', name: 'Evening rain' })
+    expect(music.source.value).toMatchObject({ kind: 'file', name: 'Evening rain.mp3' })
     expect(openMeetMixer).not.toHaveBeenCalled()
     expect(inCall).toBe(mic)
     expect(music.on.value).toBe(false)
@@ -499,4 +502,72 @@ it('the volume and the repeat hold for a music that starts later, and reach one 
   expect(mixer.setVolume).toHaveBeenLastCalledWith(0.9)
   music.setRepeat(false)
   expect(mixer.setRepeat).toHaveBeenLastCalledWith(false)
+})
+
+describe('how long the picked file is', () => {
+  it('asked at the pick, kept with the file, forgotten with the call', async () => {
+    fileSeconds.mockResolvedValue(720)
+    await music.pickFile(FILE)
+    await vi.waitFor(() => expect(music.seconds.value).toBe(720))
+    expect(fileSeconds).toHaveBeenCalledExactlyOnceWith(FILE)
+    music.close()
+    expect(music.seconds.value).toBeNull()
+  })
+
+  it("an older pick's answer is not put on the newer one", async () => {
+    let answer: (seconds: number) => void = () => undefined
+    fileSeconds.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+    await music.pickFile(FILE)
+    await music.pickFile(new File(['y'], 'Sea.mp3'))
+    answer(720)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(music.seconds.value).toBeNull()
+  })
+})
+
+describe('after the music', () => {
+  it('stopped: said so until something is picked or started again', async () => {
+    await playFile()
+    expect(music.stopped.value).toBe(false)
+    await music.stop()
+    expect(music.stopped.value).toBe(true)
+    await music.start()
+    expect(music.stopped.value).toBe(false)
+    await music.stop()
+    await music.pickFile(FILE)
+    expect(music.stopped.value).toBe(false)
+  })
+
+  it('a new source over a music that plays is not a stopped one', async () => {
+    await playFile()
+    await music.pickFile(FILE)
+    expect(music.stopped.value).toBe(false)
+  })
+
+  it('a music that never played was not stopped', async () => {
+    openMeetMixer.mockRejectedValue(new MeetMusicError('unreadable'))
+    await playFile()
+    await music.stop()
+    expect(music.stopped.value).toBe(false)
+  })
+
+  it('goes with the call', async () => {
+    await playFile()
+    await music.stop()
+    music.close()
+    expect(music.stopped.value).toBe(false)
+  })
+})
+
+it('a silent tab is given its time again', async () => {
+  openTabSound.mockResolvedValue(tab())
+  await music.pickTab()
+  await music.start()
+  mixer.level.mockReturnValue(0)
+  vi.advanceTimersByTime(SILENT_AFTER_MS)
+  expect(music.silent.value).toBe(true)
+  music.listen()
+  expect(music.silent.value).toBe(false)
+  vi.advanceTimersByTime(SILENT_AFTER_MS)
+  expect(music.silent.value).toBe(true)
 })

@@ -4,7 +4,7 @@
  * stand-in (./support/meet-library.ts). Listened to is the very track that
  * goes to the others.
  */
-import type { Page } from '@playwright/test'
+import { devices, type Page } from '@playwright/test'
 import { expect, test } from './support/test'
 import type { CrashAllowance } from './support/allowance'
 import { mockApi } from './support/api'
@@ -127,19 +127,21 @@ test('a file: silent until the press, goes on with the microphone off, one press
   await page.getByTestId('meet-music-volume').fill('0')
   await expect.poll(() => sent(page)).toBeLessThan(0.001)
   await page.getByTestId('meet-music-volume').fill('100')
-  await page.keyboard.press('Escape')
-  await expect(page.getByTestId('meet-music-sheet')).toHaveCount(0)
 
   // The others are told what the track carries: its mute and loudness do not say it.
   const said = () =>
     page.evaluate(() => (window as unknown as { __meet: { said?: string[] } }).__meet.said?.at(-1))
   await expect.poll(said).toBe('velo_voice=mixed')
+  // The panel is no dialog: the controls of the call answer under it.
   await page.getByTestId('meet-mic').click()
   await expect.poll(() => sent(page)).toBeGreaterThan(0.1)
   await expect.poll(said).toBe('velo_voice=off')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('meet-music-panel')).toHaveCount(0)
 
+  // Closed, the music is stopped in one press from the card under the header.
   await page.getByTestId('meet-music-strip-stop').click()
-  await expect(page.getByTestId('meet-music-strip')).toHaveCount(0)
+  await expect(page.getByTestId('meet-music-strip-stop')).toHaveCount(0)
   // The bare microphone is back in the call.
   await expect.poll(() => sent(page)).toBeLessThan(0.001)
   await expect.poll(said).toBe('velo_voice=on')
@@ -164,6 +166,34 @@ test('the file is over: the music ends by itself; a broken file is told of', asy
   await page.getByTestId('meet-music-start').click()
   await expect(page.getByTestId('meet-music-trouble')).toBeVisible()
   await expect.poll(() => sent(page)).toBeLessThan(0.001)
+})
+
+test.describe('on a computer', () => {
+  test.use({
+    viewport: { width: 1440, height: 900 },
+    userAgent: devices['Desktop Chrome'].userAgent,
+    isMobile: false,
+    hasTouch: false,
+  })
+
+  test('the panel stands beside the people and dims nothing', async ({ page, browserName }) => {
+    await openStage(page, 'host')
+    await page.getByTestId('meet-music').click()
+    const panel = page.getByTestId('meet-music-panel')
+    await expect(panel).toBeVisible()
+    await expect(page.getByTestId('meet-music-scrim')).toHaveCount(0)
+    const [people, beside] = await Promise.all([
+      page.locator('.meet__place').boundingBox(),
+      panel.boundingBox(),
+    ])
+    expect(beside!.x).toBeGreaterThanOrEqual(people!.x + people!.width)
+    // A browser that shares a tab (Chromium) says what to do in its window before
+    // it asks; the others say they cannot.
+    await page.getByTestId('meet-music-tab').click()
+    await expect(
+      page.getByTestId(browserName === 'chromium' ? 'meet-music-pick-tab' : 'meet-music-trouble'),
+    ).toBeVisible()
+  })
 })
 
 test('a participant has no music of their own', async ({ page }) => {

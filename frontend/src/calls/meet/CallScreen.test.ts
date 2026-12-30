@@ -22,6 +22,13 @@ vi.mock('@/api/practices', () => ({
 }))
 vi.mock('@/composables/queries/master', () => ({ myPracticesChanged: () => Promise.resolve() }))
 
+/** The window: a phone held upright, or a computer with room beside the people. */
+const screenIs = vi.hoisted(() => ({ roomy: false }))
+vi.mock('@/composables/useMediaQuery', async () => {
+  const { ref } = await import('vue')
+  return { useMediaQuery: (query: string) => ref(screenIs.roomy && query.includes('min-height')) }
+})
+
 const call = {
   phase: ref<MeetPhase>('idle') as Ref<MeetPhase>,
   lostLong: ref(false),
@@ -75,7 +82,9 @@ vi.mock('@/composables/useMeetMedia', () => ({
   },
 }))
 const music = {
-  source: ref(null),
+  source: ref<unknown>(null),
+  seconds: ref(null),
+  stopped: ref(false),
   on: ref(false),
   mixed: ref(false),
   busy: ref(false),
@@ -86,6 +95,7 @@ const music = {
   volume: ref(0.5),
   repeat: ref(false),
   stop: vi.fn(),
+  listen: vi.fn(),
   dismiss: vi.fn(),
   route: vi.fn(),
   swap: vi.fn(),
@@ -181,11 +191,15 @@ beforeEach(() => {
   moveMeeting.mockReset().mockResolvedValue(ENTRY)
   call.phase.value = 'idle'
   call.lostLong.value = false
+  call.stalled.value = false
   call.wasInCall.value = true
+  music.source.value = null
   music.on.value = false
   music.mixed.value = false
   music.playing.value = false
   music.silent.value = false
+  music.stopped.value = false
+  screenIs.roomy = false
   own = []
   media.speakerId.value = 'default'
   music.problem.value = null
@@ -443,11 +457,6 @@ describe('MeetCall: the host has a timer (FE-517)', () => {
       close: () => press(sheet('user.screens.meetCall.devices')),
     },
     {
-      dialog: "the music's sheet",
-      open: () => press(byId('meet-music')),
-      close: () => press(sheet('user.screens.meetCall.music.')),
-    },
-    {
       dialog: 'the question of moving',
       open: () => go('reconnecting', true),
       close: () => press(button(`${WORDS}.wait`)),
@@ -484,6 +493,11 @@ describe('MeetCall: the host has a timer (FE-517)', () => {
   it.each([
     ...DIALOGS,
     {
+      dialog: "the music's panel",
+      open: () => press(byId('meet-music')),
+      close: () => press(byId('meet-music-close')),
+    },
+    {
       dialog: "the timer's sheet",
       open: () => press(byId('meet-timer')),
       close: () => press(sheet('user.screens.meetCall.timer.')),
@@ -507,6 +521,23 @@ describe('MeetCall: the host has a timer (FE-517)', () => {
     }
   })
 
+  it("on a computer the music's panel stands beside the words and does not hide them", async () => {
+    vi.useFakeTimers()
+    try {
+      screenIs.roomy = true
+      await mount(true)
+      await press(byId('meet-timer'))
+      await press(byId('meet-timer-start'))
+      await press(byId('meet-music'))
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      await settle()
+      expect(byId('meet-music-panel')).not.toBeNull()
+      expect(byId('meet-timer-done')).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a participant has none', async () => {
     await mount(false)
     expect(byId('meet-timer')).toBeNull()
@@ -524,15 +555,37 @@ describe('MeetCall: the host has background music (FE-547)', () => {
     expect(byId('meet-music')).toBeNull()
   })
 
-  it('while it is on, the line above the stage stops it in one press', async () => {
+  it("the stage's header carries the app icon, the lobby the logo", async () => {
+    const icon = () => document.querySelector('.meet__header img[src="/icons/favicon.svg"]')
     await mount(true)
-    expect(byId('meet-music-strip')).toBeNull()
+    expect(icon()).not.toBeNull()
+    expect(document.querySelector('.meet__header .velo-logo')).toBeNull()
+    await go('connecting')
+    expect(icon()).toBeNull()
+    expect(document.querySelector('.meet__header .velo-logo')).not.toBeNull()
+  })
+
+  it('the card under the header stops it in one press', async () => {
+    await mount(true)
+    expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.strip.off')
+    expect(byId('meet-music-strip-stop')).toBeNull()
     music.on.value = true
     music.playing.value = true
     await settle()
-    expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.forAll')
+    expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.strip.live')
     await press(byId('meet-music-strip-stop'))
     expect(music.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('the card says whether the voice goes too', async () => {
+    await mount(true)
+    music.on.value = true
+    music.playing.value = true
+    await settle()
+    expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.hears.both')
+    media.mic.on.value = false
+    await settle()
+    expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.forAll')
   })
 
   it('a broken call: not said to be heard', async () => {
@@ -540,6 +593,35 @@ describe('MeetCall: the host has background music (FE-547)', () => {
     music.on.value = true
     await go('reconnecting')
     expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.notHeard')
+  })
+
+  it('a stalled call: neither the panel nor the card says the others hear', async () => {
+    await mount(true)
+    music.source.value = { kind: 'file', name: 'Rain.mp3' }
+    music.on.value = true
+    music.playing.value = true
+    await press(byId('meet-music'))
+    const status = () => byId('meet-music-status')
+    expect(status()?.classList).toContain('meet-music__status--live')
+    call.stalled.value = true
+    await settle()
+    expect(status()?.classList).not.toContain('meet-music__status--live')
+    expect(status()?.textContent).toContain('meetCall.music.notHeard')
+    // With no music the voice does not arrive either.
+    music.on.value = false
+    music.playing.value = false
+    await settle()
+    expect(byId('meet-music-strip')?.textContent).not.toContain('meetCall.music.hears')
+  })
+
+  it('a refused start: the card names it unless the panel is telling', async () => {
+    await mount(true)
+    music.problem.value = 'unreadable'
+    await settle()
+    const card = () => byId('meet-music-strip')?.textContent
+    expect(card()).toContain('meetCall.music.problemTitle.unreadable')
+    await press(byId('meet-music'))
+    expect(card()).toContain('meetCall.music.strip.off')
   })
 
   it('what the sound carries is told to the others only under the music', async () => {
@@ -625,33 +707,66 @@ describe('MeetCall: the host has background music (FE-547)', () => {
     expect(music.route).toHaveBeenCalledExactlyOnceWith('out-2')
   })
 
-  it('why it stopped is on screen, and leads to the sheet that tells it', async () => {
+  it('why it stopped is on screen, and the panel tells it', async () => {
     await mount(true)
     music.problem.value = 'ended'
     await settle()
-    expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.problem.ended')
-    await press(byId('meet-music-strip-more'))
+    expect(byId('meet-music-strip')?.textContent).toContain('meetCall.music.strip.lost')
+    await press(byId('meet-music'))
     expect(byId('meet-music-trouble')?.textContent).toContain('meetCall.music.problem.ended')
   })
 
-  it('the call is over: the music with it, and its sheet', async () => {
+  const people = () => document.querySelector<HTMLElement>('.meet__place')
+
+  it('on a phone the panel lies over the people, who are out of reach', async () => {
     await mount(true)
+    expect(byId('meet-music-panel')).toBeNull()
     await press(byId('meet-music'))
-    expect(byId('meet-music-sheet')).not.toBeNull()
-    await go('ended')
-    expect(music.close).toHaveBeenCalled()
-    await vi.waitFor(() => expect(byId('meet-music-sheet')).toBeNull())
-    // Nor does the sheet come back by itself with the next call.
-    await go('inCall')
-    expect(byId('meet-music')).not.toBeNull()
-    expect(byId('meet-music-sheet')).toBeNull()
+    expect(byId('meet-music-panel')).not.toBeNull()
+    expect(people()?.hasAttribute('inert')).toBe(true)
+    // A tap beside the panel closes it: what it told has been read.
+    await press(byId('meet-music-scrim'))
+    expect(byId('meet-music-panel')).toBeNull()
+    expect(people()?.hasAttribute('inert')).toBe(false)
+    expect(music.dismiss).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(byId('meet-music'))
   })
 
-  it('its sheet makes way for the question about the move', async () => {
+  it('on a computer it stands beside them, and nothing is dimmed', async () => {
+    screenIs.roomy = true
+    await mount(true)
+    await press(byId('meet-music'))
+    expect(byId('meet-music-panel')).not.toBeNull()
+    expect(byId('meet-music-scrim')).toBeNull()
+    expect(people()?.hasAttribute('inert')).toBe(false)
+  })
+
+  it('the button closes what it opened', async () => {
+    await mount(true)
+    await press(byId('meet-music'))
+    await press(byId('meet-music'))
+    expect(byId('meet-music-panel')).toBeNull()
+    expect(music.dismiss).toHaveBeenCalledTimes(1)
+  })
+
+  it('the call is over: the music with it, and its panel', async () => {
+    await mount(true)
+    await press(byId('meet-music'))
+    expect(byId('meet-music-panel')).not.toBeNull()
+    await go('ended')
+    expect(music.close).toHaveBeenCalled()
+    expect(byId('meet-music-panel')).toBeNull()
+    // Nor does the panel come back by itself with the next call.
+    await go('inCall')
+    expect(byId('meet-music')).not.toBeNull()
+    expect(byId('meet-music-panel')).toBeNull()
+  })
+
+  it('its panel makes way for the question about the move', async () => {
     await mount(true)
     await press(byId('meet-music'))
     await go('reconnecting', true)
     expect(asked()).toBe(true)
-    await vi.waitFor(() => expect(byId('meet-music-sheet')).toBeNull())
+    expect(byId('meet-music-panel')).toBeNull()
   })
 })

@@ -20,6 +20,7 @@ import {
   openMeetMixer,
   openTabSound,
   releaseTab,
+  fileSeconds,
   type MeetMixer,
   type MeetMusicProblem,
   type MeetMusicSource,
@@ -37,6 +38,10 @@ const FIRST_VOLUME = 0.5
 /** The music as the screen sees it. */
 export interface MeetMusic {
   source: Readonly<Ref<MeetMusicSource | null>>
+  /** How long the picked file plays, in seconds; null: not a file, or not known. */
+  seconds: Readonly<Ref<number | null>>
+  /** The music was on and is not any more, and nothing was picked since. */
+  stopped: Readonly<Ref<boolean>>
   /** In the call: the others hear it. */
   on: Readonly<Ref<boolean>>
   /** The mix stands in the microphone's place in the call: from just before it
@@ -62,6 +67,8 @@ export interface MeetMusic {
   resume: () => void
   setVolume: (volume: number) => void
   setRepeat: (on: boolean) => void
+  /** Give a silent tab its time again before it is told of. */
+  listen: () => void
   route: (speakerId: string) => void
   /** The problem has been read. */
   dismiss: () => void
@@ -84,6 +91,8 @@ export function useMeetMusic(options: {
   speakerId: () => string
 }): MeetMusic {
   const source = shallowRef<MeetMusicSource | null>(null)
+  const seconds = ref<number | null>(null)
+  const stopped = ref(false)
   const on = ref(false)
   const mixed = ref(false)
   const busy = ref(false)
@@ -120,6 +129,7 @@ export function useMeetMusic(options: {
       releaseTab(stream)
     }
     source.value = null
+    seconds.value = null
   }
 
   /** Everything of the music but its place in the call. */
@@ -140,6 +150,7 @@ export function useMeetMusic(options: {
 
   /** Give the microphone its place in the call back. The problem, if any, stays told. */
   async function takeOut(): Promise<void> {
+    if (on.value) stopped.value = true
     const old = silence()
     if (!old) return
     try {
@@ -185,7 +196,14 @@ export function useMeetMusic(options: {
         return
       }
       source.value = picked
-      if (picked.kind === 'tab') {
+      stopped.value = false
+      seconds.value = null
+      if (picked.kind === 'file') {
+        // Asked aside: a file the browser cannot read is told of by the start.
+        void fileSeconds(picked.file).then((length) => {
+          if (source.value === picked) seconds.value = length
+        })
+      } else {
         for (const track of picked.stream.getAudioTracks()) {
           track.addEventListener('ended', onTabEnd)
         }
@@ -204,6 +222,7 @@ export function useMeetMusic(options: {
     const mine = startNo
     busy.value = true
     problem.value = null
+    stopped.value = false
     try {
       const voice = options.voice()
       const opened = await openMeetMixer(
@@ -269,12 +288,15 @@ export function useMeetMusic(options: {
     mixed.value = false
     forgetSource()
     problem.value = null
+    stopped.value = false
   }
 
   onScopeDispose(close)
 
   return {
     source,
+    seconds,
+    stopped,
     on,
     mixed,
     busy,
@@ -286,8 +308,7 @@ export function useMeetMusic(options: {
     level,
     volume,
     repeat,
-    pickFile: (file) =>
-      pick(() => ({ kind: 'file', name: file.name.replace(/\.[^.]+$/, ''), file })),
+    pickFile: (file) => pick(() => ({ kind: 'file', name: file.name, file })),
     pickTab: () => pick(async () => ({ kind: 'tab', stream: await openTabSound() })),
     start,
     stop,
@@ -300,6 +321,9 @@ export function useMeetMusic(options: {
     setRepeat: (next) => {
       repeat.value = next
       mixer?.setRepeat(next)
+    },
+    listen: () => {
+      quietMs.value = 0
     },
     route: (id) => mixer?.route(id),
     dismiss: () => {
