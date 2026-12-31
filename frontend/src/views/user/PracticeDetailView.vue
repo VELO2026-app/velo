@@ -422,6 +422,7 @@
         v-if="oneOnOne.role.value !== 'holder'"
         :key="practice.id"
         :practice="practice"
+        :booked="booked"
       />
     </div>
 

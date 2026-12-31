@@ -6,7 +6,8 @@
 // left), where the purchase is offered, that neither exists without the
 // payments option or on a free or own practice, and that a failed read is not
 // "no packages". FE-459: no offer where the company pays, by
-// `company_school_id` of preview-purchase.
+// `company_school_id` of preview-purchase. FE-563: on a booked practice the
+// offer only where a package or a company's limit has run out.
 // =============================================================================
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -24,6 +25,7 @@ const harness = vi.hoisted(() => ({
   getMyPackages: vi.fn<() => Promise<unknown>>(),
   buyPackage: vi.fn<() => Promise<unknown>>(),
   previewPurchase: vi.fn<(practiceId: string) => Promise<unknown>>(),
+  getMyCompanySessions: vi.fn<() => Promise<unknown>>(),
 }))
 
 vi.mock('@/api/packages', () => ({
@@ -31,6 +33,9 @@ vi.mock('@/api/packages', () => ({
   buyPackage: harness.buyPackage,
 }))
 vi.mock('@/api/bookings', () => ({ previewPurchase: harness.previewPurchase }))
+vi.mock('@/api/companySessions', () => ({
+  getMyCompanySessions: harness.getMyCompanySessions,
+}))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => ({ user: { id: 'me' } }) }))
 vi.mock('@/stores/balance', () => ({
@@ -72,10 +77,10 @@ function pack(overrides: Partial<PackageResponse> = {}): PackageResponse {
 
 let app: App | null = null
 
-async function mount(p: PracticeResponse): Promise<void> {
+async function mount(p: PracticeResponse, booked = false): Promise<void> {
   const host = document.createElement('div')
   document.body.appendChild(host)
-  app = createApp({ render: () => h(PracticePackages, { practice: p }) })
+  app = createApp({ render: () => h(PracticePackages, { practice: p, booked }) })
   app.use(createTestI18n()).use(createPinia()).use(PiniaColada, coladaOptions)
   app.mount(host)
   for (let i = 0; i < 8; i++) await nextTick()
@@ -109,6 +114,8 @@ beforeEach(() => {
   harness.buyPackage.mockReset()
   harness.previewPurchase.mockReset()
   harness.previewPurchase.mockResolvedValue(quote())
+  harness.getMyCompanySessions.mockReset()
+  harness.getMyCompanySessions.mockResolvedValue([])
 })
 
 afterEach(() => {
@@ -254,6 +261,128 @@ describe('PracticePackages: who pays (FE-459)', () => {
     expect(document.querySelector('[data-testid="package-problem"]')?.textContent).toContain(
       'Эти сессии оплачивает ваша компания',
     )
+  })
+})
+
+describe('PracticePackages on a booked practice (FE-563)', () => {
+  const own = { school_id: 's1' }
+  const company = (session_limit: number | null, school_id = 's1') => ({
+    school_id,
+    session_limit,
+  })
+  /** Three paid for, `booked` of them taken and not yet held. */
+  const threePack = (booked: number, overrides: Partial<PackageResponse> = {}): PackageResponse =>
+    pack({
+      sessions_bought: 3,
+      sessions_available: 3 - booked,
+      sessions_booked: booked,
+      sessions_left: 3,
+      ...overrides,
+    })
+
+  it('a free session is left: no offer, the remainder stays', async () => {
+    harness.getMyPackages.mockResolvedValue([threePack(2)])
+    await mount(practice(), true)
+    expect(rows()).toHaveLength(1)
+    expect(offer()).toBeNull()
+  })
+
+  it('every session of the package is taken: the next package is offered', async () => {
+    harness.getMyPackages.mockResolvedValue([threePack(3)])
+    await mount(practice(), true)
+    expect(rows()).toHaveLength(1)
+    expect(offer()).not.toBeNull()
+  })
+
+  it.each([
+    ['used up', pack({ sessions_available: 0, sessions_booked: 0, sessions_left: 0 })],
+    [
+      'returned by an admin',
+      pack({ status: 'refunded', sessions_available: 0, sessions_booked: 0, sessions_left: 0 }),
+    ],
+  ])('a package %s: a new one is offered', async (_name, held) => {
+    harness.getMyPackages.mockResolvedValue([held])
+    await mount(practice(), true)
+    expect(offer()).not.toBeNull()
+  })
+
+  it('a free session in any package of this master and price hides the offer', async () => {
+    harness.getMyPackages.mockResolvedValue([threePack(3), pack({ id: 'k2' })])
+    await mount(practice(), true)
+    expect(offer()).toBeNull()
+  })
+
+  it.each([
+    ['another master', { master_id: 'm2' }],
+    ['another price', { price_cents: 2000 }],
+  ])('a package of %s was never one for this practice', async (_name, overrides) => {
+    harness.getMyPackages.mockResolvedValue([threePack(3, overrides)])
+    await mount(practice(), true)
+    expect(offer()).toBeNull()
+  })
+
+  it('a cancellation that frees a session takes the offer away again', async () => {
+    harness.getMyPackages.mockResolvedValueOnce([threePack(3)])
+    harness.getMyPackages.mockResolvedValue([threePack(2)])
+    await mount(practice(), true)
+    expect(offer()).not.toBeNull()
+
+    await returnToPage()
+    expect(offer()).toBeNull()
+  })
+
+  it('the company pays the next session: no offer beside a used up package', async () => {
+    harness.previewPurchase.mockResolvedValue(quote('s1'))
+    harness.getMyPackages.mockResolvedValue([threePack(3)])
+    await mount(practice(own), true)
+    expect(offer()).toBeNull()
+  })
+
+  it('the server names a package that would pay: no offer', async () => {
+    harness.previewPurchase.mockResolvedValue({ company_school_id: null, package_id: 'k2' })
+    harness.getMyPackages.mockResolvedValue([threePack(3)])
+    await mount(practice(), true)
+    expect(offer()).toBeNull()
+  })
+
+  it('the company limit is used up: the offer stands', async () => {
+    harness.getMyCompanySessions.mockResolvedValue([company(3)])
+    await mount(practice(own), true)
+    expect(offer()).not.toBeNull()
+  })
+
+  it.each([
+    ['no package and no company', []],
+    ['a company paying events alone', [company(0)]],
+    ['a company with no limit', [company(null)]],
+    ['a limit in another company', [company(3, 's2')]],
+  ])('a first purchase, %s: no offer and no empty block', async (_name, companies) => {
+    harness.getMyCompanySessions.mockResolvedValue(companies)
+    await mount(practice(own), true)
+    expect(offer()).toBeNull()
+    expect(document.querySelector('.practice-packages')).toBeNull()
+  })
+
+  it.each([
+    ['the packages', harness.getMyPackages],
+    ['who pays', harness.previewPurchase],
+  ])('%s not answered or failed: no offer', async (_name, read) => {
+    harness.getMyCompanySessions.mockResolvedValue([company(3)])
+    read.mockReturnValue(new Promise(() => {}))
+    await mount(practice(own), true)
+    expect(offer()).toBeNull()
+    app?.unmount()
+    document.body.innerHTML = ''
+
+    read.mockRejectedValue(new Error('offline'))
+    await mount(practice(own), true)
+    expect(offer()).toBeNull()
+  })
+
+  it('the company list failed and no package is held: no offer', async () => {
+    harness.getMyCompanySessions.mockRejectedValue(new Error('offline'))
+    await mount(practice(own), true)
+    expect(offer()).toBeNull()
   })
 })
 
