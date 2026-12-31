@@ -15,8 +15,9 @@
   On a practice the person has already booked (FE-563) the offer is for the
   sessions after it, and stands only where what covered them has run out: a
   package of this master at this price, or a company's limit, existed and
-  nothing is left of either. Somebody who had neither is not offered one there,
-  and nothing is offered while any of that is unknown.
+  nothing is left of either. Somebody who had neither is not offered one there.
+  No offer until the packages and the price preview have answered; where no
+  package was ever bought, the company list too.
 
   A failed read is an error with Retry, never an empty block that reads as "no
   packages" and invites a second purchase (FE-242); a failed refresh over a

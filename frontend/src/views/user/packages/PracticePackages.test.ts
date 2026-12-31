@@ -379,6 +379,22 @@ describe('PracticePackages on a booked practice (FE-563)', () => {
     expect(offer()).toBeNull()
   })
 
+  it('a booked session of a company asks for the limit', async () => {
+    await mount(practice(own), true)
+    expect(harness.getMyCompanySessions).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['a free practice', { ...own, is_free: true }],
+    ['the viewer’s own practice', { ...own, master_id: 'me' }],
+    ['a started practice', { ...own, scheduled_at: '2020-01-01T00:00:00Z' }],
+    ['a cancelled practice', { ...own, status: 'cancelled' as const }],
+    ['a practice of no school', {}],
+  ])('%s: the limit is not asked for', async (_name, overrides) => {
+    await mount(practice(overrides), true)
+    expect(harness.getMyCompanySessions).not.toHaveBeenCalled()
+  })
+
   it('the company list failed and no package is held: no offer', async () => {
     harness.getMyCompanySessions.mockRejectedValue(new Error('offline'))
     await mount(practice(own), true)
