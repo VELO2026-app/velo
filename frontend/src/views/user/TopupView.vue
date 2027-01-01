@@ -373,7 +373,7 @@ const failedText = computed(() => {
 
 const unconfirmedText = computed(() => {
   const text = t('user.screens.topup.unconfirmed.text')
-  return booking ? `${text} ${t('user.screens.topup.booking.notBooked')}` : text
+  return booking ? `${text} ${t('user.screens.topup.booking.dontPayAgain')}` : text
 })
 
 const paidText = computed(() => {

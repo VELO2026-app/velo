@@ -1118,9 +1118,12 @@ describe('BookingPopup · opened again after a top-up (FE-561)', () => {
   })
 
   it.each([
-    ['a booking', false, 'Вы ещё не записаны'],
-    ['a request', true, 'Заявка ещё не отправлена'],
-  ])('%s: says what was credited and what is still ahead', async (_what, request, next) => {
+    ['a booking', false, true, 'Вы ещё не записаны — подтвердите запись'],
+    ['a request', true, true, 'Заявка ещё не отправлена'],
+    ['still short', false, false, 'Вы ещё не записаны.'],
+    ['a request still short', true, false, 'Вы ещё не записаны.'],
+  ])('%s: says what was credited and what is still ahead', async (_what, request, enough, next) => {
+    harness.hasEnough = enough
     host = document.createElement('div')
     document.body.appendChild(host)
     app = createApp({
@@ -1141,5 +1144,7 @@ describe('BookingPopup · opened again after a top-up (FE-561)', () => {
     expect(notice).toContain('32,00')
     expect(notice).toContain('100,00')
     expect(notice).toContain(next)
+    // Nothing to confirm while the money does not cover the price.
+    if (!enough) expect(notice).not.toMatch(/подтвердите|отправьте/)
   })
 })

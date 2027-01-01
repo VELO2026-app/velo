@@ -902,6 +902,8 @@
         "booking": {
           "notBooked": "You are not booked yet. If you have already paid, do not pay again — wait for the confirmation.",
           "confirm": "You are not booked yet — confirm your booking.",
+          "stillNotBooked": "You are not booked yet.",
+          "dontPayAgain": "You are not booked yet — do not pay again.",
           "notSent": "Your request is not sent yet — send it.",
           "kept": "The money is on your balance and stays there.",
           "closed": "Booking is no longer possible. The money stays on your balance."

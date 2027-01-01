@@ -282,19 +282,6 @@ const selfPaysCompany = computed(
     !packagePays.value,
 )
 
-/** What was credited, and that the booking is still ahead (FE-561). */
-const toppedUpText = computed(() => {
-  if (props.toppedUpCents === null) return ''
-  const credited = t('user.screens.topup.paid.text', {
-    amount: formatMoney(props.toppedUpCents, balanceStore.currency),
-    balance: balanceStore.formattedBalance,
-  })
-  const next = props.request
-    ? t('user.screens.topup.booking.notSent')
-    : t('user.screens.topup.booking.confirm')
-  return `${credited} ${next}`
-})
-
 const payerNote = computed(() => {
   if (packagePays.value) return t('user.screens.packages.booking.pays')
   if (companyPays.value) return t('user.screens.packages.booking.company')
@@ -320,6 +307,22 @@ const insufficientBalance = computed(
 )
 
 /** A request sent now takes the price from the balance (FE-446). */
+/** What was credited, and that the booking is still ahead (FE-561). */
+const toppedUpText = computed(() => {
+  if (props.toppedUpCents === null) return ''
+  const credited = t('user.screens.topup.paid.text', {
+    amount: formatMoney(props.toppedUpCents, balanceStore.currency),
+    balance: balanceStore.formattedBalance,
+  })
+  // Still short: there is nothing to confirm, the warning below says why.
+  if (insufficientBalance.value) {
+    return `${credited} ${t('user.screens.topup.booking.stillNotBooked')}`
+  }
+  const next = props.request
+    ? t('user.screens.topup.booking.notSent')
+    : t('user.screens.topup.booking.confirm')
+  return `${credited} ${next}`
+})
 const holdsBalance = computed(() => balancePays.value && !insufficientBalance.value)
 
 // tz-whitelabel §4: an instance with the payments option off (FE-151) has no topup

@@ -158,7 +158,7 @@ vi.mock('@/composables/queries/bookings', async () => {
 //    kebab (the /master shell's roleGuard would bounce any other role, so the
 //    kebab must not show outside the master role) --
 const authState: {
-  user: { id: string } | null
+  user: { id: string; balance_cents?: number } | null
   role: 'user' | 'master' | 'admin' | null
 } = { user: { id: 'user_1' }, role: 'user' }
 vi.mock('@/stores/auth', () => ({
@@ -2486,6 +2486,11 @@ it.each([
 describe('PracticeDetailView · back from a top-up made for this session (FE-561)', () => {
   const paid = { is_free: false, price_cents: 2500 }
 
+  beforeEach(() => {
+    // What the top-up credited covers the price.
+    authState.user = { id: 'user_1', balance_cents: 2500 }
+  })
+
   function credited(practiceId = 'p1', overrides: Partial<BookingTopup> = {}): void {
     saveBookingTopup('user_1', {
       practiceId,
@@ -2513,7 +2518,7 @@ describe('PracticeDetailView · back from a top-up made for this session (FE-561
     await open()
 
     expect(popup()?.textContent).toContain('25,00')
-    expect(popup()?.textContent).toContain('Вы ещё не записаны')
+    expect(popup()?.textContent).toContain('Вы ещё не записаны — подтвердите запись')
     expect(readBookingTopup('user_1')).toBeNull()
   })
 

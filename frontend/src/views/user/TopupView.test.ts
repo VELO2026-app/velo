@@ -984,7 +984,7 @@ describe('TopupView', () => {
       await vi.advanceTimersByTimeAsync(3000 * 40)
       await flush()
       expect(text()).toContain('Оплата пока не подтверждена')
-      expect(text()).toContain('Вы ещё не записаны')
+      expect(text()).toContain('Вы ещё не записаны — не платите повторно.')
 
       read.mockClear().mockResolvedValue(status({ status: 'paid' }))
       buttonByText('Проверить снова')?.click()

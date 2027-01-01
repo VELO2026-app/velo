@@ -195,6 +195,8 @@ const confirming = ref(false)
 const payerNote = ref('')
 /** The last quote (FE-437); null while unknown. Its paid_cents gives the shortfall. */
 const quote = ref<PreviewPurchaseResponse | null>(null)
+/** The last confirm was refused with `insufficient_balance`; cleared by the next press. */
+const shortOfMoney = ref(false)
 /** What a top-up for this spot has just credited (FE-561). */
 const toppedUpCents = ref<number | null>(null)
 const toppedUpText = computed(() => {
@@ -203,12 +205,13 @@ const toppedUpText = computed(() => {
     amount: formatMoney(toppedUpCents.value, balanceStore.currency),
     balance: balanceStore.formattedBalance,
   })
-  return state.value === 'open'
-    ? `${credited} ${t('user.screens.topup.booking.confirm')}`
-    : credited
+  if (state.value !== 'open') return credited
+  // Still short: there is nothing to confirm yet.
+  const next = shortOfMoney.value
+    ? t('user.screens.topup.booking.stillNotBooked')
+    : t('user.screens.topup.booking.confirm')
+  return `${credited} ${next}`
 })
-/** The last confirm was refused with `insufficient_balance`; cleared by the next press. */
-const shortOfMoney = ref(false)
 
 // The states of the statuses that need no clock; `notified` depends on expiry.
 const STATE_BY_STATUS: Record<Exclude<WaitlistStatus, 'notified'>, State> = {

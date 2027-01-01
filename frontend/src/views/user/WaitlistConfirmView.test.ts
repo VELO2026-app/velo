@@ -579,7 +579,7 @@ describe('WaitlistConfirmView · back from a top-up made for this spot (FE-561)'
     await flush()
 
     expect(toppedUp()).toContain('10,00')
-    expect(toppedUp()).toContain('Вы ещё не записаны')
+    expect(toppedUp()).toContain('Вы ещё не записаны — подтвердите запись')
     expect(host?.querySelector('[data-testid="waitlist-short"]')).toBeNull()
     expect(waitlistApi.confirmWaitlist).not.toHaveBeenCalled()
     expect(readBookingTopup('u1')).toBeNull()
@@ -592,6 +592,8 @@ describe('WaitlistConfirmView · back from a top-up made for this spot (FE-561)'
     await flush()
 
     expect(host?.querySelector('[data-testid="waitlist-short"]')).not.toBeNull()
+    expect(toppedUp()).toContain('Вы ещё не записаны.')
+    expect(toppedUp()).not.toContain('подтвердите')
   })
 
   it('a spot booked already leads to the practice', async () => {
