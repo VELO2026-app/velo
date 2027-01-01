@@ -188,7 +188,7 @@ export const roleRedirect: NavigationGuardWithThis<undefined> = async () => {
   // TD-F01: consume the pending startapp parameter. Links (3 October): it is
   // parsed HERE, with the session role -- a notification button carries no
   // viewer, and some verbs land in different zones for user and master. An
-  // unknown parameter falls through to the usual dashboard.
+  // unknown parameter is ignored, and the usual choice below is made.
   if (pendingStartParam.value) {
     const startParam = pendingStartParam.value
     pendingStartParam.value = null

@@ -131,7 +131,7 @@
 
 <script setup lang="ts">
 import { t } from '@/locales'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQueryCache } from '@pinia/colada'
 import { backOrHome } from '@/router/backOrHome'
@@ -196,9 +196,25 @@ const payerNote = ref('')
 /** The last quote (FE-437); null while unknown. Its paid_cents gives the shortfall. */
 const quote = ref<PreviewPurchaseResponse | null>(null)
 /** The last confirm was refused with `insufficient_balance`; cleared by the next press. */
-const shortOfMoney = ref(false)
+const refusedShort = ref(false)
 /** What a top-up for this spot has just credited (FE-561). */
 const toppedUpCents = ref<number | null>(null)
+/** The wallet's shortfall for this confirmation (BookingPopup's rule: the
+ *  quote's paid_cents minus the balance), or null when it is unknown -- no
+ *  quote, or the quote says a package or a company pays. */
+const shortfallCents = computed((): number | null => {
+  const q = quote.value
+  if (!q || q.package_id || q.company_school_id) return null
+  const short = q.paid_cents - balanceStore.balanceCents
+  return short > 0 ? short : null
+})
+
+/** The server refused for money, or what a top-up brought still does not cover
+ *  the price -- by the balance and the quote as they are now: either may arrive
+ *  after the screen. */
+const shortOfMoney = computed(
+  () => refusedShort.value || (toppedUpCents.value !== null && shortfallCents.value !== null),
+)
 const toppedUpText = computed(() => {
   if (toppedUpCents.value === null) return ''
   const credited = t('user.screens.topup.paid.text', {
@@ -241,11 +257,16 @@ async function load(): Promise<void> {
     const id = waitlistId.value
     const page = await getMyWaitlist({ limit: 100 })
     entry.value = page.items.find((item) => item.id === id) ?? null
-    const payer =
-      entry.value && state.value === 'open' ? readPayer(entry.value.practice) : undefined
+    if (entry.value && state.value === 'open') void readPayer(entry.value.practice)
     const topup = readBookingTopup(authStore.user?.id)
-    if (entry.value && topup?.credited && topup.waitlistId === id) {
-      void finishTopup(topup, entry.value.practice_id, payer)
+    if (topup?.credited && topup.waitlistId === id) {
+      if (entry.value) void finishTopup(topup, entry.value.practice_id)
+      else {
+        // The spot is not in the list any more: nothing to confirm, and the
+        // start of the app must stop leading here.
+        clearBookingTopup(authStore.user?.id)
+        toast.info(t('user.screens.topup.booking.closed'))
+      }
     }
   } catch (e) {
     entry.value = null
@@ -257,12 +278,8 @@ async function load(): Promise<void> {
 }
 
 /** FE-561: back from a top-up made for this spot. Booked already -- the
- *  practice; otherwise say what was credited and, at once, if it is still short. */
-async function finishTopup(
-  topup: BookingTopup,
-  practiceId: string,
-  payer: Promise<void> | undefined,
-): Promise<void> {
+ *  practice; otherwise say what was credited. */
+async function finishTopup(topup: BookingTopup, practiceId: string): Promise<void> {
   clearBookingTopup(authStore.user?.id)
   const booked =
     state.value === 'converted' ||
@@ -270,14 +287,16 @@ async function finishTopup(
       (practice) => practice.is_booked,
       () => false,
     ))
+  // The person left while it was being read: nobody is moved.
+  if (left) return
   if (booked) {
     bookingMade()
     openPractice()
     return
   }
-  await payer
+  // The balance on screen may be older than the payment.
+  void balanceStore.refresh()
   toppedUpCents.value = topup.amountCents
-  shortOfMoney.value = shortfallCents.value !== null
 }
 
 /** Ask who would pay (FE-437). Not awaited by the screen: the confirm button
@@ -327,7 +346,7 @@ async function companyStillPays(practice: PracticeSummary): Promise<boolean> {
 async function onConfirm(): Promise<void> {
   if (confirming.value || !entry.value) return
   confirming.value = true
-  shortOfMoney.value = false
+  refusedShort.value = false
   try {
     if (quote.value?.company_school_id && !(await companyStillPays(entry.value.practice))) return
     await confirmSpot.mutateAsync({ waitlistId: waitlistId.value })
@@ -335,7 +354,7 @@ async function onConfirm(): Promise<void> {
   } catch (e) {
     if (e instanceof ApiResponseError && e.code === 'insufficient_balance') {
       // The hold is unchanged: no re-read, the button stays for after the top-up.
-      shortOfMoney.value = true
+      refusedShort.value = true
       // The shown balance may be stale; the shortfall is read from it.
       void balanceStore.refresh()
       return
@@ -364,16 +383,6 @@ function openPractice(): void {
   void router.push({ name: 'practice-detail', params: { id: entry.value.practice_id } })
 }
 
-/** The wallet's shortfall for this confirmation (BookingPopup's rule: the
- *  quote's paid_cents minus the balance), or null when it is unknown -- no
- *  quote, or the quote says a package or a company pays. */
-const shortfallCents = computed((): number | null => {
-  const q = quote.value
-  if (!q || q.package_id || q.company_school_id) return null
-  const short = q.paid_cents - balanceStore.balanceCents
-  return short > 0 ? short : null
-})
-
 function goTopup(): void {
   if (!entry.value) return
   const spot = { practiceId: entry.value.practice_id, waitlistId: waitlistId.value }
@@ -387,6 +396,12 @@ function goHome(): void {
 function goBack(): void {
   backOrHome(router, 'user-dashboard')
 }
+
+/** The person has left the screen: an answer arriving late moves nobody (FE-561). */
+let left = false
+onBeforeUnmount(() => {
+  left = true
+})
 
 onMounted(load)
 </script>

@@ -40,6 +40,9 @@ export interface BookingTopup {
   savedAt: number
 }
 
+/** The booking a top-up is for: a session, or a freed spot in it. */
+export type BookingSession = Pick<BookingTopup, 'practiceId' | 'waitlistId'>
+
 /** How long a record lives. */
 export const BOOKING_TOPUP_TTL_MS = 60 * 60 * 1000
 
@@ -112,7 +115,7 @@ export function clearBookingTopup(userId: string | undefined): void {
 
 /** The top-up screen of a session: its address carries the session across a reload. */
 export function bookingTopupTarget(
-  session: { practiceId: string; waitlistId: string | null },
+  session: BookingSession,
   amountCents: number | null,
 ): RouteLocationRaw {
   return {
@@ -126,10 +129,7 @@ export function bookingTopupTarget(
 }
 
 /** Where the booking of a record is confirmed. */
-export function bookingScreenTarget(session: {
-  practiceId: string
-  waitlistId: string | null
-}): RouteLocationRaw {
+export function bookingScreenTarget(session: BookingSession): RouteLocationRaw {
   return session.waitlistId !== null
     ? { name: 'waitlist-confirm', params: { id: session.waitlistId } }
     : { name: 'practice-detail', params: { id: session.practiceId } }

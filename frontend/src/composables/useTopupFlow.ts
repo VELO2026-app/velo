@@ -42,7 +42,8 @@
 //
 // A SCREEN OPENED ANEW (FE-561) takes up the wait of an invoice issued
 // earlier with `resume`: it only reads the status, nothing is issued. An
-// unconfirmed outcome is asked about again with `recheck`.
+// unconfirmed outcome, and a failed attempt of an invoice that is still
+// unpaid, are asked about again with `recheck`.
 //
 // Idempotency (FE-379): one attempt, one key (api/attemptKeys.ts). A press
 // whose answer was lost keeps its key, so the retry is the same invoice; an
@@ -103,7 +104,7 @@ export interface TopupFlow {
   start: (amountCents: number, onIssued?: (invoice: TopupInvoice) => void) => Promise<void>
   /** Wait for the outcome of an invoice issued earlier, without its window (FE-561). */
   resume: (invoiceId: string) => void
-  /** Ask about an unconfirmed outcome again (FE-561). */
+  /** Ask again about an unconfirmed outcome, or a failed attempt of an unpaid invoice (FE-561). */
   recheck: () => void
   /** The window was closed: keep waiting for the outcome without it. */
   windowClosed: () => void
@@ -324,7 +325,9 @@ export function useTopupFlow(): TopupFlow {
   }
 
   function recheck(): void {
-    if (phase.value !== 'unconfirmed') return
+    const unpaid = phase.value === 'failed' && status.value?.status === 'issued'
+    if (phase.value !== 'unconfirmed' && !unpaid) return
+    failureCode.value = null
     beginWaiting()
   }
 

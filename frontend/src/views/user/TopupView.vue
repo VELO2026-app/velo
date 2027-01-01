@@ -101,7 +101,10 @@
         <VButton v-if="canReopen" variant="primary" @click="flow.reopen()">
           {{ t('user.screens.topup.failed.retry') }}
         </VButton>
-        <VButton :variant="canReopen ? 'outline' : 'primary'" @click="flow.reset()">
+        <VButton v-else-if="canAskAgain" variant="primary" @click="flow.recheck()">
+          {{ t('user.screens.topup.unconfirmed.check') }}
+        </VButton>
+        <VButton :variant="canReopen || canAskAgain ? 'outline' : 'primary'" @click="flow.reset()">
           {{ t('user.screens.topup.failed.again') }}
         </VButton>
       </div>
@@ -235,6 +238,7 @@ import { useBalanceStore } from '@/stores/balance'
 import {
   bookingScreenTarget,
   clearBookingTopup,
+  type BookingSession,
   readBookingTopup,
   saveBookingTopup,
   setBookingTopupReturn,
@@ -281,7 +285,8 @@ function queryText(name: string): string | null {
 
 /** The session this top-up is for (FE-561); null for a top-up from anywhere else. */
 const practiceId = queryText('practice_id')
-const booking = practiceId === null ? null : { practiceId, waitlistId: queryText('waitlist_id') }
+const booking: BookingSession | null =
+  practiceId === null ? null : { practiceId, waitlistId: queryText('waitlist_id') }
 
 /** The instance's currency as the options name it (lowercase ISO 4217). */
 const currency = computed(() => optionsQuery.data.value?.currency ?? INSTANCE.currency)
@@ -361,13 +366,21 @@ const selectedLabel = computed(() => {
 })
 
 /**
+ * A failed attempt of an unpaid invoice whose page is not at hand (a screen
+ * opened anew, FE-561): the next step is to ask again, not to pay again.
+ */
+const canAskAgain = computed(
+  () => phase.value === 'failed' && !canReopen.value && status.value?.status === 'issued',
+)
+
+/**
  * What the failure screen says: the text of the velpay code, and for an
  * invoice that may still be paid (an unpaid one, or one that has just
  * expired: a payment can land after it) that a payment on its way is counted.
  */
 const failedText = computed(() => {
   const text = topupRefusalText(failureCode.value)
-  const mayStillLand = canReopen.value || status.value?.status === 'expired'
+  const mayStillLand = status.value?.status === 'issued' || status.value?.status === 'expired'
   return mayStillLand ? `${text} ${t('user.screens.topup.failed.lateHint')}` : text
 })
 
@@ -493,7 +506,7 @@ function leaveTo(target: RouteLocationRaw): void {
 }
 
 /** A screen opened anew for a known invoice waits for its outcome, not for an amount. */
-function resumeBooking(session: NonNullable<typeof booking>): void {
+function resumeBooking(session: BookingSession): void {
   const userId = authStore.user?.id
   const record = readBookingTopup(userId)
   if (record?.practiceId !== session.practiceId || record.waitlistId !== session.waitlistId) return
@@ -519,13 +532,16 @@ watch(phase, (now) => {
   const paid = status.value
   if (now === 'paid' && paid) {
     // Credited: the booking screen owes the confirmation of the same booking.
-    saveBookingTopup(authStore.user?.id, {
-      ...booking,
-      invoiceId: paid.invoice_id,
-      amountCents: paid.amount_cents,
-      credited: true,
-      autoReturn: true,
-    })
+    // A record credited before (a start led back here) keeps its age.
+    if (!readBookingTopup(authStore.user?.id)?.credited) {
+      saveBookingTopup(authStore.user?.id, {
+        ...booking,
+        invoiceId: paid.invoice_id,
+        amountCents: paid.amount_cents,
+        credited: true,
+        autoReturn: true,
+      })
+    }
     leaveTo(bookingScreenTarget(booking))
   } else if (now === 'failed' && paid?.status !== 'issued') {
     // Expired, refused or not found: there is nothing to wait for any more.

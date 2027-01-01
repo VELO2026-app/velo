@@ -1021,18 +1021,77 @@ describe('TopupView', () => {
       window.history.replaceState(null, '')
     })
 
-    it('a resumed invoice with a failed attempt has no window to show again', async () => {
+    it('a resumed invoice with a failed attempt asks again instead of leading to a second payment', async () => {
       read.mockResolvedValue(status({ last_code: 'declined' }))
       remember()
       mount()
       await flush()
-      await vi.advanceTimersByTimeAsync(3000)
+      await vi.advanceTimersByTimeAsync(3000 * 2)
       await flush()
 
       expect(text()).toContain('Платёжная система отклонила оплату')
+      // A payment on its way may still land, and the person is told so.
+      expect(text()).toContain('баланс обновится сам')
       expect(buttonByText('Оплатить ещё раз')).toBeUndefined()
+      expect(buttonByText('Проверить снова')).toBeDefined()
       expect(buttonByText('Выбрать сумму заново')).toBeDefined()
       expect(readBookingTopup('u1')).not.toBeNull()
+
+      read.mockClear().mockResolvedValue(status({ status: 'paid' }))
+      buttonByText('Проверить снова')?.click()
+      await flush()
+
+      expect(read).toHaveBeenCalledWith('inv-1')
+      expect(replace).toHaveBeenCalledWith(toPractice)
+      expect(issue).not.toHaveBeenCalled()
+    })
+
+    it('a credited record read again keeps its age', async () => {
+      remember({ credited: true })
+      const savedAt = readBookingTopup('u1')?.savedAt
+      vi.advanceTimersByTime(59 * 60 * 1000)
+      read.mockResolvedValue(status({ status: 'paid' }))
+      mount()
+      await flush()
+
+      expect(replace).toHaveBeenCalledWith(toPractice)
+      expect(readBookingTopup('u1')?.savedAt).toBe(savedAt)
+    })
+
+    it('a record of a freed spot is not taken up by a top-up without one', async () => {
+      remember({ waitlistId: 'w1' })
+      await mountForm()
+
+      expect(presets().length).toBeGreaterThan(0)
+      expect(read).not.toHaveBeenCalled()
+    })
+
+    it('waiting again turns the return at the start of the app back on', async () => {
+      remember({ autoReturn: false })
+      mount()
+      await flush()
+
+      expect(readBookingTopup('u1')?.autoReturn).toBe(true)
+    })
+
+    it('a booking read that answers after the payment is confirmed moves the person once', async () => {
+      let answer: (practice: never) => void = () => {}
+      vi.mocked(practicesApi.getPractice).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      read.mockResolvedValue(status({ status: 'paid' }))
+      remember()
+      mount()
+      await flush()
+      expect(replace).toHaveBeenCalledTimes(1)
+
+      answer({ is_booked: true } as never)
+      await flush()
+
+      expect(replace).toHaveBeenCalledTimes(1)
+      expect(readBookingTopup('u1')?.credited).toBe(true)
     })
 
     it('a booking read that fails leaves the payment check running', async () => {

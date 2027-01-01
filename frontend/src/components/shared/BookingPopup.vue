@@ -306,7 +306,6 @@ const insufficientBalance = computed(
   () => balancePays.value && !balanceStore.hasEnough(totalCents.value),
 )
 
-/** A request sent now takes the price from the balance (FE-446). */
 /** What was credited, and that the booking is still ahead (FE-561). */
 const toppedUpText = computed(() => {
   if (props.toppedUpCents === null) return ''
@@ -323,6 +322,8 @@ const toppedUpText = computed(() => {
     : t('user.screens.topup.booking.confirm')
   return `${credited} ${next}`
 })
+
+/** A request sent now takes the price from the balance (FE-446). */
 const holdsBalance = computed(() => balancePays.value && !insufficientBalance.value)
 
 // tz-whitelabel §4: an instance with the payments option off (FE-151) has no topup

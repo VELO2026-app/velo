@@ -388,7 +388,7 @@
         {{ t('user.screens.practiceDetail.state.bookingUnavailable') }}
       </p>
       <VButton
-        v-else-if="!booked && !isMaster && !onlooker && !isPastBooking && !practiceStarted"
+        v-else-if="offersBooking"
         variant="primary"
         size="lg"
         block
@@ -1002,20 +1002,24 @@ const bookingClosedByPayments = computed(
   () => !isOptionEnabled('payments') && practice.value?.is_free === false && !booked.value,
 )
 
+/** Nothing but a full house keeps this viewer from booking it themselves: the
+ *  book button, and the confirmation after a top-up (FE-561). */
+const offersBooking = computed(
+  () =>
+    !booked.value &&
+    !bookingClosedByPayments.value &&
+    !isMaster.value &&
+    !onlooker.value &&
+    !isPastBooking.value &&
+    !practiceStarted.value,
+)
+
 /** True while the actions below render a primary button: check-in, feedback, recording or book. */
 const hasPrimaryAction = computed(() => {
   if (booked.value && (inCheckinWindow.value || inFeedbackWindow.value)) return true
   if (recordingUrl.value) return true
   if (requestStage.value) return ['loading', 'settling', 'available'].includes(requestStage.value)
-  return (
-    !booked.value &&
-    !full.value &&
-    !bookingClosedByPayments.value &&
-    !isMaster.value &&
-    !onlooker.value &&
-    !isPastBooking.value &&
-    !practiceStarted.value
-  )
+  return !full.value && offersBooking.value
 })
 
 const full = computed(() => {
@@ -1188,21 +1192,22 @@ const creditedTopup = ref<BookingTopup | null>(null)
 const canStillBook = computed((): boolean => {
   if (oneOnOne.role.value === 'holder') return requestStage.value === 'available'
   const status = practice.value?.status
-  return (
-    (status === 'scheduled' || status === 'live') &&
-    !bookingClosedByPayments.value &&
-    !isMaster.value &&
-    !onlooker.value &&
-    !isPastBooking.value &&
-    !practiceStarted.value
-  )
+  return (status === 'scheduled' || status === 'live') && offersBooking.value
+})
+
+/** A request already with the master (sent from another device, say): the money
+ *  is held for it, and the screen says so itself. */
+const requestSent = computed((): boolean => {
+  const stage = requestStage.value
+  return stage !== null && stage !== 'available' && stage !== 'over'
 })
 
 /** Open the confirmation of the booking, or say why there is none to open. */
 function finishTopup(topup: BookingTopup): void {
   creditedTopup.value = null
   clearBookingTopup(authStore.user?.id)
-  if (booked.value) return // the screen is the booked session already
+  // The screen is the booked session, or the sent request, already.
+  if (booked.value || requestSent.value) return
   if (full.value) {
     soldOutText.value = t('user.screens.topup.booking.kept')
     soldOut.value = true
@@ -1215,14 +1220,20 @@ function finishTopup(topup: BookingTopup): void {
 }
 
 watch(
-  // A one-on-one session first learns whether a request is open already; a
-  // failed read of it decides nothing.
-  () =>
-    practice.value?.id === creditedTopup.value?.practiceId &&
-    requestStage.value !== 'loading' &&
-    requestStage.value !== 'failed'
-      ? creditedTopup.value
-      : null,
+  () => {
+    const topup = creditedTopup.value
+    if (!topup || topup.practiceId !== optionalRouteParam(route, 'id')) return null
+    // Gone or closed to this viewer: there is no card to wait for, and that
+    // is the answer.
+    if (store.selectedGone) return topup
+    // A one-on-one session first learns whether a request is open already; a
+    // failed read of it decides nothing.
+    const ready =
+      practice.value?.id === topup.practiceId &&
+      requestStage.value !== 'loading' &&
+      requestStage.value !== 'failed'
+    return ready ? topup : null
+  },
   (topup) => {
     if (topup) finishTopup(topup)
   },
