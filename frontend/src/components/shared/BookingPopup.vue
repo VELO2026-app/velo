@@ -36,11 +36,16 @@
   booking (a person who came by the one-time link of a one-on-one session). The
   quote, the balance check and the way to the top-up are the booking's.
 
+  FE-561: the way to the top-up carries the session, and back from it the popup
+  opens again with `toppedUpCents`: the money is on the balance, nothing is
+  booked yet.
+
   Props:
     practice   -- PracticeResponse from the detail view
     open       -- controls visibility (v-model pattern via emit)
     request    -- send a request for the session instead of booking it
     companyLimitSpent -- the person's company pays no more: its limit is used up
+    toppedUpCents -- the amount a top-up for this session has just credited
 
   Emits:
     close      -- close the popup
@@ -105,6 +110,11 @@
       <span class="popup__discount-value"> −{{ formattedDiscount }} </span>
     </div>
 
+    <!-- FE-561: back from the top-up; the booking is still to be confirmed -->
+    <p v-if="toppedUpText" class="popup__payer" data-testid="booking-topped-up">
+      {{ toppedUpText }}
+    </p>
+
     <!-- Who pays when it is not the balance (FE-437) -->
     <p v-if="payerNote" class="popup__payer" data-testid="booking-payer">{{ payerNote }}</p>
 
@@ -162,6 +172,7 @@ import { useQueryCache } from '@pinia/colada'
 import { VModal, VButton } from '@/components/ui'
 import { useToast } from '@/composables/useToast'
 import { useBalanceStore } from '@/stores/balance'
+import { bookingTopupTarget } from '@/composables/bookingTopup'
 import { previewPurchase } from '@/api/bookings'
 import { getPractice } from '@/api/practices'
 import { createOneOnOneRequest } from '@/api/oneOnOne'
@@ -187,8 +198,10 @@ const props = withDefaults(
     request?: boolean
     /** The person's company pays no more here: its limit is used up (FE-387). */
     companyLimitSpent?: boolean
+    /** What a top-up for this session has just credited, minor units (FE-561). */
+    toppedUpCents?: number | null
   }>(),
-  { request: false, companyLimitSpent: false },
+  { request: false, companyLimitSpent: false, toppedUpCents: null },
 )
 
 const emit = defineEmits<{
@@ -268,6 +281,17 @@ const selfPaysCompany = computed(
     !companyPays.value &&
     !packagePays.value,
 )
+
+/** What was credited, and that the booking is still ahead (FE-561). */
+const toppedUpText = computed(() => {
+  if (props.toppedUpCents === null) return ''
+  const credited = t('user.screens.topup.paid.text', {
+    amount: formatMoney(props.toppedUpCents, balanceStore.currency),
+    balance: balanceStore.formattedBalance,
+  })
+  const next = props.request ? t('booking.topup.notSent') : t('booking.topup.notBooked')
+  return `${credited} ${next}`
+})
 
 const payerNote = computed(() => {
   if (packagePays.value) return t('user.screens.packages.booking.pays')
@@ -378,14 +402,14 @@ async function onApplyPromo(): Promise<void> {
 }
 
 /** Leave for the top-up screen. FE-379: the shortfall goes along; the screen
- *  puts it in the amount field (inside the limits velpay gives). */
+ *  puts it in the amount field (inside the limits velpay gives). FE-561: so
+ *  does the session, to come back to. */
 function goToTopup(shortfallCents: number): void {
   resetState()
   emit('close')
-  void router.push({
-    name: 'user-topup',
-    ...(shortfallCents > 0 ? { query: { amount_cents: String(shortfallCents) } } : {}),
-  })
+  void router.push(
+    bookingTopupTarget({ practiceId: props.practice.id, waitlistId: null }, shortfallCents),
+  )
 }
 
 /** FE-446: ask the master for the session. A wallet that pays is held now. */

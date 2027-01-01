@@ -896,7 +896,11 @@
         "unconfirmed": {
           "title": "The payment is not confirmed yet",
           "text": "The payment service has not reported the result yet. If you have already paid, the balance updates when the confirmation arrives.",
-          "ok": "Got it"
+          "ok": "Got it",
+          "check": "Check again"
+        },
+        "booking": {
+          "notBooked": "You are not booked yet. If you have already paid, do not pay again — wait for the confirmation."
         },
         "unavailable": {
           "title": "Top-up is not available right now",

@@ -124,6 +124,7 @@ vi.mock('@/stores/balance', () => ({
     },
     refresh: vi.fn(),
     formattedBalance: '100,00 €',
+    currency: 'EUR',
   }),
 }))
 
@@ -285,7 +286,7 @@ describe('BookingPopup · feature gates (tz-whitelabel §4)', () => {
     await flush()
     expect(harness.routerPush).toHaveBeenCalledWith({
       name: 'user-topup',
-      query: { amount_cents: '3200' },
+      query: { practice_id: 'p1', amount_cents: '3200' },
     })
   })
 
@@ -576,7 +577,7 @@ describe('BookingPopup · a request for a one-on-one session (FE-446)', () => {
 
     expect(harness.routerPush).toHaveBeenCalledWith({
       name: 'user-topup',
-      query: { amount_cents: '3200' },
+      query: { practice_id: 'p1', amount_cents: '3200' },
     })
     expect(harness.createRequest).not.toHaveBeenCalled()
   })
@@ -593,7 +594,7 @@ describe('BookingPopup · a request for a one-on-one session (FE-446)', () => {
 
     expect(harness.routerPush).toHaveBeenCalledWith({
       name: 'user-topup',
-      query: { amount_cents: '3200' },
+      query: { practice_id: 'p1', amount_cents: '3200' },
     })
     expect(emitted.close).toHaveBeenCalled()
     expect(emitted.requested).not.toHaveBeenCalled()
@@ -609,7 +610,10 @@ describe('BookingPopup · a request for a one-on-one session (FE-446)', () => {
 
     await press('Отправить запрос')
 
-    expect(harness.routerPush).toHaveBeenCalledWith({ name: 'user-topup' })
+    expect(harness.routerPush).toHaveBeenCalledWith({
+      name: 'user-topup',
+      query: { practice_id: 'p1' },
+    })
   })
 
   it('a short balance on an instance without payments: the refusal is shown, no redirect', async () => {
@@ -907,7 +911,7 @@ describe('BookingPopup · a company pays, or has stopped paying (FE-387)', () =>
 
     expect(harness.routerPush).toHaveBeenCalledWith({
       name: 'user-topup',
-      query: { amount_cents: '4000' },
+      query: { practice_id: 'p1', amount_cents: '4000' },
     })
     expect(harness.purchasePractice).not.toHaveBeenCalled()
   })
@@ -1096,5 +1100,46 @@ describe('BookingPopup · a company pays, or has stopped paying (FE-387)', () =>
     expect(text()).not.toContain(`${DUE}.selfPays`)
     expect(balanceRow()).toBeNull()
     expect(buttonOf('Оплатить').disabled).toBe(false)
+  })
+})
+
+describe('BookingPopup · opened again after a top-up (FE-561)', () => {
+  beforeEach(() => {
+    pinia = createPinia()
+    setActivePinia(pinia)
+    harness.hasEnough = true
+  })
+
+  afterEach(() => {
+    app?.unmount()
+    host?.remove()
+    app = null
+    host = null
+  })
+
+  it.each([
+    ['a booking', false, 'Вы ещё не записаны'],
+    ['a request', true, 'Заявка ещё не отправлена'],
+  ])('%s: says what was credited and what is still ahead', async (_what, request, next) => {
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    app = createApp({
+      render: () =>
+        h(BookingPopup, {
+          practice: practice({ is_free: false, price_cents: 5000 }),
+          open: true,
+          request,
+          toppedUpCents: 3200,
+        }),
+    }).use(createTestI18n())
+    if (pinia === null) throw new Error('pinia is not set up')
+    app.use(pinia)
+    app.mount(host)
+    await flush()
+
+    const notice = document.querySelector('[data-testid="booking-topped-up"]')?.textContent ?? ''
+    expect(notice).toContain('32,00')
+    expect(notice).toContain('100,00')
+    expect(notice).toContain(next)
   })
 })

@@ -38,6 +38,10 @@
   Times (the practice, the deadline) are in the viewer's profile timezone
   (useViewerTimezone), as the spot-freed push writes them (FE-471).
 
+  FE-561: the way to the top-up carries the spot. Back from it the screen says
+  what was credited and that the spot is still to be confirmed (a booked spot:
+  straight to the practice); a wallet still short is said at once.
+
   FE-437: confirming charges a paid practice, so with payments on the screen
   says who pays before the press -- a package of sessions, the person's company
   or their balance (the quote of POST preview-purchase, the same decision the
@@ -86,6 +90,9 @@
           {{ t('user.screens.waitlistConfirm.leadLine') }}
           <b>{{ formatFeedDateTime(entry.expires_at!, viewerTz) }}</b>.
         </p>
+        <p v-if="toppedUpText" class="waitlist-confirm__lead" data-testid="waitlist-topped-up">
+          {{ toppedUpText }}
+        </p>
         <p v-if="payerNote" class="waitlist-confirm__lead" data-testid="waitlist-payer">
           {{ payerNote }}
         </p>
@@ -111,6 +118,9 @@
 
       <div v-else class="waitlist-confirm__body">
         <p class="waitlist-confirm__lead" data-state>{{ STATE_TEXT[state] }}</p>
+        <p v-if="toppedUpText" class="waitlist-confirm__lead" data-testid="waitlist-topped-up">
+          {{ toppedUpText }}
+        </p>
         <VButton block variant="secondary" @click="openPractice">{{
           t('user.screens.waitlistConfirm.openPractice')
         }}</VButton>
@@ -144,7 +154,14 @@ import { VHeader } from '@/components/layout'
 import { extractApiError } from '@/composables/useApiError'
 import { useToast } from '@/composables/useToast'
 import { useViewerTimezone } from '@/composables/useViewerTimezone'
+import { useAuthStore } from '@/stores/auth'
 import { useBalanceStore } from '@/stores/balance'
+import {
+  bookingTopupTarget,
+  clearBookingTopup,
+  readBookingTopup,
+  type BookingTopup,
+} from '@/composables/bookingTopup'
 import { formatFeedDateTime, formatMoney } from '@/utils/format'
 
 type State = 'open' | 'expired' | 'converted' | 'waiting' | 'gone'
@@ -165,6 +182,7 @@ const bookingMade = useBookingMade()
 const waitlistId = computed(() => routeParam(route, 'id'))
 const viewerTz = useViewerTimezone()
 const balanceStore = useBalanceStore()
+const authStore = useAuthStore()
 /** The top-up screen exists only with the payments option on (FE-151). */
 const topupAvailable = isOptionEnabled('payments')
 
@@ -177,6 +195,16 @@ const confirming = ref(false)
 const payerNote = ref('')
 /** The last quote (FE-437); null while unknown. Its paid_cents gives the shortfall. */
 const quote = ref<PreviewPurchaseResponse | null>(null)
+/** What a top-up for this spot has just credited (FE-561). */
+const toppedUpCents = ref<number | null>(null)
+const toppedUpText = computed(() => {
+  if (toppedUpCents.value === null) return ''
+  const credited = t('user.screens.topup.paid.text', {
+    amount: formatMoney(toppedUpCents.value, balanceStore.currency),
+    balance: balanceStore.formattedBalance,
+  })
+  return state.value === 'open' ? `${credited} ${t('booking.topup.notBooked')}` : credited
+})
 /** The last confirm was refused with `insufficient_balance`; cleared by the next press. */
 const shortOfMoney = ref(false)
 
@@ -208,7 +236,12 @@ async function load(): Promise<void> {
     const id = waitlistId.value
     const page = await getMyWaitlist({ limit: 100 })
     entry.value = page.items.find((item) => item.id === id) ?? null
-    if (entry.value && state.value === 'open') void readPayer(entry.value.practice)
+    const payer =
+      entry.value && state.value === 'open' ? readPayer(entry.value.practice) : undefined
+    const topup = readBookingTopup(authStore.user?.id)
+    if (entry.value && topup?.credited && topup.waitlistId === id) {
+      void finishTopup(topup, entry.value.practice_id, payer)
+    }
   } catch (e) {
     entry.value = null
     loadFailed.value = true
@@ -216,6 +249,30 @@ async function load(): Promise<void> {
   } finally {
     loading.value = false
   }
+}
+
+/** FE-561: back from a top-up made for this spot. Booked already -- the
+ *  practice; otherwise say what was credited and, at once, if it is still short. */
+async function finishTopup(
+  topup: BookingTopup,
+  practiceId: string,
+  payer: Promise<void> | undefined,
+): Promise<void> {
+  clearBookingTopup(authStore.user?.id)
+  const booked =
+    state.value === 'converted' ||
+    (await getPractice(practiceId).then(
+      (practice) => practice.is_booked,
+      () => false,
+    ))
+  if (booked) {
+    bookingMade()
+    openPractice()
+    return
+  }
+  await payer
+  toppedUpCents.value = topup.amountCents
+  shortOfMoney.value = shortfallCents.value !== null
 }
 
 /** Ask who would pay (FE-437). Not awaited by the screen: the confirm button
@@ -313,12 +370,9 @@ const shortfallCents = computed((): number | null => {
 })
 
 function goTopup(): void {
-  const short = shortfallCents.value
-  void router.push(
-    short === null
-      ? { name: 'user-topup' }
-      : { name: 'user-topup', query: { amount_cents: String(short) } },
-  )
+  if (!entry.value) return
+  const spot = { practiceId: entry.value.practice_id, waitlistId: waitlistId.value }
+  void router.push(bookingTopupTarget(spot, shortfallCents.value))
 }
 
 function goHome(): void {

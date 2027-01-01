@@ -40,6 +40,10 @@
 // the person's hands, and velpay works whatever our backend does. The budget
 // of failed reads applies after the window is closed.
 //
+// A SCREEN OPENED ANEW (FE-561) takes up the wait of an invoice issued
+// earlier with `resume`: it only reads the status, nothing is issued. An
+// unconfirmed outcome is asked about again with `recheck`.
+//
 // Idempotency (FE-379): one attempt, one key (api/attemptKeys.ts). A press
 // whose answer was lost keeps its key, so the retry is the same invoice; an
 // invoice that was issued (or a press the backend refused) ends the attempt,
@@ -82,7 +86,7 @@ const MAX_POLL_FAILURES = 5
 export interface TopupFlow {
   /** Where the top-up stands. */
   phase: Ref<TopupPhase>
-  /** The issued invoice; null in `form`. */
+  /** The invoice issued by this screen; null in `form` and after `resume`. */
   invoice: Ref<TopupInvoice | null>
   /** The last status the backend gave; null until the first read. */
   status: Ref<TopupInvoiceStatus | null>
@@ -92,8 +96,15 @@ export interface TopupFlow {
   starting: Ref<boolean>
   /** The failed invoice can still be paid: its window may be shown again. */
   canReopen: ComputedRef<boolean>
-  /** Issue an invoice for the amount and open the window. Rejects with the backend's refusal. */
-  start: (amountCents: number) => Promise<void>
+  /**
+   * Issue an invoice for the amount and open the window. Rejects with the
+   * backend's refusal. `onIssued` runs before the outcome is asked about.
+   */
+  start: (amountCents: number, onIssued?: (invoice: TopupInvoice) => void) => Promise<void>
+  /** Wait for the outcome of an invoice issued earlier, without its window (FE-561). */
+  resume: (invoiceId: string) => void
+  /** Ask about an unconfirmed outcome again (FE-561). */
+  recheck: () => void
   /** The window was closed: keep waiting for the outcome without it. */
   windowClosed: () => void
   /** Show the window of the same, still unpaid invoice again. */
@@ -119,13 +130,18 @@ export function useTopupFlow(): TopupFlow {
   let timer: ReturnType<typeof setTimeout> | null = null
   /** Bumped by every restart and stop: a read that finishes under an older number is dropped. */
   let generation = 0
+  /** The invoice the status reads ask about; null in `form`. */
+  let pendingId: string | null = null
   let disposed = false
   let readFailures = 0
   let waitingPolls = 0
   let latePolls = 0
   let failureReads = 0
 
-  const canReopen = computed(() => phase.value === 'failed' && status.value?.status === 'issued')
+  // A resumed invoice has no page address here: its window cannot be shown.
+  const canReopen = computed(
+    () => phase.value === 'failed' && status.value?.status === 'issued' && invoice.value !== null,
+  )
 
   function stopPolling(): void {
     generation += 1
@@ -195,10 +211,10 @@ export function useTopupFlow(): TopupFlow {
   }
 
   async function poll(gen: number): Promise<void> {
-    const current = invoice.value
-    if (current === null || gen !== generation || disposed) return
+    const id = pendingId
+    if (id === null || gen !== generation || disposed) return
     try {
-      const next = await getTopupInvoice(current.invoice_id)
+      const next = await getTopupInvoice(id)
       if (gen !== generation || disposed) return
       readFailures = 0
       status.value = next
@@ -265,7 +281,10 @@ export function useTopupFlow(): TopupFlow {
     void poll(generation)
   }
 
-  async function start(amountCents: number): Promise<void> {
+  async function start(
+    amountCents: number,
+    onIssued?: (invoice: TopupInvoice) => void,
+  ): Promise<void> {
     if (starting.value || phase.value !== 'form') return
     starting.value = true
     try {
@@ -276,8 +295,10 @@ export function useTopupFlow(): TopupFlow {
       // (it expires on its own); the person sees the plain failure.
       if (pageOrigin(issued.url) === null) throw new Error('The payment page address is not https')
       invoice.value = issued
+      pendingId = issued.invoice_id
       status.value = null
       failureCode.value = null
+      onIssued?.(issued)
       // The same key gives the same invoice in whatever state it is in now (a
       // retry after a lost answer): only an unpaid one has a page to show.
       // Any other state is asked at the backend, which decides the outcome.
@@ -296,6 +317,17 @@ export function useTopupFlow(): TopupFlow {
     beginWaiting()
   }
 
+  function resume(invoiceId: string): void {
+    if (starting.value || phase.value !== 'form') return
+    pendingId = invoiceId
+    beginWaiting()
+  }
+
+  function recheck(): void {
+    if (phase.value !== 'unconfirmed') return
+    beginWaiting()
+  }
+
   function reopen(): void {
     if (!canReopen.value) return
     failureCode.value = null
@@ -304,6 +336,7 @@ export function useTopupFlow(): TopupFlow {
 
   function reset(): void {
     stopPolling()
+    pendingId = null
     invoice.value = null
     status.value = null
     failureCode.value = null
@@ -323,6 +356,8 @@ export function useTopupFlow(): TopupFlow {
     starting,
     canReopen,
     start,
+    resume,
+    recheck,
     windowClosed,
     reopen,
     reset,

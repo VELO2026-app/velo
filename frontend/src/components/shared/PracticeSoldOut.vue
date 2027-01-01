@@ -15,6 +15,9 @@
   The SORRY illustration is the exact Figma vector (11 Check-in Success.svg):
   circle = --velo-glass-teal-30, hands and letters = --velo-teal-400.
 
+  Props:
+    text -- said instead of the default text (FE-561: where a top-up's money is)
+
   Emits:
     find-other -- the find-other CTA (i18n:shared.soldOut.findOther; the
                   parent navigates to the Calendar)
@@ -23,7 +26,7 @@
 -->
 
 <template>
-  <ResultScreen :title="t('shared.soldOut.title')" :text="t('shared.soldOut.text')">
+  <ResultScreen :title="t('shared.soldOut.title')" :text="text || t('shared.soldOut.text')">
     <template #icon>
       <svg
         class="sold-out__art"
@@ -75,6 +78,11 @@ import ResultScreen from '@/components/shared/ResultScreen.vue'
 // tz-i18n 2.2b: sold-out copy via shared.soldOut.*; the close text link
 // (i18n:ui.close)
 // reuses ui.close.
+
+defineProps<{
+  /** Said instead of the default text. */
+  text?: string
+}>()
 
 defineEmits<{
   'find-other': []

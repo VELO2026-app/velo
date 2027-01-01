@@ -50,6 +50,7 @@ import { useUiStore } from '@/stores/ui'
 import { waitUntilReady, pendingStartParam, takeLoginDestination } from '@/composables/useAuth'
 import type { ReadyResult } from '@/composables/useAuth'
 import { parseStartParam, resolveOpenLink } from '@/router/deepLinks'
+import { bookingTopupReturn } from '@/composables/bookingTopup'
 import { optionalRouteParam } from '@/router/routeParam'
 import { refreshRoleIfStale } from '@/composables/useRoleFreshness'
 import type { UserRole } from '@/api/types'
@@ -194,6 +195,11 @@ export const roleRedirect: NavigationGuardWithThis<undefined> = async () => {
     const target = parseStartParam(startParam, auth.role)
     if (target) return target
   }
+
+  // FE-561: the app was started anew while a booking's top-up was not settled
+  // (the person paid outside and the Mini App was gone): back to its outcome.
+  const topup = bookingTopupReturn(auth.user?.id)
+  if (topup) return topup
 
   // Bug 1 fix: R2 (batch R, cb6d8bf) added the masterPendingGuard branch that
   // ALLOWS a rejected applicant onto /master/pending, but nothing routed them
