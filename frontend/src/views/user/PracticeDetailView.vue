@@ -1236,7 +1236,7 @@ onMounted(() => {
   const id = routeParam(route, 'id')
   const opened = store.openPractice(id)
   const topup = readBookingTopup(authStore.user?.id)
-  if (topup?.credited && topup.practiceId === id && topup.waitlistId === null) {
+  if (topup?.credited && topup.waitlistId === null) {
     // After the fresh read: a cached card may not know the session has filled.
     void opened.then(() => {
       creditedTopup.value = topup

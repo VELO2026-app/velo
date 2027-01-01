@@ -50,7 +50,7 @@ import type {
 } from '@/api/types'
 import { ApiResponseError } from '@/api/client'
 import { applyInstanceConfig } from '@/platform/instance'
-import { readBookingTopup, saveBookingTopup } from '@/composables/bookingTopup'
+import { readBookingTopup, saveBookingTopup, type BookingTopup } from '@/composables/bookingTopup'
 
 const push = vi.fn()
 const back = vi.fn()
@@ -2486,7 +2486,7 @@ it.each([
 describe('PracticeDetailView · back from a top-up made for this session (FE-561)', () => {
   const paid = { is_free: false, price_cents: 2500 }
 
-  function credited(practiceId = 'p1'): void {
+  function credited(practiceId = 'p1', overrides: Partial<BookingTopup> = {}): void {
     saveBookingTopup('user_1', {
       practiceId,
       waitlistId: null,
@@ -2494,6 +2494,7 @@ describe('PracticeDetailView · back from a top-up made for this session (FE-561
       amountCents: 2500,
       credited: true,
       autoReturn: true,
+      ...overrides,
     })
   }
 
@@ -2581,6 +2582,18 @@ describe('PracticeDetailView · back from a top-up made for this session (FE-561
     for (let i = 0; i < 10; i++) await nextTick()
 
     expect(toastInfo).not.toHaveBeenCalled()
+    expect(readBookingTopup('user_1')).not.toBeNull()
+  })
+
+  it.each([
+    ['not credited yet', { credited: false }],
+    ['made for a freed spot', { waitlistId: 'w1' }],
+  ])('a top-up %s opens nothing here', async (_what, overrides) => {
+    practicesState.selected = practice(paid)
+    credited('p1', overrides)
+    await open()
+
+    expect(popup()).toBeNull()
     expect(readBookingTopup('user_1')).not.toBeNull()
   })
 
