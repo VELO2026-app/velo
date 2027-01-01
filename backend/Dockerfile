@@ -194,6 +194,9 @@ COPY frontend/src/platform/skin.ts /frontend/src/platform/
 # (tests/test_cors_frontend_headers.py). Code of the frontend, no value; its
 # own tests are left out by Dockerfile.dockerignore.
 COPY frontend/src/api/ /frontend/src/api/
+# BE-456: the decimals of the currencies in the frontend's reports, against the
+# backend's table of ISO 4217 (tests/test_be456_currency.py). Code, no value.
+COPY frontend/src/components/console/finance/reportFormat.ts /frontend/src/components/console/finance/
 # The comms product profile, which the suite checks every notification
 # against (tests/notification_guard.py). /comms-profile is where the tests'
 # Path(__file__).resolve().parents[2] / "comms-profile" lands from

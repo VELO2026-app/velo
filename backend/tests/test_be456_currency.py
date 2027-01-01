@@ -70,10 +70,12 @@ from tests.test_be312_topup_invoice import ISO4217_MONEY
 
 BAND_MIN, BAND_MAX = 84560, 84679
 
+# The repository's root; / in the test image, where the backend is /app and only
+# the files backend/Dockerfile copies (stage test) are beside it.
 _ROOT = Path(__file__).resolve().parents[2]
 _REVISION = (
-    _ROOT / "backend/migrations/versions"
-    "/2026_12_30_be456a1b2c3d_held_reason_not_instance.py"
+    Path(__file__).resolve().parents[1]
+    / "migrations/versions/2026_12_30_be456a1b2c3d_held_reason_not_instance.py"
 )
 TOPUP_URL = "/api/v1/payments/topup"
 
