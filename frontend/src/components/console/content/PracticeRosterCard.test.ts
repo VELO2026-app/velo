@@ -230,6 +230,10 @@ function asking(): boolean {
 }
 
 beforeEach(() => {
+  // The roster below is dated 2026, and a date carries its year only when it
+  // is not the current one.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-11-10T12:00:00Z'))
   width.narrow = false
   options.payments = true
   vi.mocked(adminApi.correctBookingOutcome).mockReset().mockResolvedValue(ANSWER)
@@ -238,6 +242,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   wrapper?.unmount()
   host?.remove()
   wrapper = null
