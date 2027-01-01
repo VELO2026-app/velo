@@ -46,12 +46,6 @@
     "title": "Practice time"
   },
   "booking": {
-    "topup": {
-      "notBooked": "You are not booked yet — confirm your booking.",
-      "notSent": "Your request is not sent yet — send it.",
-      "kept": "The money is on your balance and stays there.",
-      "closed": "Booking is no longer possible. The money stays on your balance."
-    },
     "title": "Booking",
     "labels": {
       "practice": "Practice",

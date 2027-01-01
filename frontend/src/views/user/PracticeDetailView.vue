@@ -1204,13 +1204,13 @@ function finishTopup(topup: BookingTopup): void {
   clearBookingTopup(authStore.user?.id)
   if (booked.value) return // the screen is the booked session already
   if (full.value) {
-    soldOutText.value = t('booking.topup.kept')
+    soldOutText.value = t('user.screens.topup.booking.kept')
     soldOut.value = true
   } else if (canStillBook.value) {
     toppedUpCents.value = topup.amountCents
     showBookingPopup.value = true
   } else {
-    toast.info(t('booking.topup.closed'))
+    toast.info(t('user.screens.topup.booking.closed'))
   }
 }
 

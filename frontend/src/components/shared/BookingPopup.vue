@@ -289,7 +289,9 @@ const toppedUpText = computed(() => {
     amount: formatMoney(props.toppedUpCents, balanceStore.currency),
     balance: balanceStore.formattedBalance,
   })
-  const next = props.request ? t('booking.topup.notSent') : t('booking.topup.notBooked')
+  const next = props.request
+    ? t('user.screens.topup.booking.notSent')
+    : t('user.screens.topup.booking.confirm')
   return `${credited} ${next}`
 })
 

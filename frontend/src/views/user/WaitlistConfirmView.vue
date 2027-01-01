@@ -203,7 +203,9 @@ const toppedUpText = computed(() => {
     amount: formatMoney(toppedUpCents.value, balanceStore.currency),
     balance: balanceStore.formattedBalance,
   })
-  return state.value === 'open' ? `${credited} ${t('booking.topup.notBooked')}` : credited
+  return state.value === 'open'
+    ? `${credited} ${t('user.screens.topup.booking.confirm')}`
+    : credited
 })
 /** The last confirm was refused with `insufficient_balance`; cleared by the next press. */
 const shortOfMoney = ref(false)
