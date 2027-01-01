@@ -388,7 +388,7 @@
         {{ t('user.screens.practiceDetail.state.bookingUnavailable') }}
       </p>
       <VButton
-        v-else-if="!booked && !isMaster && !onlooker && !isPastBooking && !practiceStarted"
+        v-else-if="offersBooking"
         variant="primary"
         size="lg"
         block
@@ -431,7 +431,8 @@
       :open="showBookingPopup"
       :request="oneOnOne.role.value === 'holder'"
       :company-limit-spent="companyDue === 'spent'"
-      @close="showBookingPopup = false"
+      :topped-up-cents="toppedUpCents"
+      @close="onBookingClose"
       @purchased="onPurchased"
       @sold-out="onSoldOut"
       @requested="onRequested"
@@ -455,7 +456,12 @@
     <!-- Full-screen sold-out state (i18n:shared.soldOut.title; the race:
          the spots filled up while the user was reading/booking). Overlays
          the frame, like .form-shell-success. -->
-    <PracticeSoldOut v-if="soldOut" @find-other="onFindOther" @close="soldOut = false" />
+    <PracticeSoldOut
+      v-if="soldOut"
+      :text="soldOutText"
+      @find-other="onFindOther"
+      @close="soldOut = false"
+    />
   </div>
 </template>
 
@@ -493,6 +499,7 @@ import LoadErrorState from '@/components/shared/LoadErrorState.vue'
 import PracticeRequestActions from '@/components/shared/PracticeRequestActions.vue'
 import { usePracticeRequest, type RequestStage } from '@/composables/queries/oneOnOne'
 import PracticeSoldOut from '@/components/shared/PracticeSoldOut.vue'
+import { clearBookingTopup, readBookingTopup, type BookingTopup } from '@/composables/bookingTopup'
 import PracticeHeroCard from '@/components/shared/PracticeHeroCard.vue'
 import MasterCard from '@/components/shared/MasterCard.vue'
 import WriteToMasterButton from '@/components/shared/WriteToMasterButton.vue'
@@ -556,6 +563,10 @@ const showBookingPopup = ref(false)
 // The fullscreen sold-out state (i18n:shared.soldOut.title) for the
 // practice_full race during booking.
 const soldOut = ref(false)
+/** FE-561: a top-up for this session has just been credited; the popup says so. */
+const toppedUpCents = ref<number | null>(null)
+/** After a top-up the sold-out state says where the money is instead. */
+const soldOutText = ref('')
 const authStore = useAuthStore()
 const toast = useToast()
 
@@ -991,20 +1002,24 @@ const bookingClosedByPayments = computed(
   () => !isOptionEnabled('payments') && practice.value?.is_free === false && !booked.value,
 )
 
+/** Nothing but a full house keeps this viewer from booking it themselves: the
+ *  book button, and the confirmation after a top-up (FE-561). */
+const offersBooking = computed(
+  () =>
+    !booked.value &&
+    !bookingClosedByPayments.value &&
+    !isMaster.value &&
+    !onlooker.value &&
+    !isPastBooking.value &&
+    !practiceStarted.value,
+)
+
 /** True while the actions below render a primary button: check-in, feedback, recording or book. */
 const hasPrimaryAction = computed(() => {
   if (booked.value && (inCheckinWindow.value || inFeedbackWindow.value)) return true
   if (recordingUrl.value) return true
   if (requestStage.value) return ['loading', 'settling', 'available'].includes(requestStage.value)
-  return (
-    !booked.value &&
-    !full.value &&
-    !bookingClosedByPayments.value &&
-    !isMaster.value &&
-    !onlooker.value &&
-    !isPastBooking.value &&
-    !practiceStarted.value
-  )
+  return !full.value && offersBooking.value
 })
 
 const full = computed(() => {
@@ -1064,8 +1079,13 @@ function onBook(): void {
   showBookingPopup.value = true
 }
 
-function onPurchased(): void {
+function onBookingClose(): void {
   showBookingPopup.value = false
+  toppedUpCents.value = null
+}
+
+function onPurchased(): void {
+  onBookingClose()
   justPurchased.value = true
   const id = routeParam(route, 'id')
   // No fetchPractice here: BookingConfirmedView loads the practice itself,
@@ -1078,7 +1098,7 @@ function onPurchased(): void {
 }
 
 function onRequested(request: OneOnOneRequestResponse): void {
-  showBookingPopup.value = false
+  onBookingClose()
   oneOnOne.sent(request)
 }
 
@@ -1097,6 +1117,7 @@ function onRequestStale(): void {
  */
 function onSoldOut(): void {
   soldOut.value = true
+  soldOutText.value = ''
   void store.fetchPractice(routeParam(route, 'id'))
   void myBookings.refetch()
 }
@@ -1161,12 +1182,77 @@ async function onConfirmCancel(): Promise<void> {
 }
 
 // =========================================================================
+// FE-561: back from a top-up made for this session
+// =========================================================================
+
+/** The credited top-up that waits for the screen to know where the booking stands. */
+const creditedTopup = ref<BookingTopup | null>(null)
+
+/** Whether a booking (or a request) can still be made: the CTA's own rules. */
+const canStillBook = computed((): boolean => {
+  if (oneOnOne.role.value === 'holder') return requestStage.value === 'available'
+  const status = practice.value?.status
+  return (status === 'scheduled' || status === 'live') && offersBooking.value
+})
+
+/** A request already with the master (sent from another device, say): the money
+ *  is held for it, and the screen says so itself. */
+const requestSent = computed((): boolean => {
+  const stage = requestStage.value
+  return stage !== null && stage !== 'available' && stage !== 'over'
+})
+
+/** Open the confirmation of the booking, or say why there is none to open. */
+function finishTopup(topup: BookingTopup): void {
+  creditedTopup.value = null
+  clearBookingTopup(authStore.user?.id)
+  // The screen is the booked session, or the sent request, already.
+  if (booked.value || requestSent.value) return
+  if (full.value) {
+    soldOutText.value = t('user.screens.topup.booking.kept')
+    soldOut.value = true
+  } else if (canStillBook.value) {
+    toppedUpCents.value = topup.amountCents
+    showBookingPopup.value = true
+  } else {
+    toast.info(t('user.screens.topup.booking.closed'))
+  }
+}
+
+watch(
+  () => {
+    const topup = creditedTopup.value
+    if (!topup || topup.practiceId !== optionalRouteParam(route, 'id')) return null
+    // Gone or closed to this viewer: there is no card to wait for, and that
+    // is the answer.
+    if (store.selectedGone) return topup
+    // A one-on-one session first learns whether a request is open already; a
+    // failed read of it decides nothing.
+    const ready =
+      practice.value?.id === topup.practiceId &&
+      requestStage.value !== 'loading' &&
+      requestStage.value !== 'failed'
+    return ready ? topup : null
+  },
+  (topup) => {
+    if (topup) finishTopup(topup)
+  },
+)
+
+// =========================================================================
 // Lifecycle
 // =========================================================================
 
 onMounted(() => {
   const id = routeParam(route, 'id')
-  void store.openPractice(id)
+  const opened = store.openPractice(id)
+  const topup = readBookingTopup(authStore.user?.id)
+  if (topup?.credited && topup.waitlistId === null) {
+    // After the fresh read: a cached card may not know the session has filled.
+    void opened.then(() => {
+      creditedTopup.value = topup
+    })
+  }
   // B30: always refetch on open, not only when stale -- the list may already
   // be cached from a screen visited earlier in the session, taken BEFORE the
   // attendance verdict, and the status row would keep reading completed

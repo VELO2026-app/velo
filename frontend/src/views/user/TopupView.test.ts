@@ -23,12 +23,16 @@ import { PiniaColada } from '@pinia/colada'
 import { coladaOptions } from '@/composables/queries/setup'
 import TopupView from '@/views/user/TopupView.vue'
 import * as paymentsApi from '@/api/payments'
+import * as practicesApi from '@/api/practices'
+import { readBookingTopup, saveBookingTopup, type BookingTopup } from '@/composables/bookingTopup'
 import { ApiResponseError } from '@/api/client'
 import { formatMoney } from '@/utils/format'
 import type { TopupInvoice, TopupInvoiceStatus, TopupOptions } from '@/api/payments'
+import type { PracticeResponse } from '@/api/types'
 
 // importOriginal keeps the types and nothing else real: every call is a seam.
 vi.mock('@/api/payments')
+vi.mock('@/api/practices')
 
 const toastError = vi.fn()
 vi.mock('@/composables/useToast', () => ({
@@ -41,7 +45,14 @@ const back = vi.fn()
 const replace = vi.fn()
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: routeQuery }),
-  useRouter: () => ({ push, back, replace }),
+  useRouter: () => ({
+    push,
+    back,
+    replace,
+    resolve: (to: { name: string; params: { id: string } }) => ({
+      fullPath: `/${to.name}/${to.params.id}`,
+    }),
+  }),
 }))
 
 // The payment window: open or not, and which address; a button stands for velpay.close.
@@ -70,7 +81,7 @@ vi.mock('@/components/shared/VelpayWindow.vue', async () => {
 })
 
 // Dependency store, not under test -- mutable module-scope state behind getters.
-const authState: { user: { balance_cents: number } | null } = { user: null }
+const authState: { user: { id?: string; balance_cents: number } | null } = { user: null }
 const fetchMe = vi.fn()
 vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({
@@ -118,6 +129,7 @@ function status(overrides: Partial<TopupInvoiceStatus> = {}): TopupInvoiceStatus
 const getOptions = vi.mocked(paymentsApi.getTopupOptions)
 const issue = vi.mocked(paymentsApi.createTopup)
 const read = vi.mocked(paymentsApi.getTopupInvoice)
+const getPractice = vi.mocked(practicesApi.getPractice)
 
 let app: App | null = null
 let host: HTMLElement | null = null
@@ -201,6 +213,8 @@ beforeEach(() => {
   back.mockReset()
   replace.mockReset()
   for (const key of Object.keys(routeQuery)) delete routeQuery[key]
+  localStorage.clear()
+  getPractice.mockReset().mockResolvedValue({ is_booked: false } as PracticeResponse)
 })
 
 afterEach(() => {
@@ -885,6 +899,269 @@ describe('TopupView', () => {
       await flush()
 
       expect(presets().length).toBeGreaterThan(0)
+    })
+  })
+
+  describe('a top-up made for a booking (FE-561)', () => {
+    const session = { practiceId: 'p1', waitlistId: null }
+    const toPractice = { name: 'practice-detail', params: { id: 'p1' } }
+
+    function remember(overrides: Partial<BookingTopup> = {}): void {
+      saveBookingTopup('u1', {
+        ...session,
+        invoiceId: 'inv-1',
+        amountCents: 1000,
+        credited: false,
+        autoReturn: true,
+        ...overrides,
+      })
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      authState.user = { id: 'u1', balance_cents: 0 }
+      routeQuery['practice_id'] = 'p1'
+    })
+
+    it('remembers the session and the invoice when the window opens', async () => {
+      await mountForm()
+      await pressTopup()
+
+      expect(readBookingTopup('u1')).toMatchObject({
+        ...session,
+        invoiceId: 'inv-1',
+        amountCents: 1000,
+        credited: false,
+        autoReturn: true,
+      })
+    })
+
+    it('takes the person to the confirmation of the same booking once credited', async () => {
+      read.mockResolvedValue(status({ status: 'paid' }))
+      await mountForm()
+      await pressTopup()
+      await vi.advanceTimersByTimeAsync(2000)
+      await flush()
+
+      expect(replace).toHaveBeenCalledWith(toPractice)
+      expect(readBookingTopup('u1')?.credited).toBe(true)
+    })
+
+    it('takes a freed spot back to its confirmation screen', async () => {
+      routeQuery['waitlist_id'] = 'w1'
+      read.mockResolvedValue(status({ status: 'paid' }))
+      await mountForm()
+      await pressTopup()
+      await vi.advanceTimersByTimeAsync(2000)
+      await flush()
+
+      expect(replace).toHaveBeenCalledWith({ name: 'waitlist-confirm', params: { id: 'w1' } })
+    })
+
+    it('opened anew, waits for the known invoice instead of asking for an amount', async () => {
+      remember()
+      mount()
+      await flush()
+
+      expect(text()).toContain('Проверяем оплату')
+      expect(text()).toContain('Вы ещё не записаны')
+      expect(presets()).toHaveLength(0)
+      expect(read).toHaveBeenCalledWith('inv-1')
+      expect(issue).not.toHaveBeenCalled()
+
+      read.mockResolvedValue(status({ status: 'paid' }))
+      await vi.advanceTimersByTimeAsync(3000)
+      await flush()
+
+      expect(replace).toHaveBeenCalledWith(toPractice)
+      expect(issue).not.toHaveBeenCalled()
+    })
+
+    it('an unconfirmed payment can be asked about again, with no second invoice', async () => {
+      remember()
+      mount()
+      await flush()
+      await vi.advanceTimersByTimeAsync(3000 * 40)
+      await flush()
+      expect(text()).toContain('Оплата пока не подтверждена')
+      expect(text()).toContain('Вы ещё не записаны — не платите повторно.')
+
+      read.mockClear().mockResolvedValue(status({ status: 'paid' }))
+      buttonByText('Проверить снова')?.click()
+      await flush()
+
+      expect(read).toHaveBeenCalledWith('inv-1')
+      expect(replace).toHaveBeenCalledWith(toPractice)
+      expect(issue).not.toHaveBeenCalled()
+    })
+
+    it('a session booked already is shown, and the top-up is forgotten', async () => {
+      getPractice.mockResolvedValue({ is_booked: true } as PracticeResponse)
+      remember()
+      mount()
+      await flush()
+
+      expect(replace).toHaveBeenCalledWith(toPractice)
+      expect(readBookingTopup('u1')).toBeNull()
+    })
+
+    it('goes "back" when the booking screen is the entry behind, and the return stays on', async () => {
+      window.history.replaceState({ back: '/practice-detail/p1' }, '')
+      read.mockResolvedValue(status({ status: 'paid' }))
+      await mountForm()
+      await pressTopup()
+      await vi.advanceTimersByTimeAsync(2000)
+      await flush()
+      app?.unmount()
+      app = null
+
+      expect(back).toHaveBeenCalledTimes(1)
+      expect(replace).not.toHaveBeenCalled()
+      expect(readBookingTopup('u1')).toMatchObject({ credited: true, autoReturn: true })
+      window.history.replaceState(null, '')
+    })
+
+    it('a resumed invoice with a failed attempt asks again instead of leading to a second payment', async () => {
+      read.mockResolvedValue(status({ last_code: 'declined' }))
+      remember()
+      mount()
+      await flush()
+      await vi.advanceTimersByTimeAsync(3000 * 2)
+      await flush()
+
+      expect(text()).toContain('Платёжная система отклонила оплату')
+      // A payment on its way may still land, and the person is told so.
+      expect(text()).toContain('баланс обновится сам')
+      expect(buttonByText('Оплатить ещё раз')).toBeUndefined()
+      expect(buttonByText('Проверить снова')).toBeDefined()
+      expect(buttonByText('Выбрать сумму заново')).toBeDefined()
+      expect(readBookingTopup('u1')).not.toBeNull()
+
+      read.mockClear().mockResolvedValue(status({ status: 'paid' }))
+      buttonByText('Проверить снова')?.click()
+      await flush()
+
+      expect(read).toHaveBeenCalledWith('inv-1')
+      expect(replace).toHaveBeenCalledWith(toPractice)
+      expect(issue).not.toHaveBeenCalled()
+    })
+
+    it('a credited record read again keeps its age', async () => {
+      remember({ credited: true })
+      const savedAt = readBookingTopup('u1')?.savedAt
+      vi.advanceTimersByTime(59 * 60 * 1000)
+      read.mockResolvedValue(status({ status: 'paid' }))
+      mount()
+      await flush()
+
+      expect(replace).toHaveBeenCalledWith(toPractice)
+      expect(readBookingTopup('u1')?.savedAt).toBe(savedAt)
+    })
+
+    it('a record of a freed spot is not taken up by a top-up without one', async () => {
+      remember({ waitlistId: 'w1' })
+      await mountForm()
+
+      expect(presets().length).toBeGreaterThan(0)
+      expect(read).not.toHaveBeenCalled()
+    })
+
+    it('waiting again turns the return at the start of the app back on', async () => {
+      remember({ autoReturn: false })
+      mount()
+      await flush()
+
+      expect(readBookingTopup('u1')?.autoReturn).toBe(true)
+    })
+
+    it('a booking read that answers after the payment is confirmed moves the person once', async () => {
+      let answer: (practice: never) => void = () => {}
+      vi.mocked(practicesApi.getPractice).mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      read.mockResolvedValue(status({ status: 'paid' }))
+      remember()
+      mount()
+      await flush()
+      expect(replace).toHaveBeenCalledTimes(1)
+
+      answer({ is_booked: true } as never)
+      await flush()
+
+      expect(replace).toHaveBeenCalledTimes(1)
+      expect(readBookingTopup('u1')?.credited).toBe(true)
+    })
+
+    it('a booking read that fails leaves the payment check running', async () => {
+      getPractice.mockRejectedValue(new TypeError('net'))
+      remember()
+      mount()
+      await flush()
+
+      expect(text()).toContain('Проверяем оплату')
+      expect(replace).not.toHaveBeenCalled()
+    })
+
+    it('a booking read that answers after the screen is gone leads nowhere', async () => {
+      let answer: (practice: PracticeResponse) => void = () => {}
+      getPractice.mockReturnValue(
+        new Promise((resolve) => {
+          answer = resolve
+        }),
+      )
+      remember()
+      mount()
+      await flush()
+      app?.unmount()
+      app = null
+      answer({ is_booked: true } as PracticeResponse)
+      await flush()
+
+      expect(replace).not.toHaveBeenCalled()
+    })
+
+    it('does not resume the invoice of another session', async () => {
+      remember({ practiceId: 'p2' })
+      await mountForm()
+
+      expect(presets().length).toBeGreaterThan(0)
+      expect(read).not.toHaveBeenCalled()
+    })
+
+    it('forgets an invoice that ended without money', async () => {
+      read.mockResolvedValue(status({ status: 'expired' }))
+      await mountForm()
+      await pressTopup()
+      await vi.advanceTimersByTimeAsync(2000)
+      await flush()
+
+      expect(readBookingTopup('u1')).toBeNull()
+    })
+
+    it('stops leading back once the person leaves the wait', async () => {
+      await mountForm()
+      await pressTopup()
+      app?.unmount()
+      app = null
+
+      expect(readBookingTopup('u1')).toMatchObject({ invoiceId: 'inv-1', autoReturn: false })
+    })
+
+    it('a top-up from the profile stays a top-up: nothing resumed, nowhere led', async () => {
+      delete routeQuery['practice_id']
+      remember()
+      read.mockResolvedValue(status({ status: 'paid' }))
+      await mountForm()
+      expect(read).not.toHaveBeenCalled()
+      await pressTopup()
+      await vi.advanceTimersByTimeAsync(2000)
+      await flush()
+
+      expect(text()).toContain('Баланс пополнен')
+      expect(replace).not.toHaveBeenCalled()
+      expect(readBookingTopup('u1')).toMatchObject({ credited: false, autoReturn: true })
     })
   })
 })

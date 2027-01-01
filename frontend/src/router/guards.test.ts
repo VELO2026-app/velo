@@ -45,6 +45,7 @@ import {
 } from '@/composables/useAuth'
 import { ROOT_ROUTE } from '@/router/routes/public'
 import { masterAppliedKey, masterRejectionSeenKey } from '@/utils/constants'
+import { saveBookingTopup } from '@/composables/bookingTopup'
 import type { UserResponse } from '@/api/types'
 import { phoneWindow } from '@/platform/testing'
 
@@ -194,6 +195,26 @@ describe('router/guards', () => {
       pendingStartParam.value = 'open_admin_masters'
       expect(await call(roleRedirect)).toEqual({ path: '/user/dashboard' })
       expect(pendingStartParam.value).toBeNull()
+    })
+
+    it('a booking top-up not settled yet leads back to its outcome; a deep link wins over it', async () => {
+      __setReadyForTest(true)
+      setAuthUser()
+      saveBookingTopup('user_1', {
+        practiceId: 'p1',
+        waitlistId: null,
+        invoiceId: 'inv-1',
+        amountCents: 1000,
+        credited: false,
+        autoReturn: true,
+      })
+
+      expect(await call(roleRedirect)).toEqual({
+        name: 'user-topup',
+        query: { practice_id: 'p1', amount_cents: '1000' },
+      })
+      pendingStartParam.value = 'open_wallet'
+      expect(await call(roleRedirect)).toEqual({ name: 'user-topup' })
     })
 
     it('timeout with role still null -> /auth-error', async () => {

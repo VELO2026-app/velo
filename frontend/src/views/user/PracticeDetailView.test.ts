@@ -50,6 +50,7 @@ import type {
 } from '@/api/types'
 import { ApiResponseError } from '@/api/client'
 import { applyInstanceConfig } from '@/platform/instance'
+import { readBookingTopup, saveBookingTopup, type BookingTopup } from '@/composables/bookingTopup'
 
 const push = vi.fn()
 const back = vi.fn()
@@ -69,8 +70,9 @@ vi.mock('vue-router', () => ({
 
 const toastError = vi.fn()
 const toastSuccess = vi.fn()
+const toastInfo = vi.fn()
 vi.mock('@/composables/useToast', () => ({
-  useToast: () => ({ error: toastError, success: toastSuccess, info: vi.fn() }),
+  useToast: () => ({ error: toastError, success: toastSuccess, info: toastInfo }),
 }))
 
 vi.mock('@/composables/useViewerTimezone', async () => {
@@ -134,6 +136,7 @@ const refetchMyBookings = vi.fn()
 const bookingPages = shallowReactive({ hasMore: false })
 const loadMoreBookings = vi.fn()
 const cancelBooking = vi.fn()
+const purchaseBooking = vi.fn<() => Promise<unknown>>()
 vi.mock('@/composables/queries/bookings', async () => {
   const { computed, ref } = await import('vue')
   return {
@@ -146,8 +149,8 @@ vi.mock('@/composables/queries/bookings', async () => {
       refetch: refetchMyBookings,
     }),
     useCancelBooking: () => ({ mutateAsync: cancelBooking }),
-    // The booking popup (a child) books through this one; not exercised here.
-    usePurchaseBooking: () => ({ mutateAsync: vi.fn() }),
+    // The booking popup (a child) books through this one.
+    usePurchaseBooking: () => ({ mutateAsync: purchaseBooking }),
     useBookingMade: () => vi.fn(),
   }
 })
@@ -156,7 +159,7 @@ vi.mock('@/composables/queries/bookings', async () => {
 //    kebab (the /master shell's roleGuard would bounce any other role, so the
 //    kebab must not show outside the master role) --
 const authState: {
-  user: { id: string } | null
+  user: { id: string; balance_cents?: number } | null
   role: 'user' | 'master' | 'admin' | null
 } = { user: { id: 'user_1' }, role: 'user' }
 vi.mock('@/stores/auth', () => ({
@@ -402,6 +405,7 @@ beforeEach(() => {
   back.mockReset()
   toastError.mockReset()
   toastSuccess.mockReset()
+  toastInfo.mockReset()
   // Default: no recording -- most tests never book a past practice at all,
   // and for the ones that do but don't care about this feature, 'unavailable'
   // is the harmless default (matches "nothing exists yet" for most fixtures).
@@ -410,6 +414,7 @@ beforeEach(() => {
   getMyCompanySessions.mockReset().mockResolvedValue([])
   openLink.mockReset()
   vi.mocked(oneOnOneApi.getMyOneOnOneRequest).mockReset().mockResolvedValue(null)
+  localStorage.clear()
 })
 
 afterEach(() => {
@@ -2477,4 +2482,263 @@ it.each([
   expect(back).toHaveBeenCalledTimes(goes === 'back' ? 1 : 0)
   current.value.meta = {}
   window.history.replaceState(null, '')
+})
+
+describe('PracticeDetailView · back from a top-up made for this session (FE-561)', () => {
+  const paid = { is_free: false, price_cents: 2500 }
+
+  beforeEach(() => {
+    // What the top-up credited covers the price.
+    authState.user = { id: 'user_1', balance_cents: 2500 }
+  })
+
+  function credited(practiceId = 'p1', overrides: Partial<BookingTopup> = {}): void {
+    saveBookingTopup('user_1', {
+      practiceId,
+      waitlistId: null,
+      invoiceId: 'inv-1',
+      amountCents: 2500,
+      credited: true,
+      autoReturn: true,
+      ...overrides,
+    })
+  }
+
+  async function open(): Promise<void> {
+    openPractice.mockResolvedValue(undefined)
+    mount()
+    for (let i = 0; i < 10; i++) await nextTick()
+  }
+
+  const popup = (): Element | null =>
+    document.body.querySelector('[data-testid="booking-topped-up"]')
+
+  it('opens the confirmation and says the money arrived and nothing is booked yet', async () => {
+    practicesState.selected = practice(paid)
+    credited()
+    await open()
+
+    expect(popup()?.textContent).toContain('25,00')
+    expect(popup()?.textContent).toContain('Вы ещё не записаны — подтвердите запись')
+    expect(readBookingTopup('user_1')).toBeNull()
+  })
+
+  it('a session booked already is just shown', async () => {
+    practicesState.selected = practice({ ...paid, is_booked: true })
+    credited()
+    await open()
+
+    expect(popup()).toBeNull()
+    expect(toastInfo).not.toHaveBeenCalled()
+    expect(readBookingTopup('user_1')).toBeNull()
+  })
+
+  it('a session that has filled up says so, and where the money is', async () => {
+    practicesState.selected = practice({ ...paid, current_participants: 10 })
+    credited()
+    await open()
+
+    expect(popup()).toBeNull()
+    expect(text()).toContain('Деньги зачислены и остаются на вашем балансе')
+  })
+
+  it('a session that can no longer be booked says so in a toast', async () => {
+    practicesState.selected = practice({ ...paid, scheduled_at: '2026-07-20T11:00:00Z' })
+    credited()
+    await open()
+
+    expect(popup()).toBeNull()
+    expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining('Записаться уже нельзя'))
+  })
+
+  it('a session that was cancelled meanwhile opens no confirmation', async () => {
+    practicesState.selected = practice({ ...paid, status: 'cancelled' })
+    credited()
+    await open()
+
+    expect(popup()).toBeNull()
+    expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining('Записаться уже нельзя'))
+  })
+
+  it('a one-on-one session waits for the request read, then offers the request', async () => {
+    let answer: (request: null) => void = () => {}
+    vi.mocked(oneOnOneApi.getMyOneOnOneRequest).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+    )
+    practicesState.selected = practice({ ...paid, practice_type: 'one_on_one' })
+    credited()
+    await open()
+    expect(popup()).toBeNull()
+    expect(toastInfo).not.toHaveBeenCalled()
+
+    answer(null)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    for (let i = 0; i < 10; i++) await nextTick()
+
+    expect(popup()?.textContent).toContain('Заявка ещё не отправлена')
+  })
+
+  it('a failed request read decides nothing and keeps the top-up', async () => {
+    vi.mocked(oneOnOneApi.getMyOneOnOneRequest).mockRejectedValue(new TypeError('net'))
+    practicesState.selected = practice({ ...paid, practice_type: 'one_on_one' })
+    credited()
+    await open()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    for (let i = 0; i < 10; i++) await nextTick()
+
+    expect(toastInfo).not.toHaveBeenCalled()
+    expect(readBookingTopup('user_1')).not.toBeNull()
+  })
+
+  it.each([
+    ['not credited yet', { credited: false }],
+    ['made for a freed spot', { waitlistId: 'w1' }],
+  ])('a top-up %s opens nothing here', async (_what, overrides) => {
+    practicesState.selected = practice(paid)
+    credited('p1', overrides)
+    await open()
+
+    expect(popup()).toBeNull()
+    expect(readBookingTopup('user_1')).not.toBeNull()
+  })
+
+  async function settle(): Promise<void> {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    for (let i = 0; i < 10; i++) await nextTick()
+  }
+
+  const inBody = (label: string): HTMLButtonElement | undefined =>
+    Array.from(document.body.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === label,
+    )
+
+  it.each([
+    ['payments were switched off meanwhile', false],
+    ['the viewer has missed it', true],
+  ])('no confirmation when %s', async (_what, missed) => {
+    if (missed) bookingsState.bookings = [booking({ status: 'no_show' })]
+    else {
+      applyInstanceConfig({ options: { payments: 'false' } })
+      onTestFinished(() => applyInstanceConfig(null))
+    }
+    practicesState.selected = practice(paid)
+    credited()
+    await open()
+
+    expect(popup()).toBeNull()
+    expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining('Записаться уже нельзя'))
+  })
+
+  it('the next opening of the confirmation says nothing of the old top-up', async () => {
+    practicesState.selected = practice(paid)
+    credited()
+    await open()
+    expect(popup()).not.toBeNull()
+
+    inBody('Отмена')?.click()
+    await settle()
+    button('Забронировать')?.click()
+    await settle()
+
+    expect(inBody('Оплатить')).toBeDefined()
+    expect(popup()).toBeNull()
+  })
+
+  it('a later race for the last spot is told in the usual words', async () => {
+    practicesState.selected = practice({ ...paid, current_participants: 10 })
+    credited()
+    await open()
+    expect(text()).toContain('Деньги зачислены и остаются на вашем балансе')
+    button('Закрыть')?.click()
+
+    // A spot frees up, and is taken again while the person confirms.
+    practicesState.selected = practice(paid)
+    await settle()
+    purchaseBooking
+      .mockReset()
+      .mockRejectedValue(new ApiResponseError(409, 'full', 'practice_full'))
+    button('Забронировать')?.click()
+    await settle()
+    inBody('Оплатить')?.click()
+    await settle()
+
+    expect(text()).toContain('Места закончились')
+    expect(text()).not.toContain('Деньги зачислены')
+  })
+
+  it('a request already with the master is not called closed', async () => {
+    vi.mocked(oneOnOneApi.getMyOneOnOneRequest).mockResolvedValue({
+      id: 'r1',
+      practice_id: 'p1',
+      user_id: 'user_1',
+      user_name: 'Ada',
+      status: 'open',
+      held_cents: 2500,
+      created_at: '2026-07-01T00:00:00Z',
+      decided_at: null,
+    })
+    practicesState.selected = practice({ ...paid, practice_type: 'one_on_one' })
+    credited()
+    await open()
+    await settle()
+
+    expect(popup()).toBeNull()
+    expect(toastInfo).not.toHaveBeenCalled()
+    expect(readBookingTopup('user_1')).toBeNull()
+  })
+
+  it('a one-on-one session that has started takes no request', async () => {
+    practicesState.selected = practice({
+      ...paid,
+      practice_type: 'one_on_one',
+      scheduled_at: '2026-07-20T11:00:00Z',
+    })
+    credited()
+    await open()
+    await settle()
+
+    expect(popup()).toBeNull()
+    expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining('Записаться уже нельзя'))
+  })
+
+  it('a session that cannot be read any more says the money stays and forgets the top-up', async () => {
+    practicesState.selected = null
+    practicesState.selectedGone = true
+    credited()
+    await open()
+
+    expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining('Записаться уже нельзя'))
+    expect(readBookingTopup('user_1')).toBeNull()
+  })
+
+  it('a session that did not load for now keeps the top-up', async () => {
+    practicesState.selected = null
+    practicesState.selectedError = 'Нет связи'
+    credited()
+    await open()
+
+    expect(toastInfo).not.toHaveBeenCalled()
+    expect(readBookingTopup('user_1')).not.toBeNull()
+  })
+
+  it('the top-up of another session outlives this one being gone', async () => {
+    practicesState.selected = null
+    practicesState.selectedGone = true
+    credited('p2')
+    await open()
+
+    expect(toastInfo).not.toHaveBeenCalled()
+    expect(readBookingTopup('user_1')).not.toBeNull()
+  })
+
+  it('a top-up for another session opens nothing here', async () => {
+    practicesState.selected = practice(paid)
+    credited('p2')
+    await open()
+
+    expect(popup()).toBeNull()
+    expect(readBookingTopup('user_1')).not.toBeNull()
+  })
 })

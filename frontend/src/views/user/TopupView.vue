@@ -18,6 +18,13 @@
   A shortfall from a booking arrives as ?amount_cents= and fills the amount
   field (kept inside the limits).
 
+  FE-561: a top-up for a booking also carries the session (?practice_id=,
+  ?waitlist_id= for a freed spot). The invoice is remembered on the device
+  (composables/bookingTopup.ts): a screen opened anew waits for its outcome
+  instead of drawing the form, and once it is credited the person is taken to
+  that booking's confirmation (a session booked already: to the session). A
+  top-up from anywhere else carries none of this.
+
   F5 review fixes:
     W-27: Use formatMoney instead of local formatEur
 
@@ -61,6 +68,13 @@
             : t('user.screens.topup.waiting.checkingText')
         }}
       </p>
+      <p
+        v-if="booking && phase === 'waiting'"
+        class="topup__state-text"
+        data-testid="topup-booking"
+      >
+        {{ t('user.screens.topup.booking.notBooked') }}
+      </p>
       <VButton v-if="phase === 'waiting'" variant="outline" @click="flow.reset()">
         {{ t('user.screens.topup.waiting.back') }}
       </VButton>
@@ -87,7 +101,10 @@
         <VButton v-if="canReopen" variant="primary" @click="flow.reopen()">
           {{ t('user.screens.topup.failed.retry') }}
         </VButton>
-        <VButton :variant="canReopen ? 'outline' : 'primary'" @click="flow.reset()">
+        <VButton v-else-if="canAskAgain" variant="primary" @click="flow.recheck()">
+          {{ t('user.screens.topup.unconfirmed.check') }}
+        </VButton>
+        <VButton :variant="canReopen || canAskAgain ? 'outline' : 'primary'" @click="flow.reset()">
           {{ t('user.screens.topup.failed.again') }}
         </VButton>
       </div>
@@ -98,11 +115,16 @@
       v-else-if="phase === 'unconfirmed'"
       icon="empty"
       :title="t('user.screens.topup.unconfirmed.title')"
-      :description="t('user.screens.topup.unconfirmed.text')"
+      :description="unconfirmedText"
     >
-      <VButton variant="primary" @click="flow.reset()">
-        {{ t('user.screens.topup.unconfirmed.ok') }}
-      </VButton>
+      <div class="topup__state-actions">
+        <VButton variant="primary" @click="flow.recheck()">
+          {{ t('user.screens.topup.unconfirmed.check') }}
+        </VButton>
+        <VButton variant="outline" @click="flow.reset()">
+          {{ t('user.screens.topup.unconfirmed.ok') }}
+        </VButton>
+      </div>
     </VEmptyState>
 
     <!-- Limits are loading -->
@@ -206,19 +228,29 @@
 <script setup lang="ts">
 import { INSTANCE } from '@/platform/instance'
 import { t } from '@/locales'
-import { ref, computed, nextTick, onMounted, watch } from 'vue'
+import { ref, computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useQuery } from '@pinia/colada'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { VButton, VEmptyState, VInput, VLoader } from '@/components/ui'
 import VelpayWindow from '@/components/shared/VelpayWindow.vue'
+import { useAuthStore } from '@/stores/auth'
 import { useBalanceStore } from '@/stores/balance'
+import {
+  bookingScreenTarget,
+  clearBookingTopup,
+  type BookingSession,
+  readBookingTopup,
+  saveBookingTopup,
+  setBookingTopupReturn,
+} from '@/composables/bookingTopup'
+import { getPractice } from '@/api/practices'
 import { useToast } from '@/composables/useToast'
 import { useTopupFlow } from '@/composables/useTopupFlow'
 import { topupOptionsQuery } from '@/composables/queries/payments'
 import { screenQueryState } from '@/composables/queries/screenState'
 import { ApiResponseError } from '@/api/client'
 import { extractApiError } from '@/composables/useApiError'
-import { historyHasBack } from '@/platform/history'
+import { historyBackPath, historyHasBack } from '@/platform/history'
 import { formatMoney } from '@/utils/format'
 import { amountStringToCents, centsToAmountString, currencySign } from '@/utils/currency'
 import { topupRefusalText } from '@/utils/topupRefusal'
@@ -226,6 +258,7 @@ import { amountDraft, isAmount } from '@/utils/inputRules'
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 const balanceStore = useBalanceStore()
 const toast = useToast()
 
@@ -242,6 +275,18 @@ const optionsQuery = useQuery(topupOptionsQuery)
 const { loading: optionsLoading, failed: optionsFailed } = screenQueryState(optionsQuery)
 const flow = useTopupFlow()
 const { phase, invoice, status, failureCode, starting, canReopen } = flow
+
+/** A value of the address's query, or null. */
+function queryText(name: string): string | null {
+  const raw = route.query[name]
+  const text = Array.isArray(raw) ? raw[0] : raw
+  return typeof text === 'string' && text !== '' ? text : null
+}
+
+/** The session this top-up is for (FE-561); null for a top-up from anywhere else. */
+const practiceId = queryText('practice_id')
+const booking: BookingSession | null =
+  practiceId === null ? null : { practiceId, waitlistId: queryText('waitlist_id') }
 
 /** The instance's currency as the options name it (lowercase ISO 4217). */
 const currency = computed(() => optionsQuery.data.value?.currency ?? INSTANCE.currency)
@@ -321,14 +366,27 @@ const selectedLabel = computed(() => {
 })
 
 /**
+ * A failed attempt of an unpaid invoice whose page is not at hand (a screen
+ * opened anew, FE-561): the next step is to ask again, not to pay again.
+ */
+const canAskAgain = computed(
+  () => phase.value === 'failed' && !canReopen.value && status.value?.status === 'issued',
+)
+
+/**
  * What the failure screen says: the text of the velpay code, and for an
  * invoice that may still be paid (an unpaid one, or one that has just
  * expired: a payment can land after it) that a payment on its way is counted.
  */
 const failedText = computed(() => {
   const text = topupRefusalText(failureCode.value)
-  const mayStillLand = canReopen.value || status.value?.status === 'expired'
+  const mayStillLand = status.value?.status === 'issued' || status.value?.status === 'expired'
   return mayStillLand ? `${text} ${t('user.screens.topup.failed.lateHint')}` : text
+})
+
+const unconfirmedText = computed(() => {
+  const text = t('user.screens.topup.unconfirmed.text')
+  return booking ? `${text} ${t('user.screens.topup.booking.dontPayAgain')}` : text
 })
 
 const paidText = computed(() => {
@@ -343,9 +401,8 @@ const paidText = computed(() => {
 
 /** The shortfall a booking sent along (?amount_cents=), or null when there is none. */
 function shortfallFromRoute(): number | null {
-  const raw = route.query['amount_cents']
-  const text = Array.isArray(raw) ? raw[0] : raw
-  if (typeof text !== 'string' || !/^\d+$/.test(text)) return null
+  const text = queryText('amount_cents')
+  if (text === null || !/^\d+$/.test(text)) return null
   const cents = Number(text)
   return cents > 0 && cents <= MAX_AMOUNT_CENTS ? cents : null
 }
@@ -407,7 +464,16 @@ function onCustomInput(typed: string): void {
 async function onTopup(): Promise<void> {
   if (!canSubmit.value) return
   try {
-    await flow.start(effectiveCents.value)
+    await flow.start(effectiveCents.value, (issued) => {
+      if (!booking) return
+      saveBookingTopup(authStore.user?.id, {
+        ...booking,
+        invoiceId: issued.invoice_id,
+        amountCents: issued.amount_cents,
+        credited: false,
+        autoReturn: true,
+      })
+    })
   } catch (e) {
     toast.error(extractApiError(e, t('user.screens.topup.error.paymentFailed')))
     // The limits moved or the channels are gone since the form was drawn:
@@ -429,9 +495,70 @@ function onDone(): void {
   else void router.replace({ name: 'user-dashboard' })
 }
 
+// -- The booking behind the top-up (FE-561) --
+
+let left = false
+
+/** Go to a screen of the booking: "back" when it is the entry behind this one. */
+function leaveTo(target: RouteLocationRaw): void {
+  if (historyBackPath() === router.resolve(target).fullPath) router.back()
+  else void router.replace(target)
+}
+
+/** A screen opened anew for a known invoice waits for its outcome, not for an amount. */
+function resumeBooking(session: BookingSession): void {
+  const userId = authStore.user?.id
+  const record = readBookingTopup(userId)
+  if (record?.practiceId !== session.practiceId || record.waitlistId !== session.waitlistId) return
+  setBookingTopupReturn(userId, true)
+  flow.resume(record.invoiceId)
+  void openSessionIfBooked(session.practiceId)
+}
+
+/** Booked already (an earlier press, another device): the session is the screen to show. */
+async function openSessionIfBooked(id: string): Promise<void> {
+  try {
+    const { is_booked } = await getPractice(id)
+    if (!is_booked || left || phase.value === 'paid') return
+  } catch {
+    return // The outcome of the payment still leads on.
+  }
+  clearBookingTopup(authStore.user?.id)
+  leaveTo({ name: 'practice-detail', params: { id } })
+}
+
+watch(phase, (now) => {
+  if (!booking) return
+  const paid = status.value
+  if (now === 'paid' && paid) {
+    // Credited: the booking screen owes the confirmation of the same booking.
+    // A record credited before (a start led back here) keeps its age.
+    if (!readBookingTopup(authStore.user?.id)?.credited) {
+      saveBookingTopup(authStore.user?.id, {
+        ...booking,
+        invoiceId: paid.invoice_id,
+        amountCents: paid.amount_cents,
+        credited: true,
+        autoReturn: true,
+      })
+    }
+    leaveTo(bookingScreenTarget(booking))
+  } else if (now === 'failed' && paid?.status !== 'issued') {
+    // Expired, refused or not found: there is nothing to wait for any more.
+    clearBookingTopup(authStore.user?.id)
+  }
+})
+
 // -- Lifecycle --
 onMounted(() => {
   void balanceStore.refresh()
+  if (booking) resumeBooking(booking)
+})
+
+onBeforeUnmount(() => {
+  left = true
+  // The person left the wait themselves: the next start does not pull them back.
+  if (booking && phase.value !== 'paid') setBookingTopupReturn(authStore.user?.id, false)
 })
 </script>
 

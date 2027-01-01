@@ -15,6 +15,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 
 import { createApp, nextTick, type App } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useAuthStore } from '@/stores/auth'
+import { readBookingTopup, saveBookingTopup } from '@/composables/bookingTopup'
 import WaitlistConfirmView from '@/views/user/WaitlistConfirmView.vue'
 import * as waitlistApi from '@/api/waitlist'
 import * as bookingsApi from '@/api/bookings'
@@ -181,6 +182,7 @@ beforeEach(() => {
     .mockResolvedValue({ is_booked: false } as never)
   invalidateAfter.mockClear()
   bookingMade.mockClear()
+  localStorage.clear()
 })
 
 afterEach(() => {
@@ -307,7 +309,10 @@ describe('WaitlistConfirmView', () => {
     expect(push).not.toHaveBeenCalled()
 
     buttonWith('Пополнить баланс')?.click()
-    expect(push).toHaveBeenCalledWith({ name: 'user-topup', query: { amount_cents: '1000' } })
+    expect(push).toHaveBeenCalledWith({
+      name: 'user-topup',
+      query: { practice_id: 'p1', waitlist_id: 'w1', amount_cents: '1000' },
+    })
   })
 
   it.each([
@@ -331,7 +336,10 @@ describe('WaitlistConfirmView', () => {
     await flush()
 
     buttonWith('Пополнить баланс')?.click()
-    expect(push).toHaveBeenCalledWith({ name: 'user-topup' })
+    expect(push).toHaveBeenCalledWith({
+      name: 'user-topup',
+      query: { practice_id: 'p1', waitlist_id: 'w1' },
+    })
   })
 
   it('insufficient_balance with the payments option off: the words without a call to top up, no button', async () => {
@@ -540,5 +548,135 @@ describe('WaitlistConfirmView · the company stops paying (FE-387)', () => {
     expect(bookingMade).toHaveBeenCalledTimes(1)
     expect(toastSuccess).toHaveBeenCalledExactlyOnceWith('Место подтверждено')
     expect(push).toHaveBeenCalledWith({ name: 'practice-detail', params: { id: 'p1' } })
+  })
+})
+
+describe('WaitlistConfirmView · back from a top-up made for this spot (FE-561)', () => {
+  const toPractice = { name: 'practice-detail', params: { id: 'p1' } }
+
+  // The record is per account: the screen needs a signed-in one to read it.
+  beforeEach(() => {
+    balanceCents = 2000
+  })
+
+  function credited(waitlistId = 'w1'): void {
+    saveBookingTopup('u1', {
+      practiceId: 'p1',
+      waitlistId,
+      invoiceId: 'inv-1',
+      amountCents: 1000,
+      credited: true,
+      autoReturn: true,
+    })
+  }
+
+  const toppedUp = (): string =>
+    host?.querySelector('[data-testid="waitlist-topped-up"]')?.textContent?.trim() ?? ''
+
+  it('says what was credited and that the spot is still to be confirmed', async () => {
+    credited()
+    mount()
+    await flush()
+
+    expect(toppedUp()).toContain('10,00')
+    expect(toppedUp()).toContain('Вы ещё не записаны — подтвердите запись')
+    expect(host?.querySelector('[data-testid="waitlist-short"]')).toBeNull()
+    expect(waitlistApi.confirmWaitlist).not.toHaveBeenCalled()
+    expect(readBookingTopup('u1')).toBeNull()
+  })
+
+  it('a wallet still short is said without a press', async () => {
+    balanceCents = 500
+    credited()
+    mount()
+    await flush()
+
+    expect(host?.querySelector('[data-testid="waitlist-short"]')).not.toBeNull()
+    expect(toppedUp()).toContain('Вы ещё не записаны.')
+    expect(toppedUp()).not.toContain('подтвердите')
+  })
+
+  it('a spot booked already leads to the practice', async () => {
+    vi.mocked(practicesApi.getPractice).mockResolvedValue({ is_booked: true } as never)
+    credited()
+    mount()
+    await flush()
+
+    expect(push).toHaveBeenCalledWith(toPractice)
+    expect(toppedUp()).toBe('')
+  })
+
+  it('a spot the list already shows as confirmed leads to the practice', async () => {
+    vi.mocked(waitlistApi.getMyWaitlist).mockResolvedValue(page([entry({ status: 'converted' })]))
+    credited()
+    mount()
+    await flush()
+
+    expect(push).toHaveBeenCalledWith(toPractice)
+  })
+
+  it('an answer that arrives after the person has left moves nobody', async () => {
+    let answer: (practice: never) => void = () => {}
+    vi.mocked(practicesApi.getPractice).mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+    )
+    credited()
+    mount()
+    await flush()
+    app?.unmount()
+    app = null
+
+    answer({ is_booked: true } as never)
+    await flush()
+
+    expect(push).not.toHaveBeenCalled()
+    expect(bookingMade).not.toHaveBeenCalled()
+  })
+
+  it('the shortage goes when a balance that arrives late covers the price', async () => {
+    balanceCents = 500
+    const fetchMe = vi.fn(async () => {
+      const auth = useAuthStore()
+      auth.user = { ...auth.user, balance_cents: 1500 } as never
+    })
+    credited()
+    mount()
+    useAuthStore().fetchMe = fetchMe as never
+    await flush()
+
+    expect(fetchMe).toHaveBeenCalled()
+    expect(host?.querySelector('[data-testid="waitlist-short"]')).toBeNull()
+    expect(toppedUp()).toContain('подтвердите запись')
+  })
+
+  it('a spot that is no longer open says what was credited and offers nothing to confirm', async () => {
+    vi.mocked(waitlistApi.getMyWaitlist).mockResolvedValue(page([entry({ status: 'expired' })]))
+    credited()
+    mount()
+    await flush()
+
+    expect(toppedUp()).toContain('10,00')
+    expect(toppedUp()).not.toContain('подтвердите')
+  })
+
+  it('a spot gone from the list says the money stays and forgets the top-up', async () => {
+    vi.mocked(waitlistApi.getMyWaitlist).mockResolvedValue(page([]))
+    credited()
+    mount()
+    await flush()
+
+    expect(toastInfo).toHaveBeenCalledWith(expect.stringContaining('Записаться уже нельзя'))
+    expect(readBookingTopup('u1')).toBeNull()
+  })
+
+  it('a top-up for another spot changes nothing here', async () => {
+    credited('w2')
+    mount()
+    await flush()
+
+    expect(toppedUp()).toBe('')
+    expect(readBookingTopup('u1')).not.toBeNull()
   })
 })
