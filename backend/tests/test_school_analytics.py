@@ -253,6 +253,9 @@ _TID_OUTSIDER = 89290
 async def _seed_lively_school(
     client: AsyncClient,
     db_session: AsyncSession,
+    *,
+    p1_hours: float = -48,
+    p2_hours: float = -24,
 ) -> tuple[dict, dict, School]:
     """The one history every number in the aggregate test is read off.
 
@@ -263,6 +266,9 @@ async def _seed_lively_school(
     has no booking filter). P3 scheduled, already carrying a PRE check-in
     and a review: neither aggregate filters by practice status. Plus one
     draft and one cancelled practice, seeded ONLY to be excluded.
+
+    `p1_hours` and `p2_hours` are for a test that reads a period: two days
+    back is another quarter on the first two days of one.
     """
     curator = await _make_verified_master(client, db_session, _TID_CURATOR, first_name="Vera")
     teacher = await _make_verified_master(client, db_session, _TID_TEACHER, first_name="Teacher")
@@ -278,11 +284,13 @@ async def _seed_lively_school(
 
     p1 = await _practice(
         db_session, teacher, school,
-        title="Дыхание", status=PracticeStatus.COMPLETED.value, hours_from_now=-48,
+        title="Дыхание", status=PracticeStatus.COMPLETED.value,
+        hours_from_now=p1_hours,
     )
     p2 = await _practice(
         db_session, teacher, school,
-        title="Медитация", status=PracticeStatus.COMPLETED.value, hours_from_now=-24,
+        title="Медитация", status=PracticeStatus.COMPLETED.value,
+        hours_from_now=p2_hours,
     )
     await _practice(
         db_session, teacher, school,
@@ -684,8 +692,19 @@ async def test_aggregate_reconciles_with_the_real_feeds(
 ):
     """The all-time counts ARE the two BE-24 feeds' totals, read through the
     feeds themselves; the period's reviews are exactly the /reviews items
-    that sit on the period's practices."""
-    curator, _curator_b, school = await _seed_lively_school(client, db_session)
+    that sit on the period's practices.
+
+    P2 is put inside the current quarter and P1 before it, found at run time.
+    Both used to sit a fixed 24 and 48 hours back: on the first day of a
+    quarter the period held no practice at all (red on 2027-01-01)."""
+    now = datetime.now(UTC)
+    start = calendar_period_bounds("quarter", now)[0]
+    curator, _curator_b, school = await _seed_lively_school(
+        client,
+        db_session,
+        p1_hours=_hours_until(start - timedelta(days=1)),
+        p2_hours=_hours_until(start + (now - start) / 2),
+    )
     headers = auth_headers(curator["session_token"])
     data = await _analytics(client, curator, school, "quarter")
 
@@ -706,8 +725,10 @@ async def test_aggregate_reconciles_with_the_real_feeds(
     assert data["feedback"]["reviews_count"] == reviews.json()["total"]
 
     period_ids = {p["practice_id"] for p in data["engagement"]["conducted_practices"]}
-    assert period_ids  # the period does hold practices
+    assert len(period_ids) == 1  # P2 alone
     in_period = [r for r in reviews.json()["items"] if r["practice_id"] in period_ids]
+    # Some of the feed is in the period and some is not.
+    assert 0 < len(in_period) < reviews.json()["total"]
     assert data["engagement"]["reviews"] == len(in_period)
     assert data["engagement"]["reviews"] == sum(data["engagement"]["rating"].values())
 
