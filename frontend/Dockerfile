@@ -5,7 +5,8 @@
 # MULTI-STAGE BUILD:
 #   Stage 1 ("source"):  pnpm install --frozen-lockfile + source copied -- deps
 #                        ready, NOTHING executed; the builder starts from it.
-#   Stage 2 ("builder"): pnpm run build -> produces dist/ + build-info.json
+#   Stage 2 ("builder"): the skin's check + vite build -> produces dist/ +
+#                        build-info.json; no type check
 #   Stage 3 ("runtime"): nginx serves dist/; /config.json rendered at start
 #
 # NO INSTANCE VALUES IN THE BUILD (contract 3 rule 19): the machine passes
@@ -18,6 +19,9 @@
 # NO TESTS IN THE BUILD ANCESTRY (FE-149 §3): the machine builds runtime on
 # every rollout of every instance -- a suite inside builder would run on each
 # of those builds, prod included. The gate lives in CI (job frontend).
+# NO TYPE CHECK either (BE-467), for the same reason and one more: vue-tsc
+# needs more heap than Node gives it on a server of 4 GB, and the rollout
+# fell there (code 134). Its gate is CI's job typecheck.
 #
 # "source" IS A STAGE OF ITS OWN, though no build targets it today: the
 # builder starts from it, and folding the two together is a change of the
@@ -99,9 +103,13 @@ ARG PRIMER_COMMIT
 ARG PRIMER_EDITION
 RUN test -n "$PRIMER_RELEASE" && test -n "$PRIMER_COMMIT"
 
-# Type-check + bundle (pnpm run build = vue-tsc --noEmit && vite build),
-# then stamp the identity next to index.html.
-RUN pnpm -C frontend run build \
+# The skin's check + the bundle, then the identity stamped next to
+# index.html: `pnpm run build` without its vue-tsc (the head of the file).
+# The check fails the build on a skin package that does not fit; it looks for
+# public/skin in the CURRENT directory and passes when there is none, so it
+# runs in frontend/ as vite does (-C) -- from /app it would check nothing.
+RUN pnpm -C frontend exec node scripts/validate-skin.mjs --build \
+    && pnpm -C frontend exec vite build \
     && printf '{"release":"%s","commit":"%s"}\n' "$PRIMER_RELEASE" "$PRIMER_COMMIT" \
        > /app/frontend/dist/build-info.json
 

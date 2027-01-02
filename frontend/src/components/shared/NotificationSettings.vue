@@ -18,7 +18,7 @@
   read that store, so a user who muted was not muted. Delivery is decided by
   comms, by CATEGORY, so the rows are now categories:
 
-    reminders         -- booking reminders (24h / 1h / 10m) + the post-practice
+    reminders         -- booking reminders (3d / 24h / 1h / 10m) + the post-practice
                          feedback and review prompts
     bookings          -- confirmations, cancellations, reschedules, waitlist
     msg_participants  -- chat messages and thread-closed notices. The two old

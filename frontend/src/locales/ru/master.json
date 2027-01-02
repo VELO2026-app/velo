@@ -673,7 +673,7 @@
         "bookingCancelled": "Отмена бронирования",
         "someoneCancelled": "Кто-то отменил",
         "reminder": "Напоминание",
-        "reminderText": "За 1 час до начала",
+        "reminderText": "За 3 дня и за 1 час до начала",
         "schoolEvents": "События школ",
         "joinsAndAppointments": "Вступления и назначения мастеров",
         "studentMessages": "Сообщения учеников",

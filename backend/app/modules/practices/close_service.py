@@ -33,7 +33,10 @@ from app.core.events.reminders import cancel_booking_reminders, revoke_booking_s
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.bookings.outcome_models import SessionOutcome
 from app.modules.bookings.outcome_service import record_session_outcome
-from app.modules.bookings.service import recalculate_participants
+from app.modules.bookings.service import (
+    drop_master_reminder_if_empty,
+    recalculate_participants,
+)
 from app.modules.payments.refund import lock_refund_owners, refund_booking
 from app.modules.payments.service import lock_people
 from app.modules.practices.models import Practice
@@ -73,8 +76,9 @@ async def close_practices_to(
     - His live bookings of practices that start after `now`: cancelled at
       `now` with `reason`, not billable, refunded in full (refund_booking,
       cancelled_by_master=True); their reminders and undelivered messages
-      dropped, his registration with the meeting service over. A past
-      session is history and stays.
+      dropped, the master's of a practice left with nobody too, his
+      registration with the meeting service over. A past session is history
+      and stays.
     - His places in the queues: REMOVED -- he may join again if he is let
       back, and a gap in `position` is one a person who left leaves too. A
       place that was offered to him goes to the next one now, not when its
@@ -179,6 +183,7 @@ async def close_practices_to(
     await decline_requests_of(user_id, requested, session)
     for practice_id in sorted({practice.id for _booking, practice in booked}):
         await recalculate_participants(practice_id, session)
+        await drop_master_reminder_if_empty(practice_id, session)
 
     offered = sorted(
         {

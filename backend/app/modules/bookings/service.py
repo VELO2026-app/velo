@@ -378,7 +378,8 @@ async def announce_booking_confirmed(
     """Everything a CONFIRMED booking owes besides its own row (BE-174).
 
     The diary row on the booker's timeline, booking.confirmed to the
-    booker, and the reminder series anchored at practice.scheduled_at --
+    booker, the reminder series anchored at practice.scheduled_at, and, of
+    the first booking, the master's reminder three days before --
     all in the caller's transaction, so they exist exactly when the
     booking commits (ID-2). Audience expansion is velo's (ID-4): the
     booker is right here.
@@ -402,8 +403,10 @@ async def announce_booking_confirmed(
     from app.core.events.reminders import (
         BOOKED_ACT,
         booking_correlation,
+        first_booking_act,
         format_event_time,
         schedule_booking_reminders,
+        schedule_master_reminder_3d,
     )
     from app.modules.diary.projections import project_booking_confirmed
 
@@ -444,7 +447,35 @@ async def announce_booking_confirmed(
         scheduled_at=practice.scheduled_at,
         act=BOOKED_ACT,
         timezone=user.timezone,
+        cancellation_deadline_hours=(
+            await read_instance_settings(session)
+        ).cancellation_deadline_hours,
     )
+    # BE-348: this booking is the only live one -- it made the practice
+    # booked, and its master is reminded three days before. Counted under
+    # the practice's lock, which both callers hold.
+    if await _get_active_booking_count(session, practice.id) == 1:
+        await schedule_master_reminder_3d(
+            session,
+            practice_id=str(practice.id),
+            master_user_id=str(practice.master_id),
+            practice_title=practice.title,
+            scheduled_at=practice.scheduled_at,
+            act=first_booking_act(str(booking.id)),
+            timezone=practice.timezone,  # the master reads the practice's zone
+        )
+
+
+async def drop_master_reminder_if_empty(
+    practice_id: UUID, session: AsyncSession,
+) -> None:
+    """After a booking of a practice that goes ahead was cancelled: with no
+    live one left, its master is not reminded three days before (BE-348).
+    The caller holds the practice FOR UPDATE."""
+    from app.core.events.reminders import cancel_master_reminder_3d
+
+    if await _get_active_booking_count(session, practice_id) == 0:
+        await cancel_master_reminder_3d(session, practice_id=str(practice_id))
 
 
 async def skip_checkin(
@@ -695,6 +726,7 @@ async def cancel_booking(
         booking_id=str(booking.id),
         user_id=str(booking.user_id),
     )
+    await drop_master_reminder_if_empty(booking.practice_id, session)
 
     # E21 step E, BE-422: his registration with the service, if there is one, is
     # over from this commit on; the service is told after it.

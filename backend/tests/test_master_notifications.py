@@ -51,6 +51,7 @@ from app.core.events.models import OutboxEvent
 from app.core.events.reminders import (
     BOOKING_REMINDER_TYPES,
     MASTER_REMINDER_TYPE,
+    MASTER_REMINDER_TYPES,
 )
 from app.modules.bookings.models import Booking, BookingStatus
 from app.modules.diary.models import Checkin, CheckType, Feedback
@@ -470,7 +471,8 @@ async def test_cancelling_the_practice_cancels_the_masters_reminder(
     fields. comms 3.0.0 matches the job's one envelope correlation, so
     the master's cancel carries "practice:<id>" and only the master's
     type; a participant's series is cancelled by its own booking's
-    correlation (asserted in test_comms_protocol_3.py).
+    correlation (asserted in test_comms_protocol_3.py). And until BE-348
+    the master had one type: his cancel names both of his now.
     """
     master = await _make_verified_master(client, db_session, _TID_MASTER)
     practice_id = await _create_and_publish(client, master)
@@ -495,7 +497,7 @@ async def test_cancelling_the_practice_cancels_the_masters_reminder(
         and MASTER_REMINDER_TYPE in c["types"]
     ]
     assert len(cancels) == 1, "no reminder_cancel was emitted for the practice"
-    assert cancels[0]["types"] == [MASTER_REMINDER_TYPE]
+    assert cancels[0]["types"] == MASTER_REMINDER_TYPES
     assert "target_type" not in cancels[0]
 
 

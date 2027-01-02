@@ -797,9 +797,10 @@ def test_ci_must_have_its_storage() -> None:
 # -- BE-194 part 11: the skin's build place -------------------------------------
 
 
-def _one(pattern: str, path: Path) -> str:
+def _one(pattern: str, path: Path) -> str | tuple[str, ...]:
     """The one match of `pattern` in `path` -- a link of the chain the build
-    reads the skin through; none or two is red, naming the file."""
+    reads the skin through; none or two is red, naming the file. Of a pattern
+    with several groups, all of them."""
     found = re.findall(pattern, path.read_text(encoding="utf-8"), re.M)
     assert len(found) == 1, f"{path}: {pattern!r} matched {found}"
     return found[0]
@@ -809,10 +810,17 @@ def test_the_skin_lands_where_the_frontends_build_reads_it() -> None:
     """The machine puts the skin package at `path` of the slot's build place,
     from the build context of the service (contract 3 rule 10). The frontend
     reads it through three bodies: its Dockerfile copies a directory of the
-    context into the same place and builds there (`pnpm -C <dir> run
+    context into the same place and builds there (`pnpm -C <dir> exec vite
     build`); vite takes `public` under that directory (vite.config.ts) and the
     skin under it (src/platform/skin.ts). A package anywhere else builds a
-    green frontend with no skin -- the machine cannot see that, this does."""
+    green frontend with no skin -- the machine cannot see that, this does.
+
+    The directory was read from `pnpm -C <dir> run build` until BE-467: one
+    command, which checked the skin, the types and built. The image builds
+    without the types now, so the step is two commands, and each says its
+    directory: the skin's check looks for the package where it RUNS and
+    passes when there is none, so beside vite's directory it would be green
+    over a package it never saw."""
     slot = yaml.safe_load(PRIMER.read_text(encoding="utf-8"))["packages"]["skin"]
     places = [b for b in slot["build"] if b.get("service") == "frontend"]
     assert len(places) == 1, slot["build"]
@@ -823,7 +831,12 @@ def test_the_skin_lands_where_the_frontends_build_reads_it() -> None:
     place = PurePosixPath(os.path.normpath(context / places[0]["path"]))
 
     dockerfile = ROOT / context / build["dockerfile"]
-    directory = _one(r"^RUN pnpm -C (\S+) run build", dockerfile)
+    checked_in, directory = _one(
+        r"^RUN pnpm -C (\S+) exec node scripts/validate-skin\.mjs --build \\\n"
+        r"    && pnpm -C (\S+) exec vite build \\$",
+        dockerfile,
+    )
+    assert checked_in == directory
     _one(rf"^COPY ({re.escape(directory)} {re.escape(directory)})$", dockerfile)
     vite = FRONTEND / "vite.config.ts"
     public = _one(r"const publicDir = join\(frontendDir, '([^']+)'\)", vite)

@@ -28,7 +28,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.events.models import OutboxEvent
 from app.core.events.notify import emit_notification
-from app.core.events.reminders import BOOKING_REMINDER_TYPES, format_event_time
+from app.core.events.reminders import (
+    BOOKING_REMINDER_TYPES,
+    REMINDER_3D_PAST_DEADLINE_TYPE,
+    format_event_time,
+)
 from app.modules.diary.models import DiaryEvent
 from app.modules.payments.service import record_user_ledger
 from app.modules.practices.models import Practice
@@ -229,7 +233,11 @@ class TestBookingConfirmed:
         same zone: the same action_data byte for byte -- {paid_amount} the
         price paid -- the same reminder series, and a diary row each. The
         waitlist path used to send no {paid_amount} and project no diary
-        row: two copies of one announcement, drifted."""
+        row: two copies of one announcement, drifted.
+
+        The series was every booking type until BE-348; one of them now is
+        for an instance whose deadline is over three days before, and this
+        one's is not."""
         master = await _verified_master(client, db_session)
         pid = await _practice(client, master, price_cents=_PRICE_CENTS)
         plain = await _person(client, db_session, _PLAIN, funds=5000)
@@ -244,7 +252,9 @@ class TestBookingConfirmed:
         waiter_effects = await _effects(waiter["user"]["id"], waiter_booking)
         assert waiter_effects == plain_effects
         assert plain_effects["action_data"]["paid_amount"] == "15.00"
-        assert plain_effects["reminders"] == set(BOOKING_REMINDER_TYPES)
+        assert plain_effects["reminders"] == (
+            set(BOOKING_REMINDER_TYPES) - {REMINDER_3D_PAST_DEADLINE_TYPE}
+        )
         assert len(plain_effects["diary"]) == 1
 
     async def test_a_free_practice_off_the_waitlist_says_zero(

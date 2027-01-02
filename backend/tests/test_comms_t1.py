@@ -58,6 +58,7 @@ from app.core.events.reminders import (
     BOOKED_ACT,
     BOOKING_REMINDER_TYPES,
     MASTER_REMINDER_TYPES,
+    REMINDER_3D_PAST_DEADLINE_TYPE,
     BookingRef,
     booking_correlation,
     cancel_booking_reminders,
@@ -223,7 +224,11 @@ class TestReminderOrchestration:
     async def test_series_anchored_with_correlation(
         self, db_session,
     ) -> None:
-        anchor = datetime.now(UTC) + timedelta(days=2)
+        """Three until BE-348, for a booking two days ahead, all living until
+        the start: rightly then. Booked five days ahead the series is whole
+        with the one of three days before, which lives until the deadline
+        its text names (24 hours here)."""
+        anchor = datetime.now(UTC) + timedelta(days=5)
         emitted = await schedule_booking_reminders(
             db_session,
             booking_id=SYNTH_BOOKING,
@@ -234,21 +239,28 @@ class TestReminderOrchestration:
             scheduled_at=anchor,
             act=BOOKED_ACT,
             timezone="UTC",
+            cancellation_deadline_hours=24,
         )
         await db_session.commit()
 
-        assert emitted == 3
+        assert emitted == 4
         events = await _my_events(db_session)
-        assert [e.payload["type"] for e in events] == BOOKING_REMINDER_TYPES
-        for event, lead in zip(
+        assert [e.payload["type"] for e in events] == [
+            t for t in BOOKING_REMINDER_TYPES if t != REMINDER_3D_PAST_DEADLINE_TYPE
+        ]
+        for event, lead, lives_until in zip(
             events,
-            (timedelta(hours=24), timedelta(hours=1), timedelta(minutes=10)),
+            (
+                timedelta(days=3), timedelta(hours=24),
+                timedelta(hours=1), timedelta(minutes=10),
+            ),
+            (anchor - timedelta(hours=24), anchor, anchor, anchor),
             strict=True,
         ):
             p = event.payload
             sent_at = datetime.fromisoformat(p["scheduled_at"])
             assert sent_at == anchor - lead
-            assert datetime.fromisoformat(p["expiry_at"]) == anchor
+            assert datetime.fromisoformat(p["expiry_at"]) == lives_until
             # 3.0.0: cancellation keys travel in the ENVELOPE, never in
             # the letter. This used to assert booking_id / practice_id in
             # action_data and priority == 2 -- true while comms cancelled
@@ -279,6 +291,7 @@ class TestReminderOrchestration:
             scheduled_at=anchor,
             act=BOOKED_ACT,
             timezone="UTC",
+            cancellation_deadline_hours=24,
         )
         await db_session.commit()
 

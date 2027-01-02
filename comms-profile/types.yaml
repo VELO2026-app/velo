@@ -146,6 +146,20 @@ types:
   #    amendment -- see practice.master_reminder_1h at the end of this
   #    file, which carries its own category rather than joining this one. --
 
+  # BE-348: three days before, for the person who may still cancel for
+  # nothing, one of the two: the first names the moment until which he may
+  # and expires at it, the second is for an instance whose deadline is over
+  # by then (a template has no conditions). `respect`, as _24h.
+  booking.reminder_3d:
+    category: reminders
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+
+  booking.reminder_3d_past_deadline:
+    category: reminders
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
+
   booking.reminder_24h:
     category: reminders
     channels: [in_app, telegram, email]
@@ -793,6 +807,15 @@ types:
     channels: [in_app, telegram, email]
     delivery: first_with_address
     recipient_schedule: bypass
+
+  # -- BE-348: three days before, only for a practice somebody is booked on.
+  #    `respect`, unlike _1h: three days are left, it waits for the
+  #    morning. --
+
+  practice.master_reminder_3d:
+    category: master_reminders
+    channels: [in_app, telegram, email]
+    delivery: first_with_address
 
   # -- A participant checked in before the master's practice. POSTED ONE BY
   #    ONE, not as a digest (owner ruling): the check-in carries a comment

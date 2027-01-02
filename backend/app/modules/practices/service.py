@@ -3454,6 +3454,7 @@ async def update_practice(
             revoke_practice_state,
             schedule_booking_reminders,
             schedule_master_practice_reminder,
+            schedule_master_reminder_3d,
             user_timezones,
         )
         act = new_reschedule_act()
@@ -3511,6 +3512,7 @@ async def update_practice(
                 for booking in booked
             ],
         )
+        instance = await read_instance_settings(session)
         for booking in booked:
             await schedule_booking_reminders(
                 session,
@@ -3522,6 +3524,7 @@ async def update_practice(
                 scheduled_at=new_scheduled_at,
                 act=act,
                 timezone=reader_tz.get(str(booking.user_id), "UTC"),
+                cancellation_deadline_hours=instance.cancellation_deadline_hours,
             )
         # BE-33: the master's own reminder rides the same cancel above
         # ("practice:<id>" correlation, MASTER_REMINDER_TYPES) and has to be
@@ -3537,6 +3540,17 @@ async def update_practice(
             act=act,
             timezone=practice.timezone,  # the master reads the practice's zone
         )
+        # BE-348: the one of three days before is a booked practice's only.
+        if booked:
+            await schedule_master_reminder_3d(
+                session,
+                practice_id=str(practice.id),
+                master_user_id=str(practice.master_id),
+                practice_title=practice.title,
+                scheduled_at=new_scheduled_at,
+                act=act,
+                timezone=practice.timezone,
+            )
 
     # BE-102 publish: the publication's effects live in _after_publish, shared
     # with a practice a curator creates for a master (born scheduled).

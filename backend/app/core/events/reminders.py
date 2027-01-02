@@ -18,7 +18,7 @@
 #     own axis only:
 #       "booking:<booking_id>"   -- a participant's series, cancelled
 #                                   per booking (user-targeted);
-#       "practice:<practice_id>" -- the master's own reminder, cancelled
+#       "practice:<practice_id>" -- the master's own reminders, cancelled
 #                                   per practice (no target).
 #     The prefixes exist only so the two axes can never collide by
 #     accident. "Cancel the whole practice" is therefore not one event
@@ -34,7 +34,8 @@
 # move back to an earlier time, answered with the cancelled job (same
 # bytes) -- either way no reminder. So every key carries the act that
 # scheduled it: BOOKED_ACT / PUBLISHED_ACT for the one-off acts whose
-# identity the booking / practice id already is, and a freshly minted
+# identity the booking / practice id already is, first_booking_act() for the
+# booking that made a practice booked, and a freshly minted
 # reschedule act (new_reschedule_act) per move of the practice. Minting
 # is safe because the move itself is gated in the domain: the reschedule
 # branch of update_practice runs only when scheduled_at actually changes,
@@ -49,6 +50,19 @@
 # fired that trigger and rebuilt the 1h leg as
 # practice.master_reminder_1h -- per PRACTICE, not per booking, so it
 # is a sibling of the series rather than a fourth member of it.
+#
+# THREE DAYS BEFORE (BE-348) both sides get one more, held by the person's
+# quiet hours as _24h is:
+#   - the participant, while there is time to cancel for nothing: the text
+#     names the moment until which he may (InstanceSettings
+#     cancellation_deadline_hours). A template has no conditions, so a
+#     deadline that is over by then is ANOTHER TYPE, without that line;
+#   - the master, ONLY IF SOMEBODY IS BOOKED (owner, 30.12). So it hangs on
+#     the bookings, not on the publication: scheduled by the booking that
+#     makes a practice booked, cancelled with the last one that leaves.
+# FROM THE BOOKINGS AND MOVES MADE SINCE (owner, 30.12): a booking of before
+# BE-348 has none, and a practice booked by then has none for its master
+# until it is moved or empties and is booked again.
 #
 # PROMPTS (ID-6): practice_outcome schedules prompt.leave_feedback at
 # outcome + delay (settings), expiring after the settings window. v1
@@ -85,6 +99,13 @@ BOOKED_ACT = "booked"
 PUBLISHED_ACT = "published"
 
 
+def first_booking_act(booking_id: str) -> str:
+    """The act of the booking that made its practice booked (BE-348). It can
+    happen again -- the last person leaves, another comes -- and each time
+    it is another booking."""
+    return f"booked-{booking_id}"
+
+
 def new_reschedule_act() -> str:
     """A fresh act identity for ONE move of a practice (see header)."""
     return f"reschedule-{uuid4().hex}"
@@ -101,7 +122,7 @@ def one_on_one_request_correlation(request_id: str) -> str:
 
 
 def practice_correlation(practice_id: str) -> str:
-    """The envelope correlation of a practice's master reminder."""
+    """The envelope correlation of a practice's master reminders."""
     return f"practice:{practice_id}"
 
 
@@ -138,7 +159,17 @@ BOOKING_REMINDER_SPECS: tuple[ReminderSpec, ...] = (
     ),
 )
 
-BOOKING_REMINDER_TYPES = [spec.type for spec in BOOKING_REMINDER_SPECS]
+# BE-348: three days before, one of the two (module header).
+REMINDER_3D_LEAD = timedelta(days=3)
+REMINDER_3D_TYPE = "booking.reminder_3d"
+REMINDER_3D_PAST_DEADLINE_TYPE = "booking.reminder_3d_past_deadline"
+
+# Every type of a booking's series: what its cancellation names.
+BOOKING_REMINDER_TYPES = [
+    REMINDER_3D_TYPE,
+    REMINDER_3D_PAST_DEADLINE_TYPE,
+    *(spec.type for spec in BOOKING_REMINDER_SPECS),
+]
 
 # BE-33: the master's own session, one hour out. A SEPARATE constant rather
 # than a fourth entry in the series above -- the series is per BOOKING and
@@ -146,7 +177,9 @@ BOOKING_REMINDER_TYPES = [spec.type for spec in BOOKING_REMINDER_SPECS]
 # teaching it. They share an anchor and nothing else.
 MASTER_REMINDER_TYPE = "practice.master_reminder_1h"
 MASTER_REMINDER_LEAD = timedelta(hours=1)
-MASTER_REMINDER_TYPES = [MASTER_REMINDER_TYPE]
+# BE-348: three days before, only for a practice somebody is booked on.
+MASTER_REMINDER_3D_TYPE = "practice.master_reminder_3d"
+MASTER_REMINDER_TYPES = [MASTER_REMINDER_TYPE, MASTER_REMINDER_3D_TYPE]
 
 PROMPT_FEEDBACK_TYPE = "prompt.leave_feedback"
 
@@ -200,13 +233,17 @@ async def schedule_booking_reminders(
     scheduled_at: datetime,
     act: str,
     timezone: str,
+    cancellation_deadline_hours: int,
 ) -> int:
     """Schedule the reminder series for one booking (anchor =
     practice.scheduled_at). Returns the number of reminders emitted
-    (0..3 -- leads already inside the min-lead cutoff are skipped).
+    (0..4 -- leads already inside the min-lead cutoff are skipped).
 
     act: BOOKED_ACT when the booking is made, a new_reschedule_act()
     when the practice moves -- part of every key (see header).
+
+    cancellation_deadline_hours: the instance's setting as it stands, read
+    by the caller -- once for all the bookings of a move.
     """
     now = datetime.now(UTC)
     cutoff = now + timedelta(
@@ -215,14 +252,57 @@ async def schedule_booking_reminders(
     emitted = 0
     when_text = format_event_time(scheduled_at, timezone)
 
-    for spec in BOOKING_REMINDER_SPECS:
-        send_at = scheduled_at - spec.lead
+    # BE-348. A reminder that names the deadline LIVES UNTIL IT, not until
+    # the start: held longer by the person's quiet hours it would say "free
+    # until" a moment already gone; comms expires it instead, and _24h comes
+    # as ever. At the deadline to the second a cancellation is late
+    # (bookings/service.py cancel_booking), so equal is past.
+    #
+    # KNOWN CEILING -- the deadline in the text is the one of the moment of
+    # scheduling.
+    #   1. Mechanics: a cancellation is judged by the setting that stands
+    #      when it is made (cancel_booking). An admin who raises
+    #      cancellation_deadline_hours leaves the reminders already
+    #      scheduled with the later moment: a person who cancels by the text
+    #      is late by the setting and is charged.
+    #   2. Status: acknowledged by design.
+    #   3. Task: none -- owner, 30.12: not rebuilt, the setting is changed
+    #      seldom.
+    #   4. Trigger: a person charged for a cancellation made within the time
+    #      his reminder named, or the setting changed while such reminders
+    #      are scheduled.
+    #   5. Agreed fix: the change of the setting cancels and schedules anew
+    #      the reminders naming a deadline, of every booking still to come,
+    #      in its own transaction.
+    #   6. Rejected: the deadline frozen on the booking -- it changes the
+    #      rule of cancellation, which is money and the owner's; no deadline
+    #      in the text -- the reminder exists for it.
+    send_3d_at = scheduled_at - REMINDER_3D_LEAD
+    free_until = scheduled_at - timedelta(hours=cancellation_deadline_hours)
+    in_time = free_until > send_3d_at
+    # (type, when it is sent, until when it lives, its own variables)
+    series: list[tuple[str, datetime, datetime, dict[str, str]]] = [
+        (
+            REMINDER_3D_TYPE,
+            send_3d_at,
+            free_until,
+            {"free_cancel_until": format_event_time(free_until, timezone)},
+        )
+        if in_time
+        else (REMINDER_3D_PAST_DEADLINE_TYPE, send_3d_at, scheduled_at, {}),
+        *(
+            (spec.type, scheduled_at - spec.lead, scheduled_at, {})
+            for spec in BOOKING_REMINDER_SPECS
+        ),
+    ]
+
+    for type_, send_at, expiry_at, own in series:
         if send_at < cutoff:
             continue
         await emit_notification(
             session,
-            idempotency_key=f"reminder:{booking_id}:{spec.type}:{act}",
-            type=spec.type,
+            idempotency_key=f"reminder:{booking_id}:{type_}:{act}",
+            type=type_,
             target_type="user",
             target_value=user_id,
             action_data={
@@ -232,9 +312,10 @@ async def schedule_booking_reminders(
                 "practice_title": practice_title,
                 "master_name": master_name,
                 "scheduled_at": when_text,
+                **own,
             },
             scheduled_at=send_at,
-            expiry_at=scheduled_at,
+            expiry_at=expiry_at,
             correlation=booking_correlation(booking_id),
         )
         emitted += 1
@@ -276,7 +357,7 @@ async def cancel_practice_reminders(
 ) -> int:
     """Cancel every pending reminder of a practice (cancelled or
     rescheduled): one per-booking cancel for each of `bookings`, plus
-    ONE cancel of the master's reminder by "practice:<practice_id>".
+    ONE cancel of the master's reminders by "practice:<practice_id>".
 
     A FAN-OUT, NOT ONE EVENT: comms cancels by equality on the job's one
     correlation, and a participant's series carries its booking's, not
@@ -339,26 +420,95 @@ async def schedule_master_practice_reminder(
     the reminder would be due already, and scheduling into the past is what
     the cutoff exists to prevent).
     """
-    now = datetime.now(UTC)
-    send_at = scheduled_at - MASTER_REMINDER_LEAD
-    cutoff = now + timedelta(
+    return await _schedule_for_master(
+        session,
+        type_=MASTER_REMINDER_TYPE,
+        lead=MASTER_REMINDER_LEAD,
+        idempotency_key=f"master-reminder:{practice_id}:{act}",
+        practice_id=practice_id,
+        master_user_id=master_user_id,
+        practice_title=practice_title,
+        scheduled_at=scheduled_at,
+        timezone=timezone,
+    )
+
+
+async def schedule_master_reminder_3d(
+    session: AsyncSession,
+    *,
+    practice_id: str,
+    master_user_id: str,
+    practice_title: str,
+    scheduled_at: datetime,
+    act: str,
+    timezone: str,
+) -> bool:
+    """Schedule the master's reminder three days before a practice somebody
+    is booked on (BE-348). That somebody is, the CALLER knows, under the
+    practice's lock.
+
+    act: first_booking_act() of the booking that made it booked, a
+    new_reschedule_act() when a booked practice moves.
+
+    Returns False when the practice starts sooner than that."""
+    return await _schedule_for_master(
+        session,
+        type_=MASTER_REMINDER_3D_TYPE,
+        lead=REMINDER_3D_LEAD,
+        idempotency_key=f"master-reminder-3d:{practice_id}:{act}",
+        practice_id=practice_id,
+        master_user_id=master_user_id,
+        practice_title=practice_title,
+        scheduled_at=scheduled_at,
+        timezone=timezone,
+    )
+
+
+async def cancel_master_reminder_3d(
+    session: AsyncSession, *, practice_id: str,
+) -> None:
+    """The last booking of a practice is gone, the practice is not: its
+    master has nobody to be reminded of three days before. The hour's
+    reminder stays -- he teaches it whether or not anybody booked."""
+    await emit_reminder_cancel(
+        session,
+        types=[MASTER_REMINDER_3D_TYPE],
+        correlation=practice_correlation(practice_id),
+    )
+
+
+async def _schedule_for_master(
+    session: AsyncSession,
+    *,
+    type_: str,
+    lead: timedelta,
+    idempotency_key: str,
+    practice_id: str,
+    master_user_id: str,
+    practice_title: str,
+    scheduled_at: datetime,
+    timezone: str,
+) -> bool:
+    """One reminder of a practice to its master, `lead` before it; False
+    inside the min-lead cutoff."""
+    send_at = scheduled_at - lead
+    cutoff = datetime.now(UTC) + timedelta(
         seconds=settings.booking_reminder_min_lead_seconds,
     )
     if send_at < cutoff:
         return False
 
-    when_text = format_event_time(scheduled_at, timezone)
     await emit_notification(
         session,
-        idempotency_key=f"master-reminder:{practice_id}:{act}",
-        type=MASTER_REMINDER_TYPE,
+        idempotency_key=idempotency_key,
+        type=type_,
         target_type="user",
         target_value=master_user_id,
         action_data={
             "action": "open_practice",
             "params": {"practice_id": practice_id},
             "practice_title": practice_title,
-            "scheduled_at": when_text,
+            "scheduled_at": format_event_time(scheduled_at, timezone),
         },
         scheduled_at=send_at,
         expiry_at=scheduled_at,
@@ -366,6 +516,7 @@ async def schedule_master_practice_reminder(
     )
     logger.info(
         "master_practice_reminder_scheduled",
+        type=type_,
         practice_id=practice_id,
         master_user_id=master_user_id,
     )
@@ -427,7 +578,7 @@ async def schedule_feedback_prompt(
 # WHAT A TRANSITION REVOKES IS LISTED PER TRANSITION, not "the whole
 # family": a reschedule must not take a school's announcement of the
 # practice away, a cancellation must. And no list here names a reminder
-# type -- booking.reminder_* and practice.master_reminder_1h are moved and
+# type -- booking.reminder_* and practice.master_reminder_* are moved and
 # cancelled by the functions above, a reschedule re-schedules them right
 # after; a revocation naming them would take the new ones too
 # (tests/test_notification_states_be171.py holds the lists apart).

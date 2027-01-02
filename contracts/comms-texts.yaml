@@ -90,6 +90,14 @@ types:
     words: core
     variables: [practice_title, scheduled_at]
     from_comms: {email: [open_link, button_text]}
+  booking.reminder_3d:
+    words: core
+    variables: [free_cancel_until, master_name, practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
+  booking.reminder_3d_past_deadline:
+    words: core
+    variables: [master_name, practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
   booking.reminder_24h:
     words: core
     variables: [master_name, practice_title, scheduled_at]
@@ -313,6 +321,10 @@ types:
     variables: [actor_name, practice_title, school_name, unsubscribe_url]
     from_comms: {email: [open_link, button_text]}
   practice.master_reminder_1h:
+    words: core
+    variables: [practice_title, scheduled_at]
+    from_comms: {email: [open_link, button_text]}
+  practice.master_reminder_3d:
     words: core
     variables: [practice_title, scheduled_at]
     from_comms: {email: [open_link, button_text]}

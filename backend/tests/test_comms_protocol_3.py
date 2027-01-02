@@ -319,6 +319,7 @@ async def _series_keys(
         scheduled_at=anchor,
         act=act,
         timezone="UTC",
+        cancellation_deadline_hours=24,
     )
     await session.commit()
     events = await _synth_events(session)
@@ -351,8 +352,11 @@ class TestReminderIdentities:
         comms holds a key forever, whatever became of its job. With the
         anchor in the key and no act, the second A would repeat the bytes
         of the cancelled first A and be answered with that cancelled job.
+
+        Nine keys until BE-348, three a generation; with A more than three
+        days ahead a generation is four.
         """
-        a = datetime.now(UTC) + timedelta(days=3)
+        a = datetime.now(UTC) + timedelta(days=4)
         b = a + timedelta(days=2)
         booked = await _series_keys(db_session, act=BOOKED_ACT, anchor=a)
         moved = await _series_keys(
@@ -361,7 +365,7 @@ class TestReminderIdentities:
         back = await _series_keys(
             db_session, act=new_reschedule_act(), anchor=a,
         )
-        assert len(set(booked) | set(moved) | set(back)) == 9
+        assert len(set(booked) | set(moved) | set(back)) == 12
 
     async def test_the_master_reminder_names_its_act(
         self, db_session: AsyncSession,
@@ -617,7 +621,7 @@ class TestDomainFanOut:
         master_cancels = await _cancels_of(
             db_session, {practice_correlation(practice_id)},
         )
-        assert [c["types"] for c in master_cancels] == [[MASTER_REMINDER_TYPE]]
+        assert [c["types"] for c in master_cancels] == [MASTER_REMINDER_TYPES]
 
     async def test_a_practice_with_no_bookings_cancels_only_the_masters(
         self, client: AsyncClient, db_session: AsyncSession,
@@ -748,6 +752,8 @@ class TestProfileV2:
         # (its rights and the roles' grants); the key set stays exact.
         assert set(doc) == {"version", "types", "oauth"}
         assert doc["version"] == 2
+        # 75 since BE-348 (booking.reminder_3d / _3d_past_deadline,
+        # practice.master_reminder_3d);
         # 72 since BE-407 (practice.meeting_moved / _meeting_moved_admins /
         # _service_busy_admins);
         # 69 since BE-394 (masters.translate_bio, the fourth llm type);
@@ -772,7 +778,7 @@ class TestProfileV2:
         # (practice_created_for_master); 39 after BE-59 B1 (member_demoted);
         # 38 after BE-59 A (master_verification_required,
         # master_offer_closed); 36 before.
-        assert len(doc["types"]) == 72
+        assert len(doc["types"]) == 75
 
     def test_every_record_is_closed(self) -> None:
         """An unknown key refuses comms startup; only x-... is tolerated.
@@ -867,10 +873,12 @@ class TestProfileV2:
         # (practice.created_by_admin), +4 BE-368 (practice.one_on_one_*), +3
         # BE-398 (practice.edited_by_admin / _cancelled_by_admin /
         # _deleted_by_admin), +3 BE-407 (practice.meeting_moved /
-        # _meeting_moved_admins / _service_busy_admins). The llm types are not
+        # _meeting_moved_admins / _service_busy_admins), +3 BE-348
+        # (booking.reminder_3d / _3d_past_deadline,
+        # practice.master_reminder_3d). The llm types are not
         # for people and have no telegram to lose:
         # test_the_llm_types_are_the_two_translations_and_voice.
-        assert len(velo) == 60
+        assert len(velo) == 63
         assert sorted(comms_own) == [
             "msg.participant_message",
             "msg.support_message",
@@ -1089,20 +1097,26 @@ async def test_every_variable_a_reminders_contract_lists_is_sent(
     in the reader's zone: each reminder carries the same time, the one
     format_event_time gives, and exactly the variables its texts contract
     lists (BE-268: the contract, not the profile's sheets, which left for
-    the brands' packages); its action is open_practice."""
+    the brands' packages); its action is open_practice.
+
+    One series was every type until BE-348: the two of three days before
+    exclude each other by the deadline, so it takes two series, one under a
+    deadline still to come and one under a deadline already over."""
     # Next year's, whenever the suite runs: still to come (BE-447).
     anchor = datetime(datetime.now(UTC).year + 1, 3, 7, 18, 30, tzinfo=UTC)
-    await schedule_booking_reminders(
-        db_session,
-        booking_id=SYNTH_BOOKING,
-        user_id=SYNTH_USER,
-        practice_id=SYNTH_PRACTICE,
-        practice_title="Yoga",
-        master_name="Anna",
-        scheduled_at=anchor,
-        act=BOOKED_ACT,
-        timezone="Europe/Berlin",
-    )
+    for booking_id, deadline in ((SYNTH_BOOKING, 24), (SYNTH_BOOKING_2, 72)):
+        await schedule_booking_reminders(
+            db_session,
+            booking_id=booking_id,
+            user_id=SYNTH_USER,
+            practice_id=SYNTH_PRACTICE,
+            practice_title="Yoga",
+            master_name="Anna",
+            scheduled_at=anchor,
+            act=BOOKED_ACT,
+            timezone="Europe/Berlin",
+            cancellation_deadline_hours=deadline,
+        )
     await db_session.commit()
     events = await _synth_events(db_session)
     sent = {e.payload["type"]: e.payload["action_data"] for e in events}

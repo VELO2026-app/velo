@@ -435,7 +435,7 @@
       },
       "notifications": {
         "practiceReminders": "Practice reminders",
-        "practiceRemindersHint": "A day, an hour and 10 minutes before; a feedback request",
+        "practiceRemindersHint": "3 days, a day, an hour and 10 minutes before; a feedback request",
         "bookings": "Bookings and changes",
         "bookingsHint": "Confirmations, cancellations, a spot opened up",
         "messages": "Messages",
