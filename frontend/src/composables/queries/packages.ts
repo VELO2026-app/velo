@@ -21,7 +21,7 @@ import { computed, type ComputedRef } from 'vue'
 import { defineQueryOptions, useQuery } from '@pinia/colada'
 import { previewPurchase } from '@/api/bookings'
 import { getMyPackages } from '@/api/packages'
-import type { PackageResponse } from '@/api/types'
+import type { PackageResponse, PreviewPurchaseResponse } from '@/api/types'
 import { keys } from '@/composables/queries/keys'
 import { screenQueryState, type ScreenQueryState } from '@/composables/queries/screenState'
 
@@ -43,31 +43,42 @@ export const practicePayerQuery = defineQueryOptions(
   }),
 )
 
+/** What a screen reads about who would pay a booking of one practice. */
+export interface PracticePayer {
+  /**
+   * Whether the client would pay the booking themselves (FE-459). False until
+   * the first answer, so what depends on it does not appear and vanish, and
+   * where the server names a company. True when no answer came: the server
+   * still refuses a company's client at the purchase (`company_pays`).
+   */
+  selfPays: ComputedRef<boolean>
+  /** The server's answer; undefined while none is held, a failed request included. */
+  quote: ComputedRef<PreviewPurchaseResponse | undefined>
+}
+
 /**
- * Whether the client would pay a booking of the practice themselves (FE-459).
- *
- * False until the first answer, so what depends on it does not appear and
- * vanish, and where the server names a company. True when no answer came: the
- * server still refuses a company's client at the purchase (`company_pays`).
+ * Who would pay a booking of the practice.
  *
  * @param practiceId - the practice asked about
  * @param enabled - whether this screen has anything to ask about
  */
-export function useSelfPays(
-  practiceId: () => string,
-  enabled: () => boolean,
-): ComputedRef<boolean> {
+export function usePracticePayer(practiceId: () => string, enabled: () => boolean): PracticePayer {
   const query = useQuery(() => practicePayerQuery({ practiceId: practiceId(), enabled: enabled() }))
-  return computed(() => {
-    const answer = query.data.value
-    return answer === undefined ? query.error.value != null : !answer.company_school_id
-  })
+  return {
+    selfPays: computed(() => {
+      const answer = query.data.value
+      return answer === undefined ? query.error.value != null : !answer.company_school_id
+    }),
+    quote: computed(() => query.data.value),
+  }
 }
 
 /** What a screen reads from the client's packages. */
 export interface MyPackages extends ScreenQueryState {
   /** The packages as the server lists them; empty until the first answer. */
   packages: ComputedRef<PackageResponse[]>
+  /** An answer is held: only then does an empty list mean "no packages". */
+  known: ComputedRef<boolean>
   /** The last request failed over a held answer and none is running: it may be out of date. */
   refreshFailed: ComputedRef<boolean>
   /** Ask again now. Never rejects: a failure lands on the entry. */
@@ -85,6 +96,7 @@ export function useMyPackages(enabled: () => boolean): MyPackages {
   return {
     ...screenQueryState(query),
     packages: computed(() => query.data.value ?? []),
+    known: computed(() => query.data.value !== undefined),
     refreshFailed: computed(
       () =>
         query.data.value !== undefined &&

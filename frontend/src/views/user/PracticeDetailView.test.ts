@@ -1695,6 +1695,26 @@ describe('PracticeDetailView', () => {
       const buy = (): Element | null =>
         host?.querySelector('[data-testid="practice-buy-package"]') ?? null
 
+      // FE-563: the page's own company queries are off once booked and share
+      // their cache entries with the block's.
+      it('on a booked session are offered once the company limit is used up', async () => {
+        practicesState.selected = practice({ school_id: 's1' })
+        bookingsState.bookings = [booking()]
+        previewPurchase.mockResolvedValue({ company_school_id: null, package_id: null })
+        getMyCompanySessions.mockResolvedValue([{ school_id: 's1', session_limit: 3 }])
+        mount()
+        await vi.waitFor(() => expect(buy()).not.toBeNull())
+      })
+
+      it('on a booked session are not offered as a first purchase', async () => {
+        practicesState.selected = practice()
+        bookingsState.bookings = [booking()]
+        mount()
+        await vi.waitFor(() => expect(previewPurchase).toHaveBeenCalled())
+        for (let i = 0; i < 10; i++) await nextTick()
+        expect(buy()).toBeNull()
+      })
+
       it.each([
         ['before the request is sent', null, 'Записаться'],
         ['while the master decides', request(), 'Запрос отправлен'],
