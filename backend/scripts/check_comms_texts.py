@@ -19,7 +19,11 @@
 #   - the brand packages pinned in .github/brand-skins.json (main): a brand
 #     whose pin names no `texts` directory, or whose package has no comms/,
 #     is reported "not checked" and passes; a comms/ that is there is
-#     checked whole, and any problem is a failure.
+#     checked whole, and any problem is a failure;
+#   - what the frontend's image asks of an instance's texts package
+#     (needs_problems, BE-470): the file its build makes out of the same two
+#     (frontend/scripts/export-comms-needs.mjs), read here by another parser
+#     and another hand -- `--needs <file>`.
 #
 # THE LANGUAGES of a package: its manifest (primer-package.yaml) declares
 # none today (texts contract 1.0: schema and contract only), so the set is
@@ -31,7 +35,7 @@
 # The suite imports this module (tests/notification_guard.py, tests/
 # test_comms_texts_contract.py); CI runs it (.github/workflows/
 # comms-texts.yml):
-#   python backend/scripts/check_comms_texts.py --brands <dir>
+#   python backend/scripts/check_comms_texts.py --brands <dir> [--needs <file>]
 # where <dir> holds the brand checkouts of fetch-brand-skins.mjs
 # (<dir>/<brand>). Exit 0 -- nothing wrong (some brands may be "not
 # checked"), 1 -- a problem, 2 -- the arguments or the repository's own
@@ -44,28 +48,15 @@ import json
 import string
 import sys
 from collections.abc import Iterable, Mapping
+from functools import cache
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-# Channels a person reads; `llm` is read by a model.
+# Channels a person reads (the contract's `channels`, held equal by the suite);
+# `llm` is read by a model.
 PERSON_CHANNELS = frozenset({"in_app", "telegram", "email"})
-
-# The fields comms needs in a template of each channel for a request that
-# carries no title/body (comms v4.4, form E), and the ones it may also have.
-REQUIRED_FIELDS = {
-    "in_app": ("title", "body"),
-    "telegram": ("title", "body"),
-    "email": ("subject", "body"),
-}
-OPTIONAL_FIELDS = {
-    "in_app": (),
-    "telegram": ("button_text", "disable_preview", "silent"),
-    # html: the letter's HTML in the frame (comms v4.5, part B; BE-290) --
-    # read as the body is: the same variables of the same type.
-    "email": ("button_text", "html"),
-}
 
 # The frame of a letter (comms v4.5, part A; BE-290): the strings under the
 # key `email_frame:` of a sheet. A string is one for every letter, so it may
@@ -155,6 +146,30 @@ def load_contract(path: Path | None = None) -> dict[str, dict[str, Any]]:
             "contracts/comms-texts.yaml: expected {version: 1, types: {...}}"
         )
     return doc["types"]
+
+
+@cache
+def channel_fields() -> dict[str, dict[str, tuple[str, ...]]]:
+    """The contract's `channels`: channel -> {required, optional} fields."""
+    raw = load_yaml(find("contracts/comms-texts.yaml")).get("channels")
+    if not isinstance(raw, dict) or set(raw) != PERSON_CHANNELS:
+        raise ValueError(
+            f"contracts/comms-texts.yaml: channels must be {sorted(PERSON_CHANNELS)}"
+        )
+    out: dict[str, dict[str, tuple[str, ...]]] = {}
+    for channel, kinds in raw.items():
+        if (
+            not isinstance(kinds, dict)
+            or set(kinds) != {"required", "optional"}
+            or not all(isinstance(names, list) for names in kinds.values())
+            or not kinds["required"]
+        ):
+            raise ValueError(
+                f"contracts/comms-texts.yaml: channels/{channel}: "
+                "expected {required: [...], optional: [...]}"
+            )
+        out[channel] = {kind: tuple(names) for kind, names in kinds.items()}
+    return out
 
 
 def load_profile(path: Path | None = None) -> dict[str, dict[str, Any]]:
@@ -281,18 +296,18 @@ def template_problems(
                     problems.append(f"{locale}/{type_key}/{channel}: no template")
             for channel in sorted(set(channels) & set(people[type_key])):
                 fields = channels[channel] or {}
+                known = channel_fields()[channel]
                 where = f"{locale}/{type_key}/{channel}"
                 if cover:
-                    for name in REQUIRED_FIELDS[channel]:
+                    for name in known["required"]:
                         if (
                             not isinstance(fields.get(name), str)
                             or not fields[name].strip()
                         ):
                             problems.append(f"{where}: no {name}")
-                    known = set(REQUIRED_FIELDS[channel]) | set(
-                        OPTIONAL_FIELDS[channel]
-                    )
-                    for name in sorted(set(fields) - known):
+                    for name in sorted(
+                        set(fields) - {*known["required"], *known["optional"]}
+                    ):
                         problems.append(f"{where}: unknown field {name!r}")
                 allowed = allowed_reads(record, channel)
                 for name, text in fields.items():
@@ -315,6 +330,60 @@ def template_problems(
                                 "or conversion comms does not know"
                             )
     return sorted(set(problems))
+
+
+def must_have_words(record: Mapping[str, Any]) -> bool:
+    """A type whose template the words hang on: velo sends none for `core`,
+    and for `comms` nobody does -- the letter with the code of the sign-in.
+    The others: `request` brings its own words, and a `core` type of no
+    sender reaches nobody."""
+    if record.get("words") == "comms":
+        return True
+    return record.get("words") == "core" and record.get("emitted") is not False
+
+
+def needs_problems(
+    needs: Any,
+    contract: Mapping[str, Mapping[str, Any]],
+    profile: Mapping[str, Mapping[str, Any]],
+) -> list[str]:
+    """What the frontend's image asks of a texts package against the contract
+    and the profile: the same types, channels and fields, `required` where
+    must_have_words() says so, and every other type of the profile known."""
+    if (
+        not isinstance(needs, dict)
+        or not isinstance(needs.get("types"), dict)
+        or not isinstance(needs.get("others"), list)
+    ):
+        return ["needs: expected {release, commit, types: {...}, others: [...]}"]
+    expected = {
+        type_key: {
+            "required": must_have_words(contract[type_key]),
+            "channels": {
+                channel: list(channel_fields()[channel]["required"])
+                for channel in channels
+            },
+        }
+        for type_key, channels in person_types(profile).items()
+        if type_key in contract
+    }
+    got = needs["types"]
+    problems = [
+        f"needs: {type_key}: {'missing' if type_key in expected else 'unknown'}"
+        for type_key in sorted(set(expected) ^ set(got))
+    ]
+    problems += [
+        f"needs: {type_key}: {got[type_key]}, expected {expected[type_key]}"
+        for type_key in sorted(set(expected) & set(got))
+        if got[type_key] != expected[type_key]
+    ]
+    problems += [
+        f"needs: others: {type_key}"
+        for type_key in sorted(
+            set(needs["others"]) ^ (set(profile) - set(person_types(profile)))
+        )
+    ]
+    return problems
 
 
 def frame_problems(
@@ -413,10 +482,17 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser.add_argument(
         "--pins", type=Path, default=None, help="default: .github/brand-skins.json"
     )
+    parser.add_argument(
+        "--needs", type=Path, default=None, help="of export-comms-needs.mjs"
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
     try:
         contract = load_contract()
         profile = load_profile()
+        channel_fields()
+        needs = (
+            json.loads(args.needs.read_text(encoding="utf-8")) if args.needs else None
+        )
         pins = json.loads(
             (args.pins or find(".github/brand-skins.json")).read_text(encoding="utf-8")
         )
@@ -424,6 +500,8 @@ def main(argv: Iterable[str] | None = None) -> int:
         print(f"cannot read: {exc}", file=sys.stderr)
         return 2
     problems = contract_problems(contract, profile)
+    if args.needs:
+        problems += needs_problems(needs, contract, profile)
     lines, found = check_brands(pins, args.brands, contract, profile)
     problems += found
     for line in lines:

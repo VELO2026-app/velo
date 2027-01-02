@@ -10,7 +10,7 @@
 # as test_be271_email_login.install_fake_comms.
 #
 # It answers as comms deploy/contract/openapi.json describes /api/v1/login/*
-# (v4.4 = v4.5 = v4.6), and the contract guard holds it to that file:
+# (v4.4 = v4.5 = v4.6 = v4.7), and the contract guard holds it to that file:
 #   POST /api/v1/login/start    -> 200 {state (43 characters), authorize_url,
 #                                  expires_at}; the attempt kept with its
 #                                  redirect_uri and bot_access;

@@ -19,7 +19,11 @@ packages/*/dist
 backend
 storage
 loadtest
-comms-profile
+# BE-470: the channels of each notification, for what validate-texts asks of
+# a brand's texts (the Dockerfile's step export-comms-needs); nothing else of
+# the profile goes into this build.
+comms-profile/*
+!comms-profile/types.yaml
 docs
 diagrams
 Design_prototype

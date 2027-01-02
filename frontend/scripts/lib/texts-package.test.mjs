@@ -7,7 +7,9 @@ import { dirname, join } from 'node:path'
 
 import primer from './texts-package.mjs'
 import { readBaseTexts } from '../export-base-texts.mjs'
+import { readCommsNeeds } from '../export-comms-needs.mjs'
 import { validateTexts } from '../validate-texts.mjs'
+import { fullSheet } from './comms-sheet.fixture.mjs'
 
 const MANIFEST = 'schema: 1\ncontract: "1.0"\n'
 const BASE = {
@@ -20,7 +22,9 @@ const BASE = {
 }
 
 /**
- * A package and its base on disk; `files` are the package's.
+ * A package and its base on disk; `files` are the package's. All but what its
+ * comms/ says (BE-470: texts-package-comms.test.mjs), so a package here needs
+ * no notification texts.
  *
  * @param {Record<string, string>} files
  * @param {Record<string, object>} [base]
@@ -36,7 +40,8 @@ function check(files, base = BASE) {
     mkdirSync(join(root, 'base'))
     for (const [lang, messages] of Object.entries(base))
       writeFileSync(join(root, 'base', `${lang}.json`), JSON.stringify(messages))
-    return primer.checkTexts(join(root, 'pkg'), join(root, 'base'))
+    const { problems, warnings } = primer.checkPackage(join(root, 'pkg'), join(root, 'base'))
+    return { problems, warnings }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -157,11 +162,11 @@ test('a symlink and an executable file are refused', () => {
     symlinkSync('/etc/hosts', join(root, 'pkg/ui/ru.json'))
     writeFileSync(join(root, 'pkg/comms/x.sh'), '#!/bin/sh')
     chmodSync(join(root, 'pkg/comms/x.sh'), 0o755)
-    const text = primer.checkTexts(join(root, 'pkg'), join(root, 'base')).problems.join('\n')
+    const text = primer.checkPackage(join(root, 'pkg'), join(root, 'base')).problems.join('\n')
     assert.match(text, /ui\/ru\.json: a symlink/)
     assert.match(text, /comms\/x\.sh: executable/)
     assert.match(
-      primer.checkTexts(join(root, 'nope'), join(root, 'base')).problems.join('\n'),
+      primer.checkPackage(join(root, 'nope'), join(root, 'base')).problems.join('\n'),
       /nope: not a directory/,
     )
   } finally {
@@ -191,6 +196,11 @@ test('the real base texts: an override of every kind of message passes', () => {
     writeFileSync(join(root, 'pkg/primer-package.yaml'), MANIFEST)
     const months = real.ru.dates.shortMonths.map((m) => `${m}.`)
     writeFileSync(join(root, 'pkg/ui/ru.json'), JSON.stringify({ dates: { shortMonths: months } }))
+    // Since BE-470 velo asks for the notification texts too: none of them was
+    // needed when this package was written.
+    mkdirSync(join(root, 'pkg/comms'))
+    for (const lang of Object.keys(real))
+      writeFileSync(join(root, `pkg/comms/${lang}.yaml`), fullSheet(readCommsNeeds('r', 'c')))
     const r = validateTexts(join(root, 'pkg'))
     assert.deepEqual(r.problems, [])
     assert.deepEqual(r.warnings, [NO_LEGAL])
@@ -264,7 +274,7 @@ test('a symlink or an executable file under payments/ is refused, as under comms
     symlinkSync('/etc/hosts', join(root, 'pkg/payments/texts/en.json'))
     writeFileSync(join(root, 'pkg/payments/x.sh'), '#!/bin/sh')
     chmodSync(join(root, 'pkg/payments/x.sh'), 0o755)
-    const text = primer.checkTexts(join(root, 'pkg'), join(root, 'base')).problems.join('\n')
+    const text = primer.checkPackage(join(root, 'pkg'), join(root, 'base')).problems.join('\n')
     assert.match(text, /payments\/texts\/en\.json: a symlink/)
     assert.match(text, /payments\/x\.sh: executable/)
   } finally {

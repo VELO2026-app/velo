@@ -9,7 +9,9 @@
 #      no in_app -- so reads only, no coverage);
 #   3. the checker of a brand's comms/ (backend/scripts/
 #      check_comms_texts.py): coverage of types, channels and fields per
-#      locale, the variables read, the pins with and without a texts package.
+#      locale, the variables read, the pins with and without a texts package;
+#   4. the fields of a channel, which the contract holds (BE-470), and what
+#      the frontend's image asks of a texts package against the contract.
 # The jobs themselves are held to the contract by tests/notification_guard.py.
 # No database: pure files.
 # =============================================================================
@@ -336,3 +338,117 @@ def test_the_pins_with_and_without_a_texts_package(tmp_path: Path) -> None:
         "c: not checked -- the pin names no texts package",
     ]
     assert problems == ["d: the pinned texts package missing/ is not in the checkout"]
+
+
+# ---------------------------------------------------------------------------
+# 4. the fields of a channel; what the image asks of a texts package (BE-470)
+# ---------------------------------------------------------------------------
+
+
+def test_the_contract_holds_the_fields_of_a_channel() -> None:
+    """Data of the contract since BE-470, two constants of the checker until
+    then: the very same fields, so the check of a brand asks no less."""
+    assert cct.channel_fields() == {
+        "in_app": {"required": ("title", "body"), "optional": ()},
+        "telegram": {
+            "required": ("title", "body"),
+            "optional": ("button_text", "disable_preview", "silent"),
+        },
+        "email": {"required": ("subject", "body"), "optional": ("button_text", "html")},
+    }
+    assert set(cct.channel_fields()) == cct.PERSON_CHANNELS
+    assert not hasattr(cct, "REQUIRED_FIELDS")
+    assert not hasattr(cct, "OPTIONAL_FIELDS")
+
+
+@pytest.mark.parametrize(
+    "channels",
+    [
+        None,
+        "  in_app: {required: [title], optional: []}",
+        "  in_app: {required: [], optional: []}\n"
+        "  telegram: {required: [title], optional: []}\n"
+        "  email: {required: [body], optional: []}",
+        "  in_app: {required: [title]}\n"
+        "  telegram: {required: [title], optional: []}\n"
+        "  email: {required: [body], optional: []}",
+    ],
+    ids=["none", "a channel short", "nothing required", "no optional"],
+)
+def test_a_contract_without_its_fields_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, channels: str | None
+) -> None:
+    path = tmp_path / "c.yaml"
+    head = f"channels:\n{channels}\n" if channels else ""
+    path.write_text(f"version: 1\n{head}types: {{}}\n", encoding="utf-8")
+    monkeypatch.setattr(cct, "find", lambda _: path)
+    with pytest.raises(ValueError, match="channels"):
+        cct.channel_fields.__wrapped__()
+
+
+def _needs() -> dict:
+    """What frontend/scripts/export-comms-needs.mjs writes -- there is no node
+    in this image: CI compares the real file (comms-texts.yml)."""
+    asked = set(PEOPLE) - {"system.announcement", "prompt.leave_review"}
+    return {
+        "release": "r",
+        "commit": "c",
+        "types": {
+            type_key: {
+                "required": type_key in asked,
+                "channels": {
+                    channel: ["subject" if channel == "email" else "title", "body"]
+                    for channel in channels
+                },
+            }
+            for type_key, channels in PEOPLE.items()
+        },
+        "others": sorted(set(PROFILE) - set(PEOPLE)),
+    }
+
+
+def test_the_machine_asks_for_all_but_two_of_what_ci_asks() -> None:
+    """CI holds a brand complete: a template of every type a person reads. The
+    machine asks for the ones whose words are nowhere else. THE DIFFERENCE IS
+    THESE TWO: an announcement comes with its words, and nobody sends the
+    request for a review. A new type is asked for, or joins them here with its
+    reason; there is no third way."""
+    assert cct.needs_problems(_needs(), CONTRACT, PROFILE) == []
+    asked = {t for t, r in CONTRACT.items() if cct.must_have_words(r)}
+    assert set(PEOPLE) - asked == {"system.announcement", "prompt.leave_review"}
+    # Sent by no code of velo, and asked for: comms sends it, and nobody has
+    # words for it but the template.
+    assert "login.email_code" in asked
+
+
+@pytest.mark.parametrize(
+    "mutate,expected",
+    [
+        (lambda n: n["types"].pop("account.exists"), "needs: account.exists: missing"),
+        (lambda n: n["types"].update(x={}), "needs: x: unknown"),
+        (
+            lambda n: n["types"]["login.email_code"].update(required=False),
+            "needs: login.email_code: {",
+        ),
+        (
+            lambda n: n["types"]["system.announcement"].update(required=True),
+            "needs: system.announcement: {",
+        ),
+        (
+            lambda n: n["types"]["booking.confirmed"]["channels"].pop("email"),
+            "needs: booking.confirmed: {",
+        ),
+        (
+            lambda n: n["types"]["account.exists"]["channels"].update(email=["body"]),
+            "needs: account.exists: {",
+        ),
+        (lambda n: n["others"].remove("voice.transcribe"), "others: voice.transcribe"),
+        (lambda n: n.pop("others"), "needs: expected {"),
+        (lambda n: n.update(types=None), "needs: expected {"),
+    ],
+)
+def test_needs_apart_from_the_contract_are_named(mutate, expected: str) -> None:
+    needs = _needs()
+    mutate(needs)
+    problems = cct.needs_problems(needs, CONTRACT, PROFILE)
+    assert len(problems) == 1 and expected in problems[0], problems

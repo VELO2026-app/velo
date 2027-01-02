@@ -30,9 +30,14 @@
 #
 # THE CHANNELS ARE THE PROFILE'S (comms-profile/types.yaml), not repeated
 # here: a type routed to [in_app, telegram, email] needs a template in
-# each of the three, one routed to [email] in email alone. The fields a template closes per channel:
-# in_app -- title, body; telegram -- title, body (button_text optional);
-# email -- subject, body (button_text optional).
+# each of the three, one routed to [email] in email alone.
+#
+# `channels` -- the channels a person reads and the fields of a template in
+# each (BE-470: data, read by both checks below, in place of a list in each):
+# `required` -- without one of them a job that carries no title/body has
+# nothing to say there (comms v4.4, form E); `optional` -- the others comms
+# takes: the button's label, the presentation flags of Telegram, the letter's
+# HTML in the frame.
 #
 # `words`: `core` -- the templates write every word (BE-269 part 2): the
 # job carries the variables alone, no title, no body.
@@ -58,9 +63,23 @@
 # (every job the suite writes carries exactly the type's variables, none
 # None), backend/scripts/check_comms_texts.py with .github/workflows/
 # comms-texts.yml (the comms/ templates of the brand packages pinned in
-# .github/brand-skins.json against this file and the profile).
+# .github/brand-skins.json against this file and the profile), and
+# `validate-texts` of the frontend's image (BE-470): the machine runs it over
+# an instance's texts package. Its build writes what it asks for out of this
+# file and the profile (frontend/scripts/export-comms-needs.mjs) -- less than
+# CI asks of a brand: the types without whose template a person gets no words.
 # =============================================================================
 version: 1
+channels:
+  in_app:
+    required: [title, body]
+    optional: []
+  telegram:
+    required: [title, body]
+    optional: [button_text, disable_preview, silent]
+  email:
+    required: [subject, body]
+    optional: [button_text, html]
 types:
   booking.confirmed:
     words: core

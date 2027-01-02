@@ -7,7 +7,9 @@
 //
 // The check itself is scripts/lib/texts-package.mjs, copied beside this file
 // as package.js (Dockerfile); the product's base texts are the <lang>.json
-// files of /usr/local/lib/primer/texts (scripts/export-base-texts.mjs).
+// files of /usr/local/lib/primer/texts (scripts/export-base-texts.mjs), and
+// what velo needs of the notification texts is comms-needs.json beside it
+// (scripts/export-comms-needs.mjs).
 
 import primer from '/usr/local/lib/primer/package.js'
 
@@ -22,6 +24,7 @@ const dir = process.argv[2]
 const result = primer.checkTexts(dir)
 result.warnings.forEach((warning) => console.log(`${command}: warning: ${warning}`))
 result.problems.forEach((problem) => console.log(`${command}: ${problem}`))
+if (result.lacking) console.log(`${command}: ${result.lacking}`)
 if (result.problems.length > 0) {
   throw new Error(`${command}: ${dir}: ${result.problems.length} problem(s)`)
 }

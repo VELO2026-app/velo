@@ -13,6 +13,11 @@
 #     there, every variable read one the contract allows -- else red.
 # A pin is raised only by a PR, so a red here stops the raise.
 #
+# AND what the machine asks (BE-470): the set of texts the image's
+# validate-texts requires, written as its build writes it, against the
+# contract and the profile (--needs: no type is in neither the set nor the
+# list of differences), and validate-texts itself over every pinned brand.
+#
 # AND comms' own check (BE-268): comms at the tag and commit of primer.lock
 # -- the one place of the version --, its requirements.lock with hashes, and
 # `comms validate --profile comms-profile --texts <brand>/<texts>/comms
@@ -36,6 +41,10 @@ on:
       - .github/scripts/fetch-brand-skins.mjs
       - backend/scripts/check_comms_texts.py
       - backend/requirements.txt
+      - frontend/scripts/export-base-texts.mjs
+      - frontend/scripts/export-comms-needs.mjs
+      - frontend/scripts/validate-texts.mjs
+      - frontend/scripts/lib/texts-package.mjs
       - .github/workflows/comms-texts.yml
   pull_request:
     branches: [deploy-machine]
@@ -47,6 +56,10 @@ on:
       - .github/scripts/fetch-brand-skins.mjs
       - backend/scripts/check_comms_texts.py
       - backend/requirements.txt
+      - frontend/scripts/export-base-texts.mjs
+      - frontend/scripts/export-comms-needs.mjs
+      - frontend/scripts/validate-texts.mjs
+      - frontend/scripts/lib/texts-package.mjs
       - .github/workflows/comms-texts.yml
 
 concurrency:
@@ -85,8 +98,40 @@ jobs:
         working-directory: backend
         run: 'pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt'
 
-      - name: Check the brand comms templates
-        run: python backend/scripts/check_comms_texts.py --brands "$RUNNER_TEMP/brands"
+      # BE-470: the image's validate-texts reads YAML with `yaml` of the
+      # frontend at its build; the same install here.
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.4.2
+
+      - name: Install the frontend (frozen lockfile)
+        run: pnpm install --frozen-lockfile --filter velo-frontend
+
+      - name: What the image asks of a brand's texts
+        run: node frontend/scripts/export-comms-needs.mjs "$RUNNER_TEMP/comms-needs.json" ci "$GITHUB_SHA"
+
+      - name: Check the brand comms templates, and what the image asks of them
+        run: python backend/scripts/check_comms_texts.py --brands "$RUNNER_TEMP/brands" --needs "$RUNNER_TEMP/comms-needs.json"
+
+      # The machine's check of an instance's texts package, over every pinned
+      # brand: a pin it refuses would be refused on the servers.
+      - name: validate-texts, every pinned brand
+        run: |
+          python - <<'PY'
+          import json, os, subprocess, sys
+          temp = os.environ["RUNNER_TEMP"]
+          pins = json.load(open(".github/brand-skins.json"))["brands"]
+          failed = False
+          for brand, pin in sorted(pins.items()):
+              if not pin.get("texts"):
+                  print(f"{brand}: not checked -- the pin names no texts package", flush=True)
+                  continue
+              package = f"{temp}/brands/{brand}/{pin['texts']}"
+              run = subprocess.run(["node", "frontend/scripts/validate-texts.mjs", package])
+              print(f"{brand}: validate-texts exit {run.returncode}", flush=True)
+              failed |= run.returncode != 0
+          sys.exit(1 if failed else 0)
+          PY
 
       # comms by the lock: the tag and the commit of primer.lock, checked
       # against each other; its own pins, hashes required, in a venv of

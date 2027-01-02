@@ -45,8 +45,9 @@
 // docker is a separate axis, by path alone (a comment in the Dockerfile or
 // nginx.conf counts): the files the image build reads that the other jobs
 // never exercise -- frontend/Dockerfile, frontend/nginx*, frontend/vite.config.ts, editions.json, the
-// lockfile, pnpm-workspace.yaml, the workspace manifests, .dockerignore and
-// the smoke script. A PR without them does not pay for an image build.
+// lockfile, pnpm-workspace.yaml, the workspace manifests, .dockerignore,
+// validate-texts with what it asks for (BE-470: the texts contract and the
+// profile of comms; njs runs it in the image alone) and the smoke script. A PR without them does not pay for an image build.
 //
 // PUSH (FE-187): `--push <before> <sha>` classifies everything the push
 // brought, before..sha -- a push can carry several commits (a batch) -- with
@@ -151,6 +152,10 @@ const DOCKER = [
   /^(frontend\/|packages\/[^/]+\/)?package\.json$/,
   /^\.dockerignore$/,
   /^\.github\/scripts\/docker-smoke\.mjs$/,
+  /^frontend\/scripts\/export-(base-texts|comms-needs)\.mjs$/,
+  /^frontend\/scripts\/lib\/(texts-package|comms-sheet\.fixture)\.mjs$/,
+  /^contracts\/comms-texts\.yaml$/,
+  /^comms-profile\/types\.yaml$/,
 ]
 
 // Comment-line prefixes per extension. Deliberately narrow: `#` is NOT a

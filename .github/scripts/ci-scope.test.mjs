@@ -176,6 +176,22 @@ test('pull request: the shared brand clone -> the full gate', () => {
   assert.equal(got.docker, 'true')
 })
 
+// BE-470: what validate-texts asks for is made by the image's build, and njs
+// runs the check nowhere but there.
+test('the notification contract, the profile and validate-texts -> the image too', () => {
+  for (const file of [
+    'contracts/comms-texts.yaml',
+    'comms-profile/types.yaml',
+    'frontend/scripts/export-comms-needs.mjs',
+    'frontend/scripts/lib/texts-package.mjs',
+  ]) {
+    const { dir, git, commit } = repo()
+    const before = git('rev-parse', 'HEAD')
+    const sha = commit({ [file]: 'a: 1\n' })
+    assert.equal(classify(dir, '--push', before, sha).docker, 'true', file)
+  }
+})
+
 test('pull request: the merge commit against its first parent, as before', () => {
   const { dir, commit } = repo()
   commit({ 'backend/app/main.py': 'x = 4\n' })

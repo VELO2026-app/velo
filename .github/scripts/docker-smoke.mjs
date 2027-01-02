@@ -23,12 +23,20 @@
 //   /build-info.json      -- the release/commit the build was given.
 //   assets/               -- the master's computer workplace is in the build
 //                            (FE-425): its chunk exists only with it on.
+//   validate-texts        -- run as the machine runs it, over a package with
+//                            every notification text this build needs and over
+//                            one without one of them (BE-470): the check under
+//                            the image's own njs, on the needs the image
+//                            carries, with the release and commit of the build.
 //
 // Node stdlib + the docker CLI only.
 // Usage: node .github/scripts/docker-smoke.mjs <image> [expected-commit] [expected-release]
 // =============================================================================
 import { execFileSync, spawnSync } from 'node:child_process'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fullSheet } from '../../frontend/scripts/lib/comms-sheet.fixture.mjs'
 
 const [image, expectedCommit, expectedRelease] = process.argv.slice(2)
 if (!image) {
@@ -230,6 +238,43 @@ try {
     assets.some((file) => /^MasterWorkplace-[\w-]+\.js$/.test(file)),
     "the image carries the master's computer workplace (assets/MasterWorkplace-*.js)",
   )
+
+  // --- validate-texts over a package of texts (BE-470) ----------------------
+  const lib = '/usr/local/lib/primer'
+  const needs = json(docker('exec', name, 'cat', `${lib}/comms-needs.json`))
+  const languages = docker('exec', name, 'ls', `${lib}/texts`)
+    .split('\n')
+    .map((file) => file.replace(/\.json$/, ''))
+  const type = Object.keys(needs?.types ?? {}).find((t) => needs.types[t].required)
+  check(type !== undefined && languages.length > 0, 'the image says which notification texts it needs')
+  const texts = mkdtempSync(join(tmpdir(), 'velo-texts-'))
+  try {
+    mkdirSync(join(texts, 'comms'))
+    writeFileSync(join(texts, 'primer-package.yaml'), 'schema: 1\ncontract: "1.0"\n')
+    for (const language of languages) writeFileSync(join(texts, `comms/${language}.yaml`), fullSheet(needs))
+    // Root of the container without capabilities reads what anybody may.
+    chmodSync(texts, 0o755)
+    // The machine's own way (pridem steps/packages.py): no network, no capability.
+    const validate = () => {
+      const run = spawnSync(
+        'docker',
+        ['run', '--rm', '--network', 'none', '--cap-drop', 'ALL', '-v', `${texts}:/srv/texts:ro`, image, 'validate-texts', '/srv/texts'],
+        { encoding: 'utf8', timeout: 60_000 },
+      )
+      return { status: run.status, said: `${run.stdout}${run.stderr}` }
+    }
+    const good = validate()
+    check(good.status === 0, `validate-texts passes a package with every text (exit ${good.status}: ${good.said.trim()})`)
+    writeFileSync(join(texts, `comms/${languages[0]}.yaml`), fullSheet(needs, (t) => t === type))
+    const bad = validate()
+    const velo = `velo ${expectedRelease ?? needs.release} (${(expectedCommit ?? needs.commit).slice(0, 8)})`
+    check(bad.status === 1, `validate-texts refuses a package without ${type} (exit ${bad.status})`)
+    for (const said of [`comms/${languages[0]}.yaml: ${type}: missing: `, `; needed by ${velo}: `]) {
+      check(bad.said.includes(said), `validate-texts says ${JSON.stringify(said)} (got ${JSON.stringify(bad.said)})`)
+    }
+  } finally {
+    rmSync(texts, { recursive: true, force: true })
+  }
 
   exitCode = failures.length ? 1 : 0
 } catch (err) {

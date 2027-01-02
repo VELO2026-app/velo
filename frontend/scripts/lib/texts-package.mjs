@@ -21,9 +21,13 @@
 //                          nested objects, string leaves, arrays of strings
 //                          where the base has them. <lang> must be one of the
 //                          product's languages
-//   comms/**               overrides of the comms profile. NOT read here --
-//                          `validate --profile` of comms checks it (contract 3
-//                          item 27); this product only keeps it to plain files
+//   comms/<lang>.yaml      the words of every notification: type -> channel ->
+//                          field. What velo needs of them is checked here
+//                          (BE-470, THE NOTIFICATIONS below); their form --
+//                          variables, markup, lengths, email_frame, oauth --
+//                          is comms' own `validate --profile --texts`
+//                          (contract 3 item 27). Any other file under comms/
+//                          is comms' too: kept to plain files, never read
 //   payments/**            the Brand of velpay's payment page (velpay --
 //                          contract for products 8). NOT read here --
 //                          velpay's `validate payments` (its accepts.texts)
@@ -57,6 +61,26 @@
 // outlives key renames between product releases. The root key `brand` is
 // refused: the brand is a skin property (tz-whitelabel §1), never wording.
 //
+// THE NOTIFICATIONS (BE-470). A brand older than this velo lacks the texts of
+// its newer notifications, and nobody else says so: comms refuses a type that
+// one language has and another has not, and passes one that none has, or a
+// channel or a field that is not there -- a person then gets the bare name of
+// what happened. NEEDS_FILE is what this velo asks for, written at build out
+// of the contract of the texts and the profile of comms (scripts/
+// export-comms-needs.mjs): no type is named here. A text that is missing is a
+// PROBLEM, each told once at the highest level it is missing at; a type velo
+// does not know is a WARNING (a brand newer than this velo; comms refuses it
+// itself). What the machine does with a refused package is the machine's
+// (primer DM-291, DM-447), so the words here are about the package alone.
+//
+// A SHEET IS READ, NOT GUESSED (readSheet). There is no YAML parser for both
+// runtimes, so this reads the part of YAML a sheet is written in and refuses
+// the rest BY ITS LINE -- a sheet that comms would take in another form too:
+// nested keys; strings in "double" or 'single' quotes on one line, plain ones,
+// blocks under | and >; comments. Not lists, {} and [], anchors and aliases
+// (so a text named at a thousand places is never unfolded), tags, several
+// documents, a tab in the indentation, a key given twice.
+//
 // THE SUBSET. This file runs under njs (the nginx image) AND Node (the unit
 // suite, the build), so it is written in what both share, after primer-blank's
 // package.js: no for..of, spread, destructuring, default parameters, classes
@@ -76,6 +100,8 @@ const CONTRACT_MINOR = Number(TEXTS_CONTRACT.split('.')[1])
 const MANIFEST = 'primer-package.yaml'
 /** The base catalogs in the image: <lang>.json, written at build. */
 const BUILT_IN_DIR = '/usr/local/lib/primer/texts'
+/** What velo needs of comms/, in the image: written at build. */
+const NEEDS_FILE = '/usr/local/lib/primer/comms-needs.json'
 
 // Files and directories of a package, at most: a check reads each, so a
 // package of many files would hold the machine's check.
@@ -98,6 +124,9 @@ const LEGAL_SETS = ['user', 'master']
 const LEGAL_FIELDS = ['id', 'set', 'version', 'effective_from', 'title']
 const LEGAL_TITLE_MAX_CHARS = 200
 const COMMS_SHEET = /^comms\/([a-z]{2,3})\.yaml$/
+// Sections of a sheet that are no type: the frame of a letter and the pages
+// of the AI clients' door, both comms' to check.
+const COMMS_SECTIONS = ['email_frame', 'oauth']
 const FORBIDDEN_KEYS = ['__proto__', 'constructor', 'prototype']
 const MARKUP = /<[A-Za-z/!?]/
 // eslint-disable-next-line no-control-regex
@@ -586,22 +615,442 @@ function readJson(path, problems, file) {
   }
 }
 
+// -- comms/<lang>.yaml, the part of YAML a sheet is written in (module header) --
+
+const SHEET_FORM = 'a sheet is nested keys and strings: key: "text" on one line, or a block under |'
+const PLAIN_KEY = /^([A-Za-z0-9_][A-Za-z0-9_.-]*):(?= |$)/
+const AFTER_VALUE = /^ *$|^ +#/
+// What YAML reads as null, a boolean, a number or a date. Wider than YAML on
+// purpose: a text of digits alone is refused for want of quotes, never taken.
+const NOT_TEXT = /^(~|=|null|true|false|yes|no|on|off|[-+.0-9][-+.0-9_:,eExXa-fA-FtTzZ ]*)$/i
+const ESCAPES = {
+  0: '\0',
+  a: '\u0007',
+  b: '\b',
+  t: '\t',
+  n: '\n',
+  v: '\v',
+  f: '\f',
+  r: '\r',
+  e: '\u001b',
+  ' ': ' ',
+  '"': '"',
+  '/': '/',
+  N: '\u0085',
+  _: '\u00a0',
+  L: '\u2028',
+  P: '\u2029',
+}
+// THE SPEED of njs: a character of a string that is not ASCII is found by
+// counting from its start, and a global regular expression starts that count
+// again at every match. So a text is never walked by text[i], nor split or
+// replaced by a regular expression over more than one short piece: a sheet of
+// 60 KB took seconds, one of the allowed size minutes.
+const DOUBLE_QUOTED = /^"([^"\\]*(?:\\.[^"\\]*)*)"/
+const SINGLE_QUOTED = /^'([^']*(?:''[^']*)*)'/
+/** What follows the backslash of an escape. */
+const ESCAPE =
+  /^(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U(0010[0-9a-fA-F]{4}|000[0-9a-fA-F]{5})|([0abtnvfre "/N_LP]))/
+/** A text that says nothing: also by what Python's strip() takes for blank. */
+// eslint-disable-next-line no-control-regex
+const BLANK = /^[\s\u0000-\u0020\u007f-\u00a0\ufeff]*$/
+/** Characters that YAML does not allow, or reads as the end of a line. */
+// eslint-disable-next-line no-control-regex
+const SHEET_CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/
+
+function has(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key)
+}
+
+/** The inside of a "double" string, its escapes read; null for a wrong one. */
+function unescape(inside) {
+  const pieces = inside.split('\\')
+  const out = [pieces[0]]
+  for (let i = 1; i < pieces.length; i++) {
+    if (pieces[i] === '') {
+      // `\\`: the piece after it is text from its first character.
+      out.push('\\', pieces[i + 1])
+      i += 1
+      continue
+    }
+    const m = pieces[i].match(ESCAPE)
+    if (!m) return null
+    const code = m[1] || m[2] || m[3]
+    out.push(code ? String.fromCodePoint(parseInt(code, 16)) : ESCAPES[m[4]])
+    out.push(pieces[i].slice(m[0].length))
+  }
+  return out.join('')
+}
+
 /**
- * Check the texts package at `dir` against the base texts in `builtIn`
- * (BUILT_IN_DIR when not given).
+ * A quoted string at the start of `text`: what it says and what is after it.
  *
- * @returns {{ problems: string[], warnings: string[] }} problems refuse the
- *   package; warnings are dead keys and a package without legal/
+ * @returns {{ error?: string, value: string, rest: string }}
  */
-function checkTexts(dir, builtIn) {
+function readQuoted(text) {
+  const double = text[0] === '"'
+  const m = text.match(double ? DOUBLE_QUOTED : SINGLE_QUOTED)
+  if (!m) return { error: 'a quoted text is not closed on its line', value: '', rest: '' }
+  const value = double ? unescape(m[1]) : m[1].split("''").join("'")
+  if (value === null) return { error: 'an escape YAML does not have', value: '', rest: '' }
+  return { value: value, rest: text.slice(m[0].length) }
+}
+
+/**
+ * A key and what follows its colon; `error` for a line that is no key.
+ *
+ * @returns {{ error?: string, key: string, rest: string }}
+ */
+function readKey(text) {
+  let key
+  let rest
+  if (text[0] === '"' || text[0] === "'") {
+    const quoted = readQuoted(text)
+    if (quoted.error) return { error: quoted.error, key: '', rest: '' }
+    if (!/^:( |$)/.test(quoted.rest)) return { error: 'not a key', key: '', rest: '' }
+    key = quoted.value
+    rest = quoted.rest.slice(1)
+  } else {
+    const m = text.match(PLAIN_KEY)
+    if (!m) return { error: 'not a key', key: '', rest: '' }
+    key = m[1]
+    rest = text.slice(m[0].length)
+  }
+  if (key === '' || FORBIDDEN_KEYS.indexOf(key) >= 0) {
+    return {
+      error: 'a key is non-empty and is not ' + FORBIDDEN_KEYS.join(', '),
+      key: '',
+      rest: '',
+    }
+  }
+  return { key: key, rest: rest.replace(/^ +/, '') }
+}
+
+/**
+ * A value written on the line of its key: a string, or `false` for one that
+ * YAML reads as something else (`silent: true`).
+ *
+ * @returns {{ error?: string, value: string | boolean }}
+ */
+function readValue(text) {
+  if (text[0] === '"' || text[0] === "'") {
+    const quoted = readQuoted(text)
+    if (quoted.error) return { error: quoted.error, value: false }
+    if (!AFTER_VALUE.test(quoted.rest)) {
+      return { error: 'something after the closing quote', value: false }
+    }
+    return { value: quoted.value }
+  }
+  if (text[0] === '\t') return { error: 'a tab before the text', value: false }
+  if (/^[&*]/.test(text)) return { error: 'an anchor or an alias', value: false }
+  if (/^[[{]/.test(text)) return { error: '[] or {}', value: false }
+  if (/^[!%@`,\]}|>]/.test(text) || /^[-?:]( |$)/.test(text)) {
+    return { error: 'not a text: put it in quotes', value: false }
+  }
+  const plain = text.replace(/ +#.*$/, '').replace(/ +$/, '')
+  if (/:( |$)|\t/.test(plain)) {
+    return { error: 'a colon or a tab in a text without quotes', value: false }
+  }
+  return { value: NOT_TEXT.test(plain) ? false : plain }
+}
+
+/**
+ * The block of a | or > that starts at line `from`, under a key indented by
+ * `outer`: whether it says anything, and the line after it.
+ *
+ * @returns {{ error?: string, value: string, next: number }}
+ */
+function readBlock(lines, from, outer) {
+  let indent = -1
+  let blank = 0
+  const text = []
+  let i = from
+  for (; i < lines.length; i++) {
+    const spaces = lines[i].length - lines[i].replace(/^ +/, '').length
+    if (spaces === lines[i].length) {
+      if (indent < 0) blank = Math.max(blank, spaces)
+      continue
+    }
+    if (spaces <= outer) break
+    if (indent < 0) indent = spaces
+    if (spaces < indent || blank > indent) {
+      return { error: 'a block is indented unevenly', value: '', next: i }
+    }
+    text.push(lines[i].slice(indent) + '\n')
+  }
+  return { value: text.join(''), next: i }
+}
+
+/**
+ * A sheet: nested objects, a string for a text, `false` for a value that is
+ * not one, `null` for a key with nothing under it. What a block under | or >
+ * says is given with its lines as they are, not folded or trimmed.
+ *
+ * @returns {{ error?: string, line?: number, sheet?: object }}
+ */
+function readSheet(text) {
+  // Not split(/\r?\n/): njs is quadratic there, seconds for a sheet of 60 KB.
+  const lines = stripBom(text)
+    .split('\n')
+    .map((line) => (line.slice(-1) === '\r' ? line.slice(0, -1) : line))
+  const sheet = {}
+  // The sections open at this line, the innermost last; the indent of a new
+  // one is that of its first key (-1 until then).
+  const open = [{ node: sheet, indent: -1 }]
+  /** @type {{ node: object, key: string } | null} */
+  let last = null
+  let started = false
+  const fail = (i, error) => ({ error: error + '; ' + SHEET_FORM, line: i + 1 })
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i]
+    if (SHEET_CONTROL.test(line)) return fail(i, 'a control character')
+    if (/^ *\t/.test(line)) return fail(i, 'a tab in the indentation')
+    if (/^ *(#|$)/.test(line)) {
+      i += 1
+      continue
+    }
+    if (!started && /^---( *$| +#)/.test(line)) {
+      started = true
+      i += 1
+      continue
+    }
+    started = true
+    const content = line.replace(/^ +/, '')
+    const indent = line.length - content.length
+    if (/^-( |$)/.test(content)) return fail(i, 'a list')
+    if (/^(---|\.\.\.)( |$)/.test(line)) return fail(i, 'a second document')
+    let top = open[open.length - 1]
+    if (top.indent < 0) {
+      top.indent = indent
+    } else if (indent > top.indent) {
+      if (last === null) return fail(i, 'deeper than the key above it, which has its text already')
+      if (open.length >= MAX_DEPTH) return fail(i, 'nested deeper than ' + MAX_DEPTH + ' levels')
+      top = { node: {}, indent: indent }
+      last.node[last.key] = top.node
+      open.push(top)
+    } else {
+      while (open.length > 1 && open[open.length - 1].indent > indent) open.pop()
+      top = open[open.length - 1]
+      if (top.indent !== indent) return fail(i, 'its indentation is of no section above it')
+    }
+    const read = readKey(content)
+    if (read.error) return fail(i, read.error)
+    if (has(top.node, read.key)) return fail(i, 'the key ' + read.key + ' is given twice')
+    last = null
+    if (read.rest === '' || read.rest[0] === '#') {
+      top.node[read.key] = null
+      last = { node: top.node, key: read.key }
+      i += 1
+    } else if (/^[|>]/.test(read.rest)) {
+      if (!/^[|>][-+]?( *$| +#)/.test(read.rest)) return fail(i, 'a block with a number')
+      const block = readBlock(lines, i + 1, indent)
+      if (block.error) return fail(block.next, block.error)
+      for (let k = i + 1; k < block.next; k++) {
+        if (SHEET_CONTROL.test(lines[k])) return fail(k, 'a control character')
+      }
+      top.node[read.key] = block.value
+      i = block.next
+    } else {
+      const value = readValue(read.rest)
+      if (value.error) return fail(i, value.error)
+      top.node[read.key] = value.value
+      i += 1
+    }
+  }
+  return { sheet: sheet }
+}
+
+/** "in_app (title, body), email (subject, body)" */
+function channelsText(channels) {
+  return Object.keys(channels)
+    .map((channel) => channel + ' (' + channels[channel].join(', ') + ')')
+    .join(', ')
+}
+
+/** What one sheet lacks of `needs`: [where, what] of each, at its highest level. */
+function lackingIn(sheet, needs) {
+  const lacking = []
+  Object.keys(needs.types).forEach((type) => {
+    const need = needs.types[type]
+    if (!need.required) return
+    const channels = has(sheet, type) ? sheet[type] : null
+    if (channels === null) {
+      lacking.push([type, 'missing: ' + channelsText(need.channels)])
+      return
+    }
+    if (!isObject(channels)) {
+      lacking.push([type, 'not a section of channels: ' + channelsText(need.channels)])
+      return
+    }
+    Object.keys(need.channels).forEach((channel) => {
+      const names = need.channels[channel]
+      const fields = has(channels, channel) ? channels[channel] : null
+      if (fields === null) {
+        lacking.push([type + '.' + channel, 'missing: ' + names.join(', ')])
+        return
+      }
+      if (!isObject(fields)) {
+        lacking.push([type + '.' + channel, 'not a section of fields: ' + names.join(', ')])
+        return
+      }
+      names.forEach((name) => {
+        const at = type + '.' + channel + '.' + name
+        if (!has(fields, name)) {
+          lacking.push([at, 'missing'])
+        } else if (fields[name] === null || BLANK.test(String(fields[name]))) {
+          lacking.push([at, 'empty'])
+        } else if (typeof fields[name] !== 'string') {
+          lacking.push([at, 'not a text: put it in quotes'])
+        }
+      })
+    })
+  })
+  return lacking
+}
+
+/** What a sheet has that velo does not know: a brand newer than this velo. */
+function unknownIn(sheet, needs) {
+  const unknown = []
+  Object.keys(sheet).forEach((type) => {
+    if (COMMS_SECTIONS.indexOf(type) >= 0 || needs.others.indexOf(type) >= 0) return
+    if (!has(needs.types, type)) {
+      unknown.push(type + ': not a notification of this velo')
+      return
+    }
+    if (!isObject(sheet[type])) return
+    Object.keys(sheet[type]).forEach((channel) => {
+      if (!has(needs.types[type].channels, channel)) {
+        unknown.push(type + '.' + channel + ': velo does not send it there')
+      }
+    })
+  })
+  return unknown
+}
+
+/** NEEDS_FILE, or null with a problem: without it nothing of comms/ is checked. */
+function readNeeds(path, problems) {
+  const needs = readJson(path, problems, path)
+  if (needs === null) return null
+  const ok =
+    isObject(needs) &&
+    Boolean(needs.release) &&
+    Boolean(needs.commit) &&
+    Array.isArray(needs.others) &&
+    isObject(needs.types) &&
+    Object.keys(needs.types).some((type) => needs.types[type].required)
+  if (!ok) report(problems, path, '', 'does not say what velo needs of the notification texts')
+  return ok ? needs : null
+}
+
+/**
+ * The section comms/ against what velo needs (module header); the closing
+ * words of a check that found a text missing, '' otherwise.
+ */
+function checkComms(dir, files, languages, needsFile, problems, warnings) {
+  const needs = readNeeds(needsFile, problems)
+  if (needs === null) return ''
+  const velo = 'velo ' + needs.release + ' (' + String(needs.commit).slice(0, 8) + ')'
+  const count = Object.keys(needs.types).filter((type) => needs.types[type].required).length
+  let complete = true
+  const lacks = (file, where, text) => {
+    complete = false
+    report(
+      problems,
+      file,
+      where,
+      text + '; needed by ' + velo + ': take a version of the brand that has it',
+    )
+  }
+  if (!files.some((file) => file.indexOf('comms/') === 0)) {
+    lacks('comms/', '', 'missing: no notification text at all (' + count + ' types)')
+  } else {
+    // KNOWN CEILING -- a text is asked for in every language of the PRODUCT.
+    //   1. Mechanics: the languages are those of the product's base texts; the
+    //      instance's own (LANGUAGES of its passport) are not seen from here,
+    //      so an instance of fewer languages, whose brand comms would take, is
+    //      refused.
+    //   2. Status: acknowledged by design.
+    //   3. Task: none -- there is no instance with a part of the languages.
+    //   4. Trigger: a server's passport with `languages` narrower than the
+    //      product's, or a brand with sheets for a part of them.
+    //   5. Agreed fix: ask for the languages of the instance, which the check
+    //      gets from the machine (a variable or a mount, in the form the
+    //      machine gives it).
+    //   6. Rejected: to ask only for the languages the package has sheets for
+    //      -- a brand without a whole language would pass, the very class of
+    //      BE-348.
+    languages.forEach((language) => {
+      const file = 'comms/' + language + '.yaml'
+      const none = 'missing: no notification text in ' + language + ' (' + count + ' types)'
+      if (files.indexOf(file) < 0) {
+        lacks(file, '', none)
+        return
+      }
+      const sheet = commsSheet(dir, file, problems)
+      if (sheet === null) return
+      if (Object.keys(sheet).length === 0) {
+        lacks(file, '', none)
+        return
+      }
+      lackingIn(sheet, needs).forEach((found) => lacks(file, found[0], found[1]))
+      unknownIn(sheet, needs).forEach((text) => warnings.push(file + ': ' + text))
+    })
+    files
+      .filter((file) => COMMS_SHEET.test(file))
+      .map((file) => /** @type {RegExpExecArray} */ (COMMS_SHEET.exec(file))[1])
+      .filter((language) => languages.indexOf(language) < 0)
+      .forEach((language) => {
+        warnings.push(
+          'comms/' + language + '.yaml: language ' + language + " is not one of the product's",
+        )
+      })
+  }
+  return complete
+    ? ''
+    : 'this package does not have every notification text ' +
+        velo +
+        ' needs; nothing is wrong with the server itself'
+}
+
+/** One sheet of comms/, read; null with a problem that names its line. */
+function commsSheet(dir, file, problems) {
+  let text
+  try {
+    if (fs.statSync(dir + '/' + file).size > UI_MAX_BYTES) {
+      report(problems, file, '', 'larger than ' + UI_MAX_BYTES + ' bytes')
+      return null
+    }
+    text = fs.readFileSync(dir + '/' + file, 'utf8')
+  } catch (e) {
+    report(problems, file, '', 'cannot be read: ' + errorMessage(e))
+    return null
+  }
+  const bad = text.indexOf('\ufffd')
+  if (bad >= 0) {
+    report(problems, file, 'line ' + text.slice(0, bad).split('\n').length, 'not UTF-8')
+    return null
+  }
+  const read = readSheet(text)
+  if (read.error !== undefined) {
+    report(problems, file, 'line ' + read.line, 'cannot be read: ' + read.error)
+    return null
+  }
+  return read.sheet || {}
+}
+
+/**
+ * All of a package at `dir` but what its comms/ says: the names of its files,
+ * the manifest, legal/ and ui/ against the base texts in `baseDir`.
+ *
+ * @returns {{ problems: string[], warnings: string[], files: string[], languages: string[] }}
+ */
+function checkPackage(dir, baseDir) {
   const problems = []
   const warnings = []
-  const baseDir = builtIn === undefined ? BUILT_IN_DIR : builtIn
   const languages = productLanguages(baseDir, problems)
   const files = packageFiles(dir, problems)
-  if (files.length === 0 && problems.length > 0) {
-    return { problems: problems, warnings: warnings }
-  }
+  const all = { problems: problems, warnings: warnings, files: files, languages: languages }
+  if (files.length === 0 && problems.length > 0) return all
   checkManifest(dir, files, problems)
   checkLegal(dir, files, problems, warnings)
   files
@@ -627,14 +1076,37 @@ function checkTexts(dir, builtIn) {
       if (base === null) return
       checkNode(file, [], doc, base, problems, warnings, false)
     })
-  return { problems: problems, warnings: warnings }
+  return all
+}
+
+/**
+ * Check the texts package at `dir` against the base texts in `builtIn` and
+ * what velo needs of comms/ in `needsFile` (BUILT_IN_DIR and NEEDS_FILE when
+ * not given).
+ *
+ * @returns {{ problems: string[], warnings: string[], lacking: string }}
+ *   problems refuse the package; warnings are dead keys, a package without
+ *   legal/, notifications velo does not know; lacking -- the closing words when
+ *   a notification text is missing, '' when none is
+ */
+function checkTexts(dir, builtIn, needsFile) {
+  const found = checkPackage(dir, builtIn === undefined ? BUILT_IN_DIR : builtIn)
+  const needs = needsFile === undefined ? NEEDS_FILE : needsFile
+  const lacking =
+    found.files.length === 0
+      ? ''
+      : checkComms(dir, found.files, found.languages, needs, found.problems, found.warnings)
+  return { problems: found.problems, warnings: found.warnings, lacking: lacking }
 }
 
 export default {
   checkTexts,
+  checkPackage,
   checkFileNames,
   parseManifest,
+  readSheet,
   BUILT_IN_DIR,
+  NEEDS_FILE,
   CONTRACT_MAJOR,
   TEXTS_CONTRACT,
 }

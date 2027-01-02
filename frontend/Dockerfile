@@ -80,7 +80,8 @@ COPY packages packages
 # root (../editions.json from frontend/), the one table shared with the
 # backend. After the install layer, so editing the table does not throw
 # away the dependency cache. Every other path the build reads outside
-# frontend/ and packages/ is one of the three root files copied above.
+# frontend/ and packages/ is one of the three root files copied above, or one
+# of the two the builder copies for its last step (BE-470).
 COPY editions.json ./
 
 # ---------------------------------------------------------------------------
@@ -117,6 +118,15 @@ RUN pnpm -C frontend exec node scripts/validate-skin.mjs --build \
 # locale (merged catalogs). They are the product's languages and the messages
 # a `texts` package overrides; the runtime image carries them.
 RUN node frontend/scripts/export-base-texts.mjs /app/base-texts
+
+# BE-470: what this velo asks of the comms/ of an instance's texts package,
+# for validate-texts -- out of the contract of the texts and the profile of
+# comms, the files the backend's own check reads. Copied here, not in
+# "source": a new notification does not build the bundle again.
+COPY contracts/comms-texts.yaml contracts/
+COPY comms-profile/types.yaml comms-profile/
+RUN node frontend/scripts/export-comms-needs.mjs /app/comms-needs.json \
+      "$PRIMER_RELEASE" "$PRIMER_COMMIT"
 
 # ---------------------------------------------------------------------------
 # Stage 3: Serve with Nginx
@@ -169,6 +179,7 @@ COPY --from=builder /app/frontend/dist /usr/share/nginx/html
 COPY frontend/scripts/lib/texts-package.mjs /usr/local/lib/primer/package.js
 COPY --chmod=755 frontend/nginx/validate.js /usr/local/lib/primer/validate.js
 COPY --from=builder /app/base-texts /usr/local/lib/primer/texts
+COPY --from=builder /app/comms-needs.json /usr/local/lib/primer/comms-needs.json
 RUN ln -s /usr/local/lib/primer/validate.js /usr/local/bin/validate-texts
 
 EXPOSE 3000
